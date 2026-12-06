@@ -673,6 +673,247 @@ public sealed class WeightAndProgressionTests
     }
 
     // =========================================================================
+    // 6. WAVE 4.1 REGRESSION TESTS (FIKA MULTI-RAID, EMPTY TIER, CLASSIC MODDED, AUTO-DISCOVERY GATE)
+    // =========================================================================
+
+    [Fact]
+    public async Task SessionLevelTracker_MultiRaidFikaOver20Minutes_HostReconnect_FallbackKeys_AndConcurrentSoloFika()
+    {
+        MongoId hostHuman = new("511111111111111111111111");
+        MongoId playerA = new("522222222222222222222222");
+        MongoId playerB = new("533333333333333333333333");
+        MongoId soloPlayerC = new("544444444444444444444444");
+        MongoId headless1 = new("555555555555555555555555");
+        MongoId headless2 = new("566666666666666666666666");
+
+        Dictionary<MongoId, SptProfile> profiles = new()
+        {
+            [hostHuman] = CreateProfile("HostHuman", level: 10, MemberCategory.Default),
+            [playerA] = CreateProfile("PlayerA", level: 12, MemberCategory.Default),
+            [playerB] = CreateProfile("PlayerB", level: 28, MemberCategory.Default),
+            [soloPlayerC] = CreateProfile("SoloC", level: 40, MemberCategory.Default),
+            [headless1] = CreateProfile("headless_1", level: 60, MemberCategory.UnitTest),
+            [headless2] = CreateProfile("headless_2", level: 60, MemberCategory.UnitTest)
+        };
+
+        DateTimeOffset now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        SessionLevelTracker tracker = new(
+            SptDatabaseLoader.CreateSptJsonUtil(),
+            () => profiles,
+            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+        tracker.SetClockForTest(() => now);
+
+        // 1. Multi-raid FIKA Headless >20m after /client/game/start:
+        //    Players launch at t=0, join Raid 1 at t=5m, leave Raid 1 at t=35m.
+        //    Headless creates Raid 2 at t=45m before humans join -> must retain mean(12, 28) = 20 via 6h active-session TTL!
+        await tracker.HandleStaticAsync(SessionLevelTracker.ClientGameStartRoute, "{}", playerA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.ClientGameStartRoute, "{}", playerB, "ok", CancellationToken.None);
+
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"raidId\":\"raid-1\"}", headless1, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, $"{{\"raidId\":\"raid-1\",\"playerId\":\"{playerA}\"}}", headless1, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, $"{{\"raidId\":\"raid-1\",\"playerId\":\"{playerB}\"}}", headless1, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(30); // t=35m
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, $"{{\"raidId\":\"raid-1\",\"playerId\":\"{playerA}\"}}", headless1, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, $"{{\"raidId\":\"raid-1\",\"playerId\":\"{playerB}\"}}", headless1, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"raidId\":\"raid-1\"}", headless1, "ok", CancellationToken.None);
+
+        now = now.AddMinutes(10); // t=45m (>20m after game start!)
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"raidId\":\"raid-2\"}", headless1, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+
+        // Still active at 5h59m after last activity, expires after >6h
+        now = now.AddHours(5).AddMinutes(40); // t=6h25m (5h50m since t=35m leave)
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+        now = now.AddMinutes(20); // t=6h45m (>6h since t=35m leave)
+        Assert.Null(tracker.GetCurrentPartyLevel());
+
+        // 2. Host /client/game/start reconnect must keep active FIKA host squad intact
+        tracker.ResetForTest();
+        now = new DateTimeOffset(2026, 6, 2, 12, 0, 0, TimeSpan.Zero);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-host\"}", hostHuman, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-host\"}", playerB, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel()); // mean(10, 28) = 19
+
+        now = now.AddMinutes(2);
+        await tracker.HandleStaticAsync(SessionLevelTracker.ClientGameStartRoute, "{}", hostHuman, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        // 3. Concurrent solo raid starts & ends while FIKA server is active -> restores RaidMode.Fika + active server!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloPlayerC, "ok", CancellationToken.None);
+        Assert.Equal(40, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidEndRoute, "{}", soloPlayerC, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        // 4. Multiple concurrent FIKA servers: when server 2 ends, active server restores to remaining server 1!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-second\"}", headless2, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-second\"}", playerA, "ok", CancellationToken.None);
+        Assert.Equal(12, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"serverId\":\"srv-second\"}", headless2, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void LootWeightCalculator_EmptyTierExclusion_PreservesCategoryBudgetWithoutInflatingNonEmptyTierSiblings()
+    {
+        CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
+        List<ResolvedAmmoBox> boxes = catalog.AmmoBoxes
+            .Select(static b => new ResolvedAmmoBox(b.Key, b.BoxMongoId, b.BulletId, b.Caliber, b.BoxType, b.BulletCount, b.Tier, IsCurated: true))
+            .ToList();
+        List<ResolvedLooseItem> loose = catalog.LooseItems
+            .Select(static i => new ResolvedLooseItem(i.Key, i.ItemId, i.Category, i.Tier, IsCurated: true))
+            .ToList();
+
+        LootWeightCalculator calculator = CreateCalculator(boxes, loose);
+        CuratedLooseItem uglShot = catalog.LooseItems.Single(static i => i.Key == "40x46_M576-SHOT");
+        CuratedLooseItem uglM406 = catalog.LooseItems.Single(static i => i.Key == "40x46_M406-HE");
+
+        // 1. Excluding 40x46_M576-SHOT (sole item in UGL.Low) must omit UGL.Low from denominator
+        //    so UGL keeps 100% of its 1000.0 category budget instead of losing 55.6% (555.56).
+        ResolvedSettings classicBase = ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Classic) });
+        ResolvedSettings classicExcludeShot = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Classic),
+            ExcludedItems = [uglShot.ItemId.ToString()]
+        });
+
+        WeightedLootPool basePool = calculator.ComputePool(classicBase, partyLevel: null);
+        WeightedLootPool excludedShotPool = calculator.ComputePool(classicExcludeShot, partyLevel: null);
+
+        double uglTotalBase = basePool.LooseItems.Where(static e => e.Item.Category == LooseItemCategory.UGL).Sum(static e => e.Weight);
+        double uglTotalAfter = excludedShotPool.LooseItems.Where(static e => e.Item.Category == LooseItemCategory.UGL).Sum(static e => e.Weight);
+        Assert.Equal(1000.0, uglTotalBase, precision: 9);
+        Assert.Equal(1000.0, uglTotalAfter, precision: 9);
+
+        // Literal expected Classic weights after omitting empty UGL.Low (denom = 0.6 + 0.2 = 0.8):
+        // Medium (3 items): (0.6 / 0.8) * 1000 / 3 = 250.0; High (3 items): (0.2 / 0.8) * 1000 / 3 = 83.33333333333333
+        double m406After = excludedShotPool.LooseItems.Single(static e => e.Item.Key == "40x46_M406-HE").Weight;
+        double m381After = excludedShotPool.LooseItems.Single(static e => e.Item.Key == "40x46_M381-HE").Weight;
+        Assert.Equal(250.0, m406After, precision: 9);
+        Assert.Equal(83.33333333333333, m381After, precision: 9);
+
+        // 2. Excluding 1 of 3 siblings in non-empty UGL.Medium must NOT inflate the remaining 2 Medium siblings.
+        ResolvedSettings classicExcludeOneMedium = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Classic),
+            ExcludedItems = [uglM406.ItemId.ToString()]
+        });
+        WeightedLootPool excludedOneMediumPool = calculator.ComputePool(classicExcludeOneMedium, partyLevel: null);
+        double m386Base = basePool.LooseItems.Single(static e => e.Item.Key == "40x46_M386-HE").Weight;
+        double m386After = excludedOneMediumPool.LooseItems.Single(static e => e.Item.Key == "40x46_M386-HE").Weight;
+        Assert.Equal(111.11111111111111, m386Base, precision: 9);
+        Assert.Equal(m386Base, m386After, precision: 9);
+
+        // 3. Empty box tier exclusion on Classic: exclude sole PenHigh box in 6_8x51 (6_8x51_HYBRID) ->
+        //    6_8x51_FMJ (PenMedium) keeps full 6_8x51 budget (0.8 * 10,000 = 8000.0) instead of drifting to 0.5/0.7 * 8000!
+        CuratedAmmoBox hybrid68 = catalog.AmmoBoxesByKey["6_8x51_HYBRID"];
+        ResolvedSettings classicExcludeHybrid = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Classic),
+            ExcludedItems = [hybrid68.BulletId.ToString()]
+        });
+        WeightedLootPool excludedHybridPool = calculator.ComputePool(classicExcludeHybrid, partyLevel: null);
+        double fmj68Weight = excludedHybridPool.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_FMJ").Weight;
+        Assert.Equal(8000.0, fmj68Weight, precision: 9);
+    }
+
+    [Fact]
+    public void LootWeightCalculator_ClassicPreset_DampsUncuratedModdedPureApCaliberWithLiteralExpectedWeight()
+    {
+        CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
+        List<ResolvedAmmoBox> boxes = catalog.AmmoBoxes
+            .Select(static b => new ResolvedAmmoBox(b.Key, b.BoxMongoId, b.BulletId, b.Caliber, b.BoxType, b.BulletCount, b.Tier, IsCurated: true))
+            .ToList();
+
+        ResolvedAmmoBox moddedApBox = new(
+            Key: "AUTO_CaliberModdedAP_Railgun",
+            BoxMongoId: new MongoId("aaaaaaaaaaaaaaaaaaaaaa91"),
+            BulletId: new MongoId("bbbbbbbbbbbbbbbbbbbbbb91"),
+            Caliber: "CaliberModdedAP",
+            BoxType: "Medium",
+            BulletCount: 15,
+            Tier: AmmoTier.PenVeryHigh,
+            IsCurated: false);
+        boxes.Add(moddedApBox);
+
+        ResolvedSettings classic = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Classic),
+            EnableAutoDiscovery = true
+        });
+        LootWeightCalculator calculator = CreateCalculator(boxes, []);
+        WeightedLootPool pool = calculator.ComputePool(classic, partyLevel: 1);
+
+        // Literal expected weight on Classic for 1-box uncurated PenVeryHigh modded caliber:
+        // DefaultModdedCaliberWeight (0.70) * 10,000 * sqrt(1/6) * (0.1 / 3.2) = 89.30431353897004
+        double actualModded = pool.AmmoBoxes.Single(e => e.Box.BoxMongoId == moddedApBox.BoxMongoId).Weight;
+        Assert.Equal(89.30431353897004, actualModded, precision: 9);
+
+        // Curated 6_8x51 (2 boxes) still keeps exact Classic 0c60c75 parity (no sqrt(2/6) damping, no 3.2 floor):
+        // FMJ (0.5 / 0.7 * 8000 = 5714.285714285715), HYBRID (0.2 / 0.7 * 8000 = 2285.7142857142858)
+        Assert.Equal(5714.285714285715, pool.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_FMJ").Weight, precision: 9);
+        Assert.Equal(2285.7142857142858, pool.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_HYBRID").Weight, precision: 9);
+
+        // Literal expected weights on Balanced Lv 1 & Lv 42 for 6_8x51_HYBRID (non-tautological check):
+        ResolvedSettings balanced = ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Balanced) });
+        WeightedLootPool balL1 = calculator.ComputePool(balanced, partyLevel: 1);
+        WeightedLootPool balL42 = calculator.ComputePool(balanced, partyLevel: 42);
+        Assert.Equal(23.0571193765825, balL1.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_HYBRID").Weight, precision: 9);
+        Assert.Equal(124.5084446335455, balL42.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_HYBRID").Weight, precision: 9);
+    }
+
+    [Fact]
+    public void LootWeightCalculator_EnableAutoDiscoveryFalse_GatesUncuratedBoxesAndLooseItemsUnlessIncluded()
+    {
+        ResolvedAmmoBox curatedBox = new("CURATED_1", new MongoId("100000000000000000000101"), new MongoId("200000000000000000000101"), "5_45x39", "Medium", 30, AmmoTier.Crap, IsCurated: true);
+        ResolvedAmmoBox uncuratedBoxA = new("AUTO_A", new MongoId("100000000000000000000102"), new MongoId("200000000000000000000102"), "5_45x39", "Medium", 30, AmmoTier.PenHigh, IsCurated: false);
+        ResolvedAmmoBox uncuratedBoxB = new("AUTO_B", new MongoId("100000000000000000000103"), new MongoId("200000000000000000000103"), "5_45x39", "Medium", 30, AmmoTier.PenHigh, IsCurated: false);
+        ResolvedLooseItem curatedLoose = new("CURATED_G", new MongoId("300000000000000000000101"), LooseItemCategory.Grenades, LooseItemTier.Medium, IsCurated: true);
+        ResolvedLooseItem uncuratedLooseA = new("AUTO_G_A", new MongoId("300000000000000000000102"), LooseItemCategory.Grenades, LooseItemTier.High, IsCurated: false);
+        ResolvedLooseItem uncuratedLooseB = new("AUTO_G_B", new MongoId("300000000000000000000103"), LooseItemCategory.Grenades, LooseItemTier.High, IsCurated: false);
+
+        LootWeightCalculator calculator = CreateCalculator([curatedBox, uncuratedBoxA, uncuratedBoxB], [curatedLoose, uncuratedLooseA, uncuratedLooseB]);
+
+        // 1. EnableAutoDiscovery = false, empty IncludedItems -> only curated items enter pool
+        ResolvedSettings disabledAuto = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = false
+        });
+        WeightedLootPool gatedPool = calculator.ComputePool(disabledAuto, partyLevel: 24);
+        Assert.Equal([curatedBox.BoxMongoId], gatedPool.AmmoBoxes.Select(static e => e.Box.BoxMongoId).ToArray());
+        Assert.Equal([curatedLoose.ItemId], gatedPool.LooseItems.Select(static e => e.Item.ItemId).ToArray());
+
+        // 2. Opt in uncuratedBoxA via BulletId, uncuratedBoxB via BoxMongoId, uncuratedLooseA via ItemId
+        ResolvedSettings optedIn = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = false,
+            IncludedItems =
+            [
+                uncuratedBoxA.BulletId.ToString(),
+                uncuratedBoxB.BoxMongoId.ToString(),
+                uncuratedLooseA.ItemId.ToString()
+            ]
+        });
+        WeightedLootPool optInPool = calculator.ComputePool(optedIn, partyLevel: 24);
+        Assert.Contains(optInPool.AmmoBoxes, e => e.Box.BoxMongoId == uncuratedBoxA.BoxMongoId);
+        Assert.Contains(optInPool.AmmoBoxes, e => e.Box.BoxMongoId == uncuratedBoxB.BoxMongoId);
+        Assert.Contains(optInPool.LooseItems, e => e.Item.ItemId == uncuratedLooseA.ItemId);
+        Assert.DoesNotContain(optInPool.LooseItems, e => e.Item.ItemId == uncuratedLooseB.ItemId);
+    }
+
+    // =========================================================================
     // HELPERS
     // =========================================================================
 

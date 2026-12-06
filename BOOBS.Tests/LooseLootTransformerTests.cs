@@ -412,6 +412,156 @@ public sealed class LooseLootTransformerTests
         }
     }
 
+    [Fact]
+    public void LooseLootTransformer_MixedSpot_ComposedKeyDiffersFromId_IsAlwaysSpawnAtZeroAndHardcore_AndInPlaceUpdMutationAcrossRaids()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ResolvedSettings baseSettings = ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Balanced) });
+        (LooseLootTransformer transformer, _) = CreateSyntheticTransformer(env, baseSettings);
+
+        MongoId weaponId = new();
+        MongoId ammoBoxId = new();
+        MongoId unmatchedItemId = new();
+        const string weaponComposedKey = "distinct_weapon_composed_key";
+        const string ammoComposedKey = "distinct_ammo_composed_key";
+        const string unmatchedComposedKey = "distinct_unmatched_composed_key";
+
+        SptLootItem origWeaponItem = new()
+        {
+            Id = weaponId,
+            ComposedKey = weaponComposedKey,
+            Template = new MongoId("5ac4cd105acfc40016339859"),
+            Upd = new Upd { StackObjectsCount = 1, SpawnedInSession = true }
+        };
+        SptLootItem origUnmatchedItem = new()
+        {
+            Id = unmatchedItemId,
+            ComposedKey = unmatchedComposedKey,
+            Template = new MongoId("5ac4cd105acfc40016339859"),
+            Upd = new Upd { StackObjectsCount = 1, SpawnedInSession = true }
+        };
+        LooseLootItemDistribution origWeaponDist = new()
+        {
+            ComposedKey = new ComposedKey { Key = weaponComposedKey },
+            RelativeProbability = 90.0
+        };
+        LooseLootItemDistribution origUnmatchedDist = new()
+        {
+            ComposedKey = new ComposedKey { Key = unmatchedComposedKey },
+            RelativeProbability = 50.0
+        };
+
+        Spawnpoint alwaysMixedSpot = new()
+        {
+            LocationId = "sp_always_mixed_ck",
+            Probability = 1.0,
+            Template = new SpawnpointTemplate
+            {
+                Id = "sp_always_mixed_ck",
+                IsAlwaysSpawn = true,
+                Root = ammoBoxId.ToString(),
+                Items =
+                [
+                    origWeaponItem,
+                    new SptLootItem
+                    {
+                        Id = ammoBoxId,
+                        ComposedKey = ammoComposedKey,
+                        Template = ItemTpl.AMMOBOX_545X39_BP_30RND
+                    }
+                ]
+            },
+            ItemDistribution =
+            [
+                origWeaponDist,
+                new LooseLootItemDistribution
+                {
+                    ComposedKey = new ComposedKey { Key = ammoComposedKey },
+                    RelativeProbability = 10.0
+                }
+            ]
+        };
+
+        Spawnpoint unmatchedSpot = new()
+        {
+            LocationId = "sp_unmatched_upd",
+            Probability = 0.5,
+            Template = new SpawnpointTemplate
+            {
+                Id = "sp_unmatched_upd",
+                IsAlwaysSpawn = false,
+                Root = unmatchedItemId.ToString(),
+                Items = [origUnmatchedItem]
+            },
+            ItemDistribution = [origUnmatchedDist]
+        };
+
+        LooseLoot source = new()
+        {
+            Spawnpoints = [alwaysMixedSpot, unmatchedSpot]
+        };
+
+        // 1. IsAlwaysSpawn=true mixed spot must preserve exact 0.90 non-ammo share even at 0.0x and Hardcore (0.75x)!
+        foreach (ResolvedSettings cfg in new[]
+                 {
+                     ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Balanced), SpawnChanceMultiplier = 0.0 }),
+                     ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Hardcore) })
+                 })
+        {
+            LooseLoot transformed = transformer.Transform("bigmap", source, cfg, partyLevel: 24);
+            Spawnpoint[] outSpots = transformed.Spawnpoints!.ToArray();
+            Spawnpoint outMixed = outSpots[0];
+            Spawnpoint outUnmatched = outSpots[1];
+
+            Assert.Equal(1.0, outMixed.Probability!.Value, precision: 9);
+
+            LooseLootItemDistribution[] mixedDists = outMixed.ItemDistribution!.ToArray();
+            double totalRel = mixedDists.Sum(static d => d.RelativeProbability ?? 0.0);
+            LooseLootItemDistribution preservedDist = Assert.Single(mixedDists, static d => d.ComposedKey?.Key == weaponComposedKey);
+            double nonAmmoProb = outMixed.Probability.Value * (preservedDist.RelativeProbability!.Value / totalRel);
+            Assert.Equal(0.90, nonAmmoProb, precision: 9);
+            Assert.Equal(10.0, totalRel - preservedDist.RelativeProbability.Value, precision: 6);
+
+            // 2. Verify cloned SptLootItem, Upd, LooseLootItemDistribution, and ComposedKey references are distinct from baseline!
+            SptLootItem preservedWeapon = Assert.Single(outMixed.Template!.Items!, i => i.Id == weaponId);
+            Assert.NotSame(origWeaponItem, preservedWeapon);
+            Assert.NotSame(origWeaponItem.Upd, preservedWeapon.Upd);
+            Assert.NotSame(origWeaponDist, preservedDist);
+            Assert.NotSame(origWeaponDist.ComposedKey, preservedDist.ComposedKey);
+
+            SptLootItem clonedUnmatchedItem = Assert.Single(outUnmatched.Template!.Items!);
+            LooseLootItemDistribution clonedUnmatchedDist = Assert.Single(outUnmatched.ItemDistribution!);
+            Assert.NotSame(origUnmatchedItem, clonedUnmatchedItem);
+            Assert.NotSame(origUnmatchedItem.Upd, clonedUnmatchedItem.Upd);
+            Assert.NotSame(origUnmatchedDist, clonedUnmatchedDist);
+            Assert.NotSame(origUnmatchedDist.ComposedKey, clonedUnmatchedDist.ComposedKey);
+
+            // 3. Mutate returned Upd, RelativeProbability, and ComposedKey.Key in place — next raid must stay pristine!
+            preservedWeapon.Upd!.StackObjectsCount = 999;
+            preservedDist.RelativeProbability = 12345.0;
+            preservedDist.ComposedKey!.Key = "MUTATED_MIXED_KEY";
+
+            clonedUnmatchedItem.Upd!.StackObjectsCount = 888;
+            clonedUnmatchedDist.RelativeProbability = 54321.0;
+            clonedUnmatchedDist.ComposedKey!.Key = "MUTATED_UNMATCHED_KEY";
+        }
+
+        // Verify a subsequent raid after in-place Upd / RelativeProbability / ComposedKey mutations is 100% clean
+        LooseLoot raidAfterMutation = transformer.Transform("bigmap", source, baseSettings, partyLevel: 24);
+        Spawnpoint[] postSpots = raidAfterMutation.Spawnpoints!.ToArray();
+
+        SptLootItem postWeapon = Assert.Single(postSpots[0].Template!.Items!, i => i.Id == weaponId);
+        LooseLootItemDistribution postWeaponDist = Assert.Single(postSpots[0].ItemDistribution!, static d => d.ComposedKey?.Key == weaponComposedKey);
+        Assert.Equal(1.0, postWeapon.Upd!.StackObjectsCount);
+        Assert.Equal(90.0, postWeaponDist.RelativeProbability!.Value, precision: 9);
+
+        SptLootItem postUnmatchedItem = Assert.Single(postSpots[1].Template!.Items!);
+        LooseLootItemDistribution postUnmatchedDist = Assert.Single(postSpots[1].ItemDistribution!);
+        Assert.Equal(1.0, postUnmatchedItem.Upd!.StackObjectsCount);
+        Assert.Equal(50.0, postUnmatchedDist.RelativeProbability!.Value, precision: 9);
+        Assert.Equal(unmatchedComposedKey, postUnmatchedDist.ComposedKey!.Key);
+    }
+
     // =========================================================================
     // 5. REGISTER() DYNAMIC LEVEL TRACKING ACROSS RAIDS
     // =========================================================================

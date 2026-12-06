@@ -113,7 +113,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     {
         lock (_sync)
         {
-            IReadOnlyList<ResolvedAmmoBox> desiredBoxes = _catalogService.AmmoBoxes;
+            IReadOnlyList<ResolvedAmmoBox> desiredBoxes = _catalogService.AllTemplateAmmoBoxes;
             if (desiredBoxes.Count == 0)
             {
                 return new BoxRegistrationSummary(0, _registeredIds.Count);
@@ -208,6 +208,9 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                     Height = boxTypeDef.Height,
                     StackMaxSize = 1,
                     CanSellOnRagfair = false,
+                    ExaminedByDefault = true,
+                    Unlootable = false,
+                    QuestItem = false,
                     Prefab = freshPrefab,
                     StackSlots = new List<StackSlot> { freshStackSlot }
                 };
@@ -280,7 +283,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     {
         Dictionary<MongoId, List<DonorCandidate>> byBullet = [];
         Dictionary<string, List<DonorCandidate>> byCaliber = new(StringComparer.OrdinalIgnoreCase);
-        FrozenDictionary<MongoId, ResolvedAmmoBox> ownBoxesById = _catalogService.AmmoBoxesByBoxId;
+        FrozenDictionary<MongoId, ResolvedAmmoBox> ownBoxesById = _catalogService.AllTemplateAmmoBoxesByBoxId;
         FrozenDictionary<MongoId, CuratedAmmoBox> curatedBoxesById = _catalogService.CuratedCatalog.AmmoBoxesByBoxId;
 
         MongoId firstCleanAmmoBoxId = default;
@@ -311,12 +314,19 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                 continue;
             }
 
+            TemplateItemProperties? props = tpl.Properties;
+            if (props?.Unlootable == true
+                || props?.QuestItem == true
+                || props?.ExaminedByDefault == false)
+            {
+                continue;
+            }
+
             if (firstCleanAmmoBoxId.IsEmpty)
             {
                 firstCleanAmmoBoxId = id;
             }
 
-            TemplateItemProperties? props = tpl.Properties;
             string? prefabPath = props?.Prefab?.Path;
             if (string.IsNullOrWhiteSpace(prefabPath))
             {
@@ -378,7 +388,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
 
     private string ResolveDonorBulletCaliber(MongoId bulletId, Dictionary<MongoId, TemplateItem> items)
     {
-        if (_catalogService.AmmoBoxesByBulletId.TryGetValue(bulletId, out ResolvedAmmoBox? resolvedBox))
+        if (_catalogService.AllTemplateAmmoBoxesByBulletId.TryGetValue(bulletId, out ResolvedAmmoBox? resolvedBox))
         {
             return resolvedBox.Caliber;
         }

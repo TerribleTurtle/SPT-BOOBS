@@ -267,12 +267,22 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
                 }
 
                 double pBase = entry.BaseProbability ?? 0.0;
-                double mMax = entry.IsAlwaysSpawn || pBase >= 1.0 || pBase <= 0.0
-                    ? BoobsConstants.NeutralMultiplier
-                    : 1.0 + (((1.0 - pBase) * (wOther + wAmmo)) / (pBase * wAmmo));
-                double mEff = double.IsFinite(combinedProbMultiplier)
-                    ? Math.Clamp(combinedProbMultiplier, 0.0, mMax)
-                    : 0.0;
+                double mEff;
+                if (entry.IsAlwaysSpawn)
+                {
+                    // Guaranteed mixed spots always spawn (P = 1.0), so scaling ammo weight down would
+                    // inflate non-ammo probability; hold mEff = 1.0 to preserve exact vanilla non-ammo share.
+                    mEff = BoobsConstants.NeutralMultiplier;
+                }
+                else
+                {
+                    double mMax = pBase >= 1.0 || pBase <= 0.0
+                        ? BoobsConstants.NeutralMultiplier
+                        : 1.0 + (((1.0 - pBase) * (wOther + wAmmo)) / (pBase * wAmmo));
+                    mEff = double.IsFinite(combinedProbMultiplier)
+                        ? Math.Clamp(combinedProbMultiplier, 0.0, mMax)
+                        : 0.0;
+                }
 
                 double? mixedProbability = entry.IsAlwaysSpawn
                     ? entry.BaseProbability
@@ -428,16 +438,38 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
 
     private static Spawnpoint CloneUnmatchedSpawnpoint(SpawnpointBaseline entry)
     {
+        List<SptLootItem>? clonedItems = null;
+        if (entry.OriginalItems != null)
+        {
+            clonedItems = new List<SptLootItem>(entry.OriginalItems.Length);
+            foreach (SptLootItem item in entry.OriginalItems)
+            {
+                if (item != null)
+                {
+                    clonedItems.Add(CloneLootItem(item));
+                }
+            }
+        }
+
         SpawnpointTemplate? clonedTemplate = entry.Source.Template == null
             ? null
             : entry.Source.Template with
             {
-                Items = entry.OriginalItems != null ? [.. entry.OriginalItems] : null
+                Items = clonedItems
             };
 
-        List<LooseLootItemDistribution>? clonedDist = entry.OriginalItemDistribution != null
-            ? [.. entry.OriginalItemDistribution]
-            : null;
+        List<LooseLootItemDistribution>? clonedDist = null;
+        if (entry.OriginalItemDistribution != null)
+        {
+            clonedDist = new List<LooseLootItemDistribution>(entry.OriginalItemDistribution.Length);
+            foreach (LooseLootItemDistribution dist in entry.OriginalItemDistribution)
+            {
+                if (dist != null)
+                {
+                    clonedDist.Add(CloneDistribution(dist));
+                }
+            }
+        }
 
         return entry.Source with
         {
@@ -445,6 +477,18 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
             ItemDistribution = clonedDist
         };
     }
+
+    private static SptLootItem CloneLootItem(SptLootItem item) =>
+        item with
+        {
+            Upd = item.Upd != null ? item.Upd with { } : null
+        };
+
+    private static LooseLootItemDistribution CloneDistribution(LooseLootItemDistribution dist) =>
+        dist with
+        {
+            ComposedKey = dist.ComposedKey != null ? dist.ComposedKey with { } : null
+        };
 
     private static bool IsBlacklisted(
         ImmutableArray<MongoId> allItemTemplates,
@@ -547,7 +591,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
             string rootId = ResolveTopmostRootId(item, itemById);
             if (!replacedRootIds.Contains(rootId))
             {
-                preservedItems.Add(item);
+                preservedItems.Add(CloneLootItem(item));
             }
         }
 
@@ -577,7 +621,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
             else
             {
                 wOther += rel;
-                preservedDists.Add(dist);
+                preservedDists.Add(CloneDistribution(dist));
             }
         }
     }

@@ -43,9 +43,12 @@ public interface IAmmoCatalogService
 {
     CuratedCatalog CuratedCatalog { get; }
     IReadOnlyList<ResolvedAmmoBox> AmmoBoxes { get; }
+    IReadOnlyList<ResolvedAmmoBox> AllTemplateAmmoBoxes => AmmoBoxes;
     IReadOnlyList<ResolvedLooseItem> LooseItems { get; }
     FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId { get; }
     FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId { get; }
+    FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBoxId => AmmoBoxesByBoxId;
+    FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBulletId => AmmoBoxesByBulletId;
     FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId { get; }
     IReadOnlySet<MongoId> PlayableAmmoIds { get; }
     IReadOnlySet<MongoId> RejectedAmmoIds { get; }
@@ -80,9 +83,12 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
     private sealed record CatalogStateSnapshot(
         ImmutableArray<ResolvedAmmoBox> AmmoBoxes,
+        ImmutableArray<ResolvedAmmoBox> AllTemplateAmmoBoxes,
         ImmutableArray<ResolvedLooseItem> LooseItems,
         FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId,
         FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId,
+        FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBoxId,
+        FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBulletId,
         FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId,
         FrozenSet<MongoId> PlayableAmmoIds,
         FrozenSet<MongoId> RejectedAmmoIds);
@@ -90,6 +96,9 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
     private static readonly CatalogStateSnapshot EmptyState = new(
         [],
         [],
+        [],
+        FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty,
+        FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty,
         FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty,
         FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty,
         FrozenDictionary<MongoId, ResolvedLooseItem>.Empty,
@@ -105,8 +114,10 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
     private readonly FrozenDictionary<string, int> _caliberSiblingMedianCapacities;
 
     private readonly List<ResolvedAmmoBox> _orderedBoxes = [];
+    private readonly List<ResolvedAmmoBox> _allTemplateBoxes = [];
     private readonly List<ResolvedLooseItem> _orderedLooseItems = [];
     private readonly Dictionary<MongoId, int> _boxIndexByBulletId = [];
+    private readonly Dictionary<MongoId, int> _allTemplateBoxIndexByBulletId = [];
     private readonly Dictionary<MongoId, int> _looseIndexByItemId = [];
     private readonly HashSet<string> _usedBoxKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _usedLooseKeys = new(StringComparer.OrdinalIgnoreCase);
@@ -115,9 +126,12 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
     public CuratedCatalog CuratedCatalog { get; }
     public IReadOnlyList<ResolvedAmmoBox> AmmoBoxes => Volatile.Read(ref _snapshot).AmmoBoxes;
+    public IReadOnlyList<ResolvedAmmoBox> AllTemplateAmmoBoxes => Volatile.Read(ref _snapshot).AllTemplateAmmoBoxes;
     public IReadOnlyList<ResolvedLooseItem> LooseItems => Volatile.Read(ref _snapshot).LooseItems;
     public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId => Volatile.Read(ref _snapshot).AmmoBoxesByBoxId;
     public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId => Volatile.Read(ref _snapshot).AmmoBoxesByBulletId;
+    public FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBoxId => Volatile.Read(ref _snapshot).AllTemplateAmmoBoxesByBoxId;
+    public FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBulletId => Volatile.Read(ref _snapshot).AllTemplateAmmoBoxesByBulletId;
     public FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId => Volatile.Read(ref _snapshot).LooseItemsByItemId;
     public IReadOnlySet<MongoId> PlayableAmmoIds => Volatile.Read(ref _snapshot).PlayableAmmoIds;
     public IReadOnlySet<MongoId> RejectedAmmoIds => Volatile.Read(ref _snapshot).RejectedAmmoIds;
@@ -159,7 +173,7 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             // 1. Always register curated Classic ammo boxes present in TemplateTable.Items (100% save-file safety).
             foreach (CuratedAmmoBox curated in CuratedCatalog.AmmoBoxes)
             {
-                if (_boxIndexByBulletId.ContainsKey(curated.BulletId))
+                if (_allTemplateBoxIndexByBulletId.ContainsKey(curated.BulletId))
                 {
                     continue;
                 }
@@ -172,15 +186,17 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                 }
 
                 MongoId boxId = _idGenerator.GetOrAssignBoxId(curated.BulletId, items);
-                AddBoxLocked(new ResolvedAmmoBox(
-                    Key: curated.Key,
-                    BoxMongoId: boxId,
-                    BulletId: curated.BulletId,
-                    Caliber: curated.Caliber,
-                    BoxType: curated.BoxType,
-                    BulletCount: curated.BulletCount,
-                    Tier: curated.Tier,
-                    IsCurated: true));
+                AddBoxLocked(
+                    new ResolvedAmmoBox(
+                        Key: curated.Key,
+                        BoxMongoId: boxId,
+                        BulletId: curated.BulletId,
+                        Caliber: curated.Caliber,
+                        BoxType: curated.BoxType,
+                        BulletCount: curated.BulletCount,
+                        Tier: curated.Tier,
+                        IsCurated: true),
+                    includeInActiveLootPool: true);
                 newBoxes++;
             }
 
@@ -209,9 +225,12 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             }
 
             // 3. Evaluate all concrete AMMO templates in deterministic MongoId order.
+            //    Always discover playable AMMO templates for custom box registration (save-file safety
+            //    even when enableAutoDiscovery: false), while gating active loot-pool inclusion below.
             HashSet<MongoId> playableAmmoIds = [];
             HashSet<MongoId> rejectedAmmoIds = [];
-            List<(MongoId Id, TemplateItem Tpl)> uncuratedPlayableAmmo = [];
+            HashSet<string> shotgunCalibers = new(StringComparer.OrdinalIgnoreCase);
+            List<(MongoId Id, TemplateItem Tpl, bool ExplicitlyIncluded)> uncuratedPlayableAmmo = [];
 
             foreach (var (id, tpl) in items.OrderBy(static kv => kv.Key))
             {
@@ -232,25 +251,32 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
                 playableAmmoIds.Add(id);
 
-                if (_boxIndexByBulletId.ContainsKey(id) || _looseIndexByItemId.ContainsKey(id))
+                if (string.Equals(tpl.Properties?.AmmoType, "buckshot", StringComparison.OrdinalIgnoreCase))
+                {
+                    string rawCal = tpl.Properties?.Caliber?.Trim() ?? string.Empty;
+                    shotgunCalibers.Add(ResolveCanonicalCaliber(rawCal));
+                }
+
+                if (_allTemplateBoxIndexByBulletId.ContainsKey(id) || _looseIndexByItemId.ContainsKey(id))
                 {
                     continue;
                 }
 
-                if (settings.EnableAutoDiscovery || explicitlyIncluded)
-                {
-                    uncuratedPlayableAmmo.Add((id, tpl));
-                }
+                uncuratedPlayableAmmo.Add((id, tpl, explicitlyIncluded));
             }
 
             // 4. Route newly discovered playable AMMO to Flares, UGL, or boxed calibers.
-            foreach (var (bulletId, bulletTpl) in uncuratedPlayableAmmo)
+            foreach (var (bulletId, bulletTpl, explicitlyIncluded) in uncuratedPlayableAmmo)
             {
                 string rawCaliber = bulletTpl.Properties?.Caliber?.Trim() ?? string.Empty;
                 if (string.Equals(rawCaliber, "Caliber26x75", StringComparison.OrdinalIgnoreCase))
                 {
-                    AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.Flares));
-                    newLoose++;
+                    if (settings.EnableAutoDiscovery || explicitlyIncluded)
+                    {
+                        AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.Flares));
+                        newLoose++;
+                    }
+
                     continue;
                 }
 
@@ -259,13 +285,21 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     || string.Equals(rawCaliber, "Caliber40mmRU", StringComparison.OrdinalIgnoreCase)
                     || isLauncherOnlyShell)
                 {
-                    AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.UGL));
-                    newLoose++;
+                    if (settings.EnableAutoDiscovery || explicitlyIncluded)
+                    {
+                        AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.UGL));
+                        newLoose++;
+                    }
+
                     continue;
                 }
 
                 string canonicalCaliber = ResolveCanonicalCaliber(rawCaliber);
-                string boxType = AmmoTierClassifier.ResolveBoxType(canonicalCaliber, bulletTpl, _caliberDefaultBoxTypes);
+                string boxType = AmmoTierClassifier.ResolveBoxType(
+                    canonicalCaliber,
+                    bulletTpl,
+                    _caliberDefaultBoxTypes,
+                    shotgunCalibers);
                 AmmoCategoryType categoryType = string.Equals(boxType, "Shell", StringComparison.OrdinalIgnoreCase)
                     ? AmmoCategoryType.Shell
                     : AmmoCategoryType.Default;
@@ -280,16 +314,25 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     bulletId,
                     _usedBoxKeys);
 
-                AddBoxLocked(new ResolvedAmmoBox(
-                    Key: uniqueKey,
-                    BoxMongoId: boxMongoId,
-                    BulletId: bulletId,
-                    Caliber: canonicalCaliber,
-                    BoxType: boxType,
-                    BulletCount: bulletCount,
-                    Tier: tier,
-                    IsCurated: false));
-                newBoxes++;
+                bool includeInActivePool = settings.EnableAutoDiscovery
+                    || explicitlyIncluded
+                    || settings.IncludedItems.Contains(boxMongoId);
+
+                AddBoxLocked(
+                    new ResolvedAmmoBox(
+                        Key: uniqueKey,
+                        BoxMongoId: boxMongoId,
+                        BulletId: bulletId,
+                        Caliber: canonicalCaliber,
+                        BoxType: boxType,
+                        BulletCount: bulletCount,
+                        Tier: tier,
+                        IsCurated: false),
+                    includeInActiveLootPool: includeInActivePool);
+                if (includeInActivePool)
+                {
+                    newBoxes++;
+                }
             }
 
             // 5. Evaluate uncurated ThrowWeap grenades & GrenadeLauncher handheld flares.
@@ -344,10 +387,11 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
         {
             Dictionary<MongoId, TemplateItem> items = _templateTable.Items;
             int updatedCount = 0;
+            bool snapshotDirty = false;
 
-            for (int i = 0; i < _orderedBoxes.Count; i++)
+            for (int i = 0; i < _allTemplateBoxes.Count; i++)
             {
-                ResolvedAmmoBox current = _orderedBoxes[i];
+                ResolvedAmmoBox current = _allTemplateBoxes[i];
                 if (current.IsCurated || !items.TryGetValue(current.BulletId, out TemplateItem? tpl))
                 {
                     continue;
@@ -356,8 +400,14 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                 AmmoTier refreshedTier = AmmoTierClassifier.ClassifyAmmoTier(tpl, current.CategoryType);
                 if (refreshedTier != current.Tier)
                 {
-                    _orderedBoxes[i] = current with { Tier = refreshedTier };
-                    updatedCount++;
+                    ResolvedAmmoBox updated = current with { Tier = refreshedTier };
+                    _allTemplateBoxes[i] = updated;
+                    snapshotDirty = true;
+                    if (_boxIndexByBulletId.TryGetValue(current.BulletId, out int activeIdx))
+                    {
+                        _orderedBoxes[activeIdx] = updated;
+                        updatedCount++;
+                    }
                 }
             }
 
@@ -373,11 +423,12 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                 if (refreshedTier != current.Tier)
                 {
                     _orderedLooseItems[i] = current with { Tier = refreshedTier };
+                    snapshotDirty = true;
                     updatedCount++;
                 }
             }
 
-            if (updatedCount > 0)
+            if (snapshotDirty)
             {
                 CatalogStateSnapshot prev = _snapshot;
                 PublishSnapshotLocked(prev.PlayableAmmoIds, prev.RejectedAmmoIds);
@@ -387,11 +438,17 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
         }
     }
 
-    private void AddBoxLocked(ResolvedAmmoBox box)
+    private void AddBoxLocked(ResolvedAmmoBox box, bool includeInActiveLootPool)
     {
         _usedBoxKeys.Add(box.Key);
-        _boxIndexByBulletId[box.BulletId] = _orderedBoxes.Count;
-        _orderedBoxes.Add(box);
+        _allTemplateBoxIndexByBulletId[box.BulletId] = _allTemplateBoxes.Count;
+        _allTemplateBoxes.Add(box);
+
+        if (includeInActiveLootPool)
+        {
+            _boxIndexByBulletId[box.BulletId] = _orderedBoxes.Count;
+            _orderedBoxes.Add(box);
+        }
     }
 
     private void AddLooseItemLocked(ResolvedLooseItem item)
@@ -426,6 +483,14 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             byBulletId[box.BulletId] = box;
         }
 
+        Dictionary<MongoId, ResolvedAmmoBox> allByBoxId = new(_allTemplateBoxes.Count);
+        Dictionary<MongoId, ResolvedAmmoBox> allByBulletId = new(_allTemplateBoxes.Count);
+        foreach (ResolvedAmmoBox box in _allTemplateBoxes)
+        {
+            allByBoxId[box.BoxMongoId] = box;
+            allByBulletId[box.BulletId] = box;
+        }
+
         Dictionary<MongoId, ResolvedLooseItem> byLooseId = new(_orderedLooseItems.Count);
         foreach (ResolvedLooseItem item in _orderedLooseItems)
         {
@@ -434,9 +499,12 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
         CatalogStateSnapshot next = new(
             AmmoBoxes: [.. _orderedBoxes],
+            AllTemplateAmmoBoxes: [.. _allTemplateBoxes],
             LooseItems: [.. _orderedLooseItems],
             AmmoBoxesByBoxId: byBoxId.ToFrozenDictionary(),
             AmmoBoxesByBulletId: byBulletId.ToFrozenDictionary(),
+            AllTemplateAmmoBoxesByBoxId: allByBoxId.ToFrozenDictionary(),
+            AllTemplateAmmoBoxesByBulletId: allByBulletId.ToFrozenDictionary(),
             LooseItemsByItemId: byLooseId.ToFrozenDictionary(),
             PlayableAmmoIds: playableAmmoIds.ToFrozenSet(),
             RejectedAmmoIds: rejectedAmmoIds.ToFrozenSet());

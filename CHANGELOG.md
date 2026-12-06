@@ -21,12 +21,16 @@ SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip`
 
 ### Changed
 - Inherit matching vanilla EFT `AMMO_BOX` 3D models and icons for 168 of the 173 classic boxes without mutating vanilla templates.
-- Preserve all 173 classic v3.2.1 box MongoIDs and keep custom boxes registered even when `"enabled": false` so existing stashes stay safe.
+- Preserve all 173 classic v3.2.1 box MongoIDs and keep custom box templates for all playable ammo registered even when `"enabled": false` or `"enableAutoDiscovery": false` (while gating uncurated loot-pool spawning on `enableAutoDiscovery` or `includedItems`) so existing stashes stay safe.
+- Skip unlootable, quest, or unexamined modded `AMMO_BOX` donors and explicitly enforce safe box properties (`ExaminedByDefault`, `Unlootable`, `QuestItem`) on generated boxes.
 - Keep custom boxes off the Flea Market while letting traders buy them and keeping unpacked rounds tradeable.
-- Preserve 100% of non-ammo loot share (including multi-hop weapon/magazine trees) on mixed spawnpoints via lossless multiplier capping, preventing Labyrinth and Ground Zero box inflation while keeping `1.0x` total box counts aligned with vanilla.
-- Balance v4.0.0 preset caliber weights (`BalancedCaliberWeights`), full-tier denominator flooring, and sublinear small-pool damping so bread-and-butter Tarkov calibers lead raids and small exotic/modded pools stay properly uncommon (leaving `Classic` faithful to Jehree's v3.2.1 weights).
-- Clone loose-loot spawnpoint records per raid instead of mutating shared probabilities in place, preventing multi-raid spawn drift.
+- Preserve 100% of non-ammo loot share (including multi-hop weapon/magazine trees and guaranteed `IsAlwaysSpawn` spots) on mixed spawnpoints via lossless multiplier capping, preventing Labyrinth and Ground Zero box inflation while keeping `1.0x` total box counts aligned with vanilla.
+- Balance v4.0.0 preset caliber weights (`BalancedCaliberWeights`), full-tier denominator flooring, and sublinear small-pool damping so bread-and-butter Tarkov calibers lead raids and small exotic/modded pools stay properly uncommon (preserving Jehree's exact v3.2.1 weights across all 25 vanilla calibers on `Classic` while still damping uncurated modded calibers).
+- Clone loose-loot spawnpoint records, item `Upd` data, and distribution `ComposedKey` entries per raid instead of mutating shared baselines in place, preventing multi-raid spawn drift.
 
 ### Fixed
 - Filter loose-loot matching to root items so weapons and magazines on gun racks are never overwritten.
+- Omit fully excluded tiers from weight denominators (preventing category budget loss when excluding a sole-tier item such as `40x46_M576-SHOT`) while keeping full sibling-count division inside non-empty tiers.
+- Retain active human PMC levels across multi-raid FIKA Headless sessions (6-hour active TTL across all raid lifecycle routes), accept `raidId`/`playerId` payloads, keep host squads intact on `/client/game/start` reconnect, and restore active FIKA servers when solo or secondary FIKA raids end.
+- Classify slugs and utility shells in modded buckshot calibers consistently as `Shell` boxes so modded shotguns never split across `Shell` and `Default` buckets.
 - Retier `5_45x39_BP` (45 pen) from `PenMedium` to `PenHigh`, classify zero-fuze impact grenades as `High`, deduplicate `5_56x45_M856`, add `V40` and `ROP-30_WHITE`, and remap the three unfireable `patron_rsp_*` flare IDs to playable `weapon_rsp30_*` IDs.

@@ -7,7 +7,7 @@ BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the
 
 ## What it does
 
-- Save-file safe from v3.2.1 onward: all 173 classic BOOBS box IDs from Jehree's v3.2.1 stay intact, and custom box templates stay registered even when `"enabled": false`. Any BOOBS boxes sitting in your stash won't break a profile if you disable the mod later.
+- Save-file safe from v3.2.1 onward: all 173 classic BOOBS box IDs from Jehree's v3.2.1 stay intact, and custom box templates for all playable ammo stay registered even when `"enabled": false` or `"enableAutoDiscovery": false`. Any BOOBS boxes sitting in your stash won't break a profile if you disable the mod or turn off auto-discovery later.
 - Vanilla 3D models and icons: 168 of the 173 classic boxes inherit their matching vanilla EFT ammo box models and icons without altering vanilla templates.
 - Automatic support for new and modded ammo: playable calibers, grenades, UGL shells, and flares added by SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, stationary emplacements, airsoft BBs, and unfireable rounds are filtered out.
 - Solo and FIKA level progression: on level-scaled presets, higher-penetration ammo and rare explosives ramp up as your PMC (or active FIKA squad) levels up. For Jehree's flat v3.2.1 feel, switch `"preset"` to `"Classic"`.
@@ -75,7 +75,7 @@ Both `config.jsonc` and `data/ammo_catalog.jsonc` ship with JSON Schemas under `
 - Custom weapon and ammo mods: BOOBS picks up custom ammo added by other mods before profiles load and generates save-safe boxes for it automatically.
 - Ballistics and realism mods: after other mods finish loading, BOOBS re-checks penetration and damage stats on auto-discovered rounds so rebalanced ammo lands in the right tiers.
 - FIKA Co-op: tracks active human PMC squadmates (ignoring Headless hosts) and uses their average level for raid loot scaling.
-- Disabling mid-wipe: set `"enabled": false` to stop all loot changes while keeping existing BOOBS boxes in your stash working.
+- Disabling mid-wipe: set `"enabled": false` to stop all loot changes—or `"enableAutoDiscovery": false` to stop spawning uncurated modded ammo—while keeping existing BOOBS boxes in your stash working.
 
 ## Credits and license
 

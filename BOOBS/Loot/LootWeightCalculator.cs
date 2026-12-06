@@ -174,6 +174,11 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
 
         foreach (ResolvedAmmoBox box in ammoBoxes)
         {
+            if (!IsAmmoBoxSpawnEligible(box, settings))
+            {
+                continue;
+            }
+
             if (!byCaliber.TryGetValue(box.Caliber, out List<ResolvedAmmoBox>? list))
             {
                 list = [];
@@ -222,6 +227,23 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
 
             foreach (var bucketKey in bucketOrder)
             {
+                List<ResolvedAmmoBox> bucketBoxes = tierBuckets[bucketKey];
+                bool hasActiveBox = false;
+                foreach (ResolvedAmmoBox box in bucketBoxes)
+                {
+                    if (ResolveBoxItemMultiplier(box, settings) > 0.0)
+                    {
+                        hasActiveBox = true;
+                        break;
+                    }
+                }
+
+                if (!hasActiveBox)
+                {
+                    effByBucket[bucketKey] = 0.0;
+                    continue;
+                }
+
                 double baseMult = GetBaseAmmoTierMultiplier(bucketKey.CategoryType, bucketKey.Tier, settings.TierMultipliers);
                 double levelFactor = ComputeAmmoLevelTierFactor(
                     bucketKey.CategoryType,
@@ -241,7 +263,9 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
                 }
             }
 
-            bool isClassicParity = settings.Preset == PresetName.Classic && !settings.EnableLevelScaling;
+            bool isClassicParity = settings.Preset == PresetName.Classic
+                && !settings.EnableLevelScaling
+                && caliberBoxes.Any(static b => b.IsCurated);
 
             // Sublinear small-pool damping on v4.0.0 presets prevents 1-2 box exotic/modded calibers from flooding loot.
             double poolScale = isClassicParity
@@ -315,6 +339,11 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
 
         foreach (ResolvedLooseItem item in looseItems)
         {
+            if (!IsLooseItemSpawnEligible(item, settings))
+            {
+                continue;
+            }
+
             if (!byCategory.TryGetValue(item.Category, out List<ResolvedLooseItem>? list))
             {
                 list = [];
@@ -368,6 +397,24 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
 
             foreach (LooseItemTier tier in tierOrder)
             {
+                List<ResolvedLooseItem> bucketItems = tierBuckets[tier];
+                bool hasActiveItem = false;
+                foreach (ResolvedLooseItem item in bucketItems)
+                {
+                    double mult = settings.GetItemMultiplier(item.ItemId);
+                    if (double.IsFinite(mult) && mult > 0.0)
+                    {
+                        hasActiveItem = true;
+                        break;
+                    }
+                }
+
+                if (!hasActiveItem)
+                {
+                    effByTier[tier] = 0.0;
+                    continue;
+                }
+
                 double baseMult = settings.TierMultipliers.LooseItem.ForTier(tier);
                 double levelFactor = ComputeLooseLevelTierFactor(
                     tier,
@@ -421,6 +468,17 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
             }
         }
     }
+
+    private static bool IsAmmoBoxSpawnEligible(ResolvedAmmoBox box, ResolvedSettings settings) =>
+        box.IsCurated
+        || settings.EnableAutoDiscovery
+        || settings.IncludedItems.Contains(box.BulletId)
+        || settings.IncludedItems.Contains(box.BoxMongoId);
+
+    private static bool IsLooseItemSpawnEligible(ResolvedLooseItem item, ResolvedSettings settings) =>
+        item.IsCurated
+        || settings.EnableAutoDiscovery
+        || settings.IncludedItems.Contains(item.ItemId);
 
     private static bool IsLooseCategoryEnabled(LooseItemCategory category, ResolvedSettings settings) => category switch
     {

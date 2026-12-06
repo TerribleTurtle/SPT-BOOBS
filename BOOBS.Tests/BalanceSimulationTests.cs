@@ -386,6 +386,173 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
         Assert.True(vanillaTotalBoxWeight > 0.0);
     }
 
+    [SptDataFact]
+    public void LiveSptData_DirectLooseLootTransformer_ZeroNonAmmoDriftAcrossAll13Maps()
+    {
+        string sptDataRoot = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
+        JsonUtil jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
+        TemplateTraversal traversal = new(env.TemplateTable.Items);
+
+        ResolvedSettings balanced = ConfigLoader.Resolve(new BoobsConfig { Enabled = true, Preset = nameof(PresetName.Balanced), EnableAutoDiscovery = true });
+        ResolvedSettings hardcore = ConfigLoader.Resolve(new BoobsConfig { Enabled = true, Preset = nameof(PresetName.Hardcore), EnableAutoDiscovery = true });
+        ResolvedSettings abundant = ConfigLoader.Resolve(new BoobsConfig { Enabled = true, Preset = nameof(PresetName.Abundant), EnableAutoDiscovery = true });
+
+        AmmoCatalogService catalogService = new(new StubConfigProvider(balanced), env.TemplateTable, NullLogger<AmmoCatalogService>.Create());
+        catalogService.HydrateOrCatchUp();
+        LootWeightCalculator weightCalc = new(catalogService);
+        LooseLootTransformer transformer = new(
+            new StubConfigProvider(balanced),
+            weightCalc,
+            new MutableLevelTracker(24),
+            env.TemplateTable,
+            NullLogger<LooseLootTransformer>.Create());
+
+        foreach ((string mapId, string slug, _) in PlayableMaps)
+        {
+            string loosePath = IoPath.Combine(sptDataRoot, "database", "locations", mapId, "looseLoot.json");
+            LooseLoot vanillaLoose = jsonUtil.DeserializeFromFile<LooseLoot>(loosePath)
+                ?? throw new InvalidDataException($"Failed to deserialize {loosePath}.");
+
+            Dictionary<string, (double ExpectedNonAmmo, HashSet<string> NonAmmoKeys)> vanillaBySpot =
+                CaptureVanillaNonAmmoBySpot(vanillaLoose, traversal);
+
+            foreach (ResolvedSettings presetCfg in new[] { hardcore, balanced, abundant })
+            {
+                LooseLoot transformed = transformer.Transform(mapId, vanillaLoose, presetCfg, partyLevel: 24);
+                Dictionary<string, double> postNonAmmoBySpot = ComputePostTransformNonAmmoBySpot(transformed, vanillaBySpot);
+
+                foreach (var (spotKey, (expectedNonAmmo, _)) in vanillaBySpot)
+                {
+                    double actualNonAmmo = postNonAmmoBySpot.GetValueOrDefault(spotKey, 0.0);
+                    double drift = Math.Abs(actualNonAmmo - expectedNonAmmo);
+                    Assert.True(
+                        drift <= 1e-9,
+                        $"Direct LooseLootTransformer non-ammo drift on {slug} ({presetCfg.Preset}) spot '{spotKey}': vanilla={expectedNonAmmo:R}, actual={actualNonAmmo:R}, drift={drift:E}.");
+                }
+            }
+        }
+    }
+
+    private static Dictionary<string, (double ExpectedNonAmmo, HashSet<string> NonAmmoKeys)> CaptureVanillaNonAmmoBySpot(
+        LooseLoot looseLoot,
+        TemplateTraversal traversal)
+    {
+        Dictionary<string, (double ExpectedNonAmmo, HashSet<string> NonAmmoKeys)> result = new(StringComparer.Ordinal);
+        Spawnpoint[] spots = looseLoot.Spawnpoints?.ToArray() ?? [];
+        for (int idx = 0; idx < spots.Length; idx++)
+        {
+            Spawnpoint sp = spots[idx];
+            if (sp?.Template?.Items == null || sp.ItemDistribution == null)
+            {
+                continue;
+            }
+
+            HashSet<string> ammoBoxKeys = new(StringComparer.Ordinal);
+            foreach (SptLootItem item in sp.Template.Items)
+            {
+                if (item == null || !string.IsNullOrEmpty(item.ParentId) || item.Template.IsEmpty)
+                {
+                    continue;
+                }
+
+                if (item.Template == BoobsConstants.AmmoBoxBaseclassId
+                    || traversal.IsDescendantOf(item.Template, BoobsConstants.AmmoBoxBaseclassId))
+                {
+                    string key = !string.IsNullOrEmpty(item.ComposedKey) ? item.ComposedKey : item.Id.ToString();
+                    if (!string.IsNullOrEmpty(key))
+                    {
+                        ammoBoxKeys.Add(key);
+                    }
+                }
+            }
+
+            if (ammoBoxKeys.Count == 0)
+            {
+                continue;
+            }
+
+            HashSet<string> nonAmmoKeys = new(StringComparer.Ordinal);
+            double wAmmo = 0.0;
+            double wOther = 0.0;
+            foreach (LooseLootItemDistribution dist in sp.ItemDistribution)
+            {
+                double rel = dist?.RelativeProbability ?? 0.0;
+                if (!double.IsFinite(rel) || rel <= 0.0)
+                {
+                    continue;
+                }
+
+                string key = dist?.ComposedKey?.Key ?? string.Empty;
+                if (ammoBoxKeys.Contains(key))
+                {
+                    wAmmo += rel;
+                }
+                else
+                {
+                    wOther += rel;
+                    nonAmmoKeys.Add(key);
+                }
+            }
+
+            if (wOther <= 0.0)
+            {
+                continue;
+            }
+
+            double pEff = sp.Template.IsAlwaysSpawn == true ? 1.0 : Math.Clamp(sp.Probability ?? 0.0, 0.0, 1.0);
+            string spotKey = $"{sp.Template.Id}@{idx}";
+            result[spotKey] = (pEff * (wOther / (wAmmo + wOther)), nonAmmoKeys);
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, double> ComputePostTransformNonAmmoBySpot(
+        LooseLoot transformed,
+        Dictionary<string, (double ExpectedNonAmmo, HashSet<string> NonAmmoKeys)> vanillaBySpot)
+    {
+        Dictionary<string, double> nonAmmoBySpot = new(StringComparer.Ordinal);
+        Spawnpoint[] spots = transformed.Spawnpoints?.ToArray() ?? [];
+        for (int idx = 0; idx < spots.Length; idx++)
+        {
+            Spawnpoint sp = spots[idx];
+            if (sp?.Template == null || sp.ItemDistribution == null)
+            {
+                continue;
+            }
+
+            string spotKey = $"{sp.Template.Id}@{idx}";
+            if (!vanillaBySpot.TryGetValue(spotKey, out var baseline))
+            {
+                continue;
+            }
+
+            double wOther = 0.0;
+            double wTotal = 0.0;
+            foreach (LooseLootItemDistribution dist in sp.ItemDistribution)
+            {
+                double rel = dist?.RelativeProbability ?? 0.0;
+                if (!double.IsFinite(rel) || rel <= 0.0)
+                {
+                    continue;
+                }
+
+                wTotal += rel;
+                string key = dist?.ComposedKey?.Key ?? string.Empty;
+                if (baseline.NonAmmoKeys.Contains(key))
+                {
+                    wOther += rel;
+                }
+            }
+
+            double pEff = sp.Template.IsAlwaysSpawn == true ? 1.0 : Math.Clamp(sp.Probability ?? 0.0, 0.0, 1.0);
+            nonAmmoBySpot[spotKey] = wTotal > 0.0 ? pEff * (wOther / wTotal) : 0.0;
+        }
+
+        return nonAmmoBySpot;
+    }
+
     private static int ResolveSimulationRaidCount()
     {
         string? raw = Environment.GetEnvironmentVariable("BOOBS_SIM_RAIDS");
@@ -409,10 +576,18 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
             return isAlwaysSpawn ? 1.0 : Math.Clamp(pBase * mult, 0.0, 1.0);
         }
 
-        double mMax = isAlwaysSpawn || pBase >= 1.0 || pBase <= 0.0
-            ? 1.0
-            : 1.0 + (((1.0 - pBase) * wTotal) / (pBase * wAmmo));
-        double mEff = Math.Clamp(mult, 0.0, mMax);
+        double mEff;
+        if (isAlwaysSpawn)
+        {
+            mEff = 1.0;
+        }
+        else
+        {
+            double mMax = pBase >= 1.0 || pBase <= 0.0
+                ? 1.0
+                : 1.0 + (((1.0 - pBase) * wTotal) / (pBase * wAmmo));
+            mEff = Math.Clamp(mult, 0.0, mMax);
+        }
         double pNew = isAlwaysSpawn ? 1.0 : Math.Clamp(pBase * (wOther + (wAmmo * mEff)) / wTotal, 0.0, 1.0);
         double newTotal = wOther + (wAmmo * mEff);
         postOtherProb = newTotal > 0.0 ? pNew * (wOther / newTotal) : 0.0;

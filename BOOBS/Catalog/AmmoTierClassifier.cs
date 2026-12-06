@@ -80,7 +80,8 @@ public static class AmmoTierClassifier
     public static string ResolveBoxType(
         string canonicalCaliber,
         TemplateItem tpl,
-        IReadOnlyDictionary<string, string> caliberDefaultBoxTypes)
+        IReadOnlyDictionary<string, string> caliberDefaultBoxTypes,
+        IReadOnlySet<string>? shotgunCalibers = null)
     {
         ArgumentNullException.ThrowIfNull(canonicalCaliber);
         ArgumentNullException.ThrowIfNull(tpl);
@@ -91,7 +92,8 @@ public static class AmmoTierClassifier
             return siblingBoxType;
         }
 
-        if (string.Equals(tpl.Properties?.AmmoType, "buckshot", StringComparison.OrdinalIgnoreCase))
+        if ((shotgunCalibers != null && shotgunCalibers.Contains(canonicalCaliber))
+            || string.Equals(tpl.Properties?.AmmoType, "buckshot", StringComparison.OrdinalIgnoreCase))
         {
             return "Shell";
         }

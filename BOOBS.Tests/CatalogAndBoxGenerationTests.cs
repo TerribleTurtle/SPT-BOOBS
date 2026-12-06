@@ -633,4 +633,220 @@ public sealed class CatalogAndBoxGenerationTests
             Assert.Equal(before.FilterBullets, afterFilter?.Filter?.OrderBy(static x => x).ToArray() ?? []);
         }
     }
+
+    // =========================================================================
+    // 6. WAVE 4.1 REGRESSION TESTS (SAVE SAFETY, MODDED SHOTGUNS & DONOR FLAGS)
+    // =========================================================================
+
+    [Fact]
+    public void EnableAutoDiscoveryFalse_StillRegistersAllPlayableBoxesPreSave_AndHonorsBoxMongoIdInIncludedItems()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId earlyModBulletId = new("e10000000000000000000001");
+        MongoId optedInByBoxIdBullet = new("e10000000000000000000002");
+        MongoId lateModBulletId = new("e10000000000000000000003");
+        MongoId modGunId = new("e10000000000000000000004");
+
+        env.AddAmmoTemplate(earlyModBulletId, "patron_mod_early_556", "Caliber556x45NATO", 40, 52.0, handbookPrice: 600.0);
+        env.AddAmmoTemplate(optedInByBoxIdBullet, "patron_mod_optin_boxid", "Caliber556x45NATO", 44, 48.0, handbookPrice: 700.0);
+        env.AddWeaponTemplate(modGunId, "weapon_mod_save_safety", "Caliber556x45NATO", chamberAmmoIds: [earlyModBulletId, optedInByBoxIdBullet]);
+
+        MongoId optedInBoxMongoId = DeterministicIdGenerator.ComputeHashId(optedInByBoxIdBullet, 0);
+        MongoId earlyModBoxMongoId = DeterministicIdGenerator.ComputeHashId(earlyModBulletId, 0);
+        MongoId lateModBoxMongoId = DeterministicIdGenerator.ComputeHashId(lateModBulletId, 0);
+
+        BoobsConfig cfg = new()
+        {
+            ConfigVersion = BoobsConstants.CurrentConfigVersion,
+            Enabled = true,
+            EnableAutoDiscovery = false,
+            IncludedItems = [optedInBoxMongoId.ToString()]
+        };
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(cfg), repoRoot);
+        var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
+        var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
+
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleService, env.CustomItemService, boxLogger);
+
+        // Pass 1 (499,950): all playable boxes (173 curated + 2 playable modded) are registered for Stash save safety,
+        // while active loot catalog only exposes curated + explicitly included (via BoxMongoId).
+        catalogSvc.HydrateOrCatchUp();
+        BoxRegistrationSummary pass1 = boxSvc.RegisterPendingBoxes();
+
+        Assert.Equal(175, pass1.TotalRegisteredCount);
+        Assert.Contains(earlyModBoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.Contains(optedInBoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.True(env.TemplateTable.Items.ContainsKey(earlyModBoxMongoId));
+        Assert.True(env.TemplateTable.Items.ContainsKey(optedInBoxMongoId));
+
+        Assert.Equal(174, catalogSvc.AmmoBoxes.Count);
+        Assert.True(catalogSvc.AmmoBoxesByBoxId.ContainsKey(optedInBoxMongoId));
+        Assert.False(catalogSvc.AmmoBoxesByBoxId.ContainsKey(earlyModBoxMongoId));
+
+        // Pass 2 (599,990 pre-save catch-up): late modded playable ammo MUST ALSO register template before SaveCallbacks.
+        env.AddAmmoTemplate(lateModBulletId, "patron_mod_late_556", "Caliber556x45NATO", 50, 45.0, handbookPrice: 900.0);
+        env.TemplateTable.Items[modGunId].Properties!.Chambers =
+        [
+            new Slot
+            {
+                Name = "patron_in_weapon",
+                Properties = new SlotProperties
+                {
+                    Filters = [new SlotFilter { Filter = [earlyModBulletId, optedInByBoxIdBullet, lateModBulletId] }]
+                }
+            }
+        ];
+
+        catalogSvc.HydrateOrCatchUp();
+        BoxRegistrationSummary pass2 = boxSvc.RegisterPendingBoxes();
+
+        Assert.Equal(1, pass2.NewlyRegisteredCount);
+        Assert.Equal(176, pass2.TotalRegisteredCount);
+        Assert.Contains(lateModBoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.True(env.TemplateTable.Items.ContainsKey(lateModBoxMongoId));
+        Assert.False(catalogSvc.AmmoBoxesByBoxId.ContainsKey(lateModBoxMongoId));
+    }
+
+    [Fact]
+    public void AmmoCatalogService_ModdedShotgunCaliber_ClassifiesBuckshotSlugAndUtilAsShellConsistently()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId buckshotId = new("e20000000000000000000001");
+        MongoId slugId = new("e20000000000000000000002");
+        MongoId flashId = new("e20000000000000000000003");
+        MongoId shotgunId = new("e20000000000000000000004");
+
+        // Modded 10-gauge shotgun caliber: buckshot + non-buckshot slug (AmmoType="bullet") + flashbang shell.
+        // All rounds in the caliber must resolve to BoxType="Shell" so slug doesn't split into a Default bucket.
+        env.AddAmmoTemplate(buckshotId, "patron_10g_buck", "Caliber10Gauge", penetrationPower: 3, damage: 45.0, handbookPrice: 200.0, stackMaxSize: 20, projectileCount: 8.0, ammoType: "buckshot");
+        env.AddAmmoTemplate(slugId, "patron_10g_ap_slug", "Caliber10Gauge", penetrationPower: 30, damage: 165.0, handbookPrice: 600.0, stackMaxSize: 20, projectileCount: 1.0, ammoType: "bullet");
+        env.AddAmmoTemplate(flashId, "patron_10g_flash", "Caliber10Gauge", penetrationPower: 0, damage: 0.0, handbookPrice: 400.0, stackMaxSize: 20, projectileCount: 1.0, ammoType: "bullet", isLightAndSoundShot: true);
+        env.AddWeaponTemplate(shotgunId, "weapon_mod_10g", "Caliber10Gauge", chamberAmmoIds: [buckshotId, slugId, flashId]);
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
+        var (logger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, logger);
+
+        catalogSvc.HydrateOrCatchUp();
+
+        ResolvedAmmoBox buckBox = catalogSvc.AmmoBoxesByBulletId[buckshotId];
+        ResolvedAmmoBox slugBox = catalogSvc.AmmoBoxesByBulletId[slugId];
+        ResolvedAmmoBox flashBox = catalogSvc.AmmoBoxesByBulletId[flashId];
+
+        Assert.Equal("Shell", buckBox.BoxType);
+        Assert.Equal(AmmoCategoryType.Shell, buckBox.CategoryType);
+        Assert.Equal(AmmoTier.FleshHigh, buckBox.Tier);
+
+        Assert.Equal("Shell", slugBox.BoxType);
+        Assert.Equal(AmmoCategoryType.Shell, slugBox.CategoryType);
+        Assert.Equal(AmmoTier.PenHigh, slugBox.Tier); // Shell threshold >= 28 pen (would be PenMedium under Default!)
+
+        Assert.Equal("Shell", flashBox.BoxType);
+        Assert.Equal(AmmoCategoryType.Shell, flashBox.CategoryType);
+        Assert.Equal(AmmoTier.Util, flashBox.Tier);
+    }
+
+    [Fact]
+    public void CustomAmmoBoxService_SkipsFlaggedModdedDonors_AndForcesSafeOverrideFlags()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId modBulletId = new("e30000000000000000000001");
+        MongoId siblingBulletId = new("e30000000000000000000002");
+        MongoId modGunId = new("e30000000000000000000003");
+
+        env.AddAmmoTemplate(modBulletId, "patron_mod_donor_test", "CaliberModDonor", 40, 60.0, handbookPrice: 500.0, stackMaxSize: 30);
+        env.AddAmmoTemplate(siblingBulletId, "patron_mod_donor_sib", "CaliberModDonor", 20, 60.0, handbookPrice: 300.0, stackMaxSize: 30);
+        env.AddWeaponTemplate(modGunId, "weapon_mod_donor", "CaliberModDonor", chamberAmmoIds: [modBulletId, siblingBulletId]);
+
+        // Add 3 flagged exact-bullet donors (Unlootable, QuestItem, ExaminedByDefault=false) + 1 clean caliber sibling donor
+        TemplateItem unlootableDonor = env.AddAmmoBoxTemplate(
+            new MongoId("e30000000000000000000011"),
+            "item_ammo_box_mod_unlootable",
+            modBulletId,
+            maxCount: 30,
+            width: 1,
+            height: 1,
+            bundlePath: "assets/mod/bad_unlootable.bundle");
+        unlootableDonor.Properties!.Unlootable = true;
+        unlootableDonor.Properties.ExaminedByDefault = true;
+
+        TemplateItem questDonor = env.AddAmmoBoxTemplate(
+            new MongoId("e30000000000000000000012"),
+            "item_ammo_box_mod_quest",
+            modBulletId,
+            maxCount: 30,
+            width: 1,
+            height: 1,
+            bundlePath: "assets/mod/bad_quest.bundle");
+        questDonor.Properties!.QuestItem = true;
+        questDonor.Properties.ExaminedByDefault = true;
+
+        TemplateItem unexaminedDonor = env.AddAmmoBoxTemplate(
+            new MongoId("e30000000000000000000013"),
+            "item_ammo_box_mod_unexamined",
+            modBulletId,
+            maxCount: 30,
+            width: 1,
+            height: 1,
+            bundlePath: "assets/mod/bad_unexamined.bundle");
+        unexaminedDonor.Properties!.ExaminedByDefault = false;
+
+        TemplateItem cleanSiblingDonor = env.AddAmmoBoxTemplate(
+            new MongoId("e30000000000000000000014"),
+            "item_ammo_box_mod_clean",
+            siblingBulletId,
+            maxCount: 30,
+            width: 1,
+            height: 1,
+            bundlePath: "assets/mod/clean_sibling.bundle");
+        cleanSiblingDonor.Properties!.ExaminedByDefault = true;
+        cleanSiblingDonor.Properties.Unlootable = false;
+        cleanSiblingDonor.Properties.QuestItem = false;
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
+        var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
+        var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
+
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleService, env.CustomItemService, boxLogger);
+
+        catalogSvc.HydrateOrCatchUp();
+        boxSvc.RegisterPendingBoxes();
+
+        MongoId createdBoxId = catalogSvc.AmmoBoxesByBulletId[modBulletId].BoxMongoId;
+        RegisteredBoxRecord record = boxSvc.RegisteredBoxesById[createdBoxId];
+
+        Assert.Equal(DonorMatchKind.CaliberSiblingMatchingGrid, record.MatchKind);
+        Assert.Equal("assets/mod/clean_sibling.bundle", record.PrefabPath);
+
+        TemplateItem createdTpl = env.TemplateTable.Items[createdBoxId];
+        Assert.True(createdTpl.Properties!.ExaminedByDefault);
+        Assert.False(createdTpl.Properties.Unlootable);
+        Assert.False(createdTpl.Properties.QuestItem);
+
+        // Even when the only available fallback donor has bad flags, OverrideProperties must sanitize them cleanly.
+        BoobsTestEnvironment fallbackEnv = SptDatabaseLoader.CreateSyntheticEnvironment();
+        TemplateItem fallbackDonor = fallbackEnv.TemplateTable.Items[SPTarkov.Server.Core.Models.Enums.ItemTpl.AMMOBOX_545X39_BP_30RND];
+        fallbackDonor.Properties!.Unlootable = true;
+        fallbackDonor.Properties.QuestItem = true;
+        fallbackDonor.Properties.ExaminedByDefault = false;
+
+        AmmoCatalogService fallbackCatalog = new(configProvider, fallbackEnv.TemplateTable, catLogger);
+        CustomAmmoBoxService fallbackBoxSvc = new(fallbackCatalog, fallbackEnv.TemplateTable, fallbackEnv.LocaleService, fallbackEnv.CustomItemService, boxLogger);
+        fallbackCatalog.HydrateOrCatchUp();
+        BoxRegistrationSummary fallbackSummary = fallbackBoxSvc.RegisterPendingBoxes();
+
+        Assert.Equal(173, fallbackSummary.TotalRegisteredCount);
+        MongoId bpBoxId = fallbackCatalog.CuratedCatalog.AmmoBoxesByKey["5_45x39_BP"].BoxMongoId;
+        TemplateItem bpCreated = fallbackEnv.TemplateTable.Items[bpBoxId];
+        Assert.Equal(DonorMatchKind.FallbackBoxTypeBundle, fallbackBoxSvc.RegisteredBoxesById[bpBoxId].MatchKind);
+        Assert.True(bpCreated.Properties!.ExaminedByDefault);
+        Assert.False(bpCreated.Properties.Unlootable);
+        Assert.False(bpCreated.Properties.QuestItem);
+    }
 }

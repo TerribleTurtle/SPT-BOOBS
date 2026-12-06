@@ -861,6 +861,62 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Empty(logs.Errors);
     }
 
+    [Fact]
+    public async Task Lifecycle_EnableAutoDiscoveryFalse_RegistersModdedBoxesPreSave_AndNeverSpawnsThemInLooseLoot()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId earlyModBulletId = new("f10000000000000000000001");
+        MongoId earlyModGunId = new("f10000000000000000000002");
+        env.AddAmmoTemplate(earlyModBulletId, "patron_early_nodisc", "Caliber65Creedmoor", penetrationPower: 40, damage: 70, handbookPrice: 700.0);
+        env.AddWeaponTemplate(earlyModGunId, "weapon_early_nodisc", "Caliber65Creedmoor", chamberAmmoIds: [earlyModBulletId]);
+        env.ItemBaseClassService.HydrateItemBaseClassCache();
+
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Enabled = true,
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = false
+        });
+        StubConfigProvider cfgProvider = new(settings);
+
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator weightCalc = new(catalogService);
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+
+        LooseLoot customsLoose = CreateSimpleAmmoBoxLooseLoot("sp_nodisc_customs");
+        LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", customsLoose));
+
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+
+        // Phase 1 (499,950): registers 173 curated + 1 early modded box template for Stash save safety.
+        await early.OnLoadAsync(CancellationToken.None);
+        MongoId earlyBoxId = DeterministicIdGenerator.ComputeHashId(earlyModBulletId, 0);
+        Assert.Equal(174, boxService.RegisteredBoxIds.Count);
+        Assert.Contains(earlyBoxId, boxService.RegisteredBoxIds);
+        Assert.True(env.TemplateTable.Items.ContainsKey(earlyBoxId));
+
+        // Phase 2 (599,990): late modded round arrives before SaveCallbacks -> ALSO registers its custom box template.
+        MongoId lateModBulletId = InjectModdedRifleAndAmmo(env, "late_nodisc", "Caliber65Creedmoor", pen: 50, dmg: 65);
+        await preSave.OnLoadAsync(CancellationToken.None);
+        MongoId lateBoxId = DeterministicIdGenerator.ComputeHashId(lateModBulletId, 0);
+        Assert.Equal(175, boxService.RegisteredBoxIds.Count);
+        Assert.Contains(lateBoxId, boxService.RegisteredBoxIds);
+        Assert.True(env.TemplateTable.Items.ContainsKey(lateBoxId));
+
+        // Phase 3 (1,000,000): LooseLoot pool MUST NOT spawn either uncurated modded box!
+        await late.OnLoadAsync(CancellationToken.None);
+        LooseLoot transformed = locationTable.Bigmap!.LooseLoot!.Value!;
+        Spawnpoint spot = Assert.Single(transformed.Spawnpoints!);
+        Assert.DoesNotContain(spot.Template!.Items!, i => i.Template == earlyBoxId || i.Template == lateBoxId);
+        Assert.Contains(spot.Template.Items!, i => i.Template == catalogService.CuratedCatalog.AmmoBoxesByKey["5_45x39_BP"].BoxMongoId);
+        Assert.Empty(earlyLogs.Errors);
+        Assert.Empty(preSaveLogs.Errors);
+        Assert.Empty(lateLogs.Errors);
+    }
+
     // =========================================================================
     // TEST HELPERS
     // =========================================================================

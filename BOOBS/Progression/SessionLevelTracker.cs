@@ -39,7 +39,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
 
     private static readonly TimeSpan FikaSessionTtl = TimeSpan.FromHours(6);
     private static readonly TimeSpan SoloSessionTtl = TimeSpan.FromHours(6);
-    private static readonly TimeSpan RecentGameStartWindow = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan RecentGameStartWindow = TimeSpan.FromHours(6);
 
     private readonly TrackerState _state;
     private readonly Func<IReadOnlyDictionary<MongoId, SptProfile>?> _profilesProvider;
@@ -226,6 +226,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                     _activeFikaServerId = resolvedServerId;
                     _fikaHostByServer[resolvedServerId] = hostSession;
                     _fikaMembers[hostSession] = new FikaMemberEntry(resolvedServerId, now);
+                    _recentGameStarts[hostSession] = now;
                     return;
                 }
 
@@ -245,6 +246,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                     }
 
                     _fikaMembers[memberSession] = new FikaMemberEntry(resolvedServerId, now);
+                    _recentGameStarts[memberSession] = now;
                     return;
                 }
 
@@ -252,12 +254,15 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 {
                     ExtractFikaIds(extensionData, out string? serverId, out MongoId? profileId);
                     MongoId leavingSession = profileId ?? sessionId;
+                    _recentGameStarts[leavingSession] = now;
                     RemoveFikaMemberLocked(leavingSession, serverId);
                     return;
                 }
 
                 if (string.Equals(routeUrl, LocalRaidStartRoute, StringComparison.OrdinalIgnoreCase))
                 {
+                    _recentGameStarts[sessionId] = now;
+
                     // In FIKA co-op, the host (human or Headless) also invokes /client/match/local/start
                     // right after /fika/raid/create; preserve the active FIKA squad instead of demoting to solo.
                     if (_mode == RaidMode.Fika && _fikaMembers.TryGetValue(sessionId, out FikaMemberEntry entry))
@@ -274,13 +279,14 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
 
                 if (string.Equals(routeUrl, LocalRaidEndRoute, StringComparison.OrdinalIgnoreCase))
                 {
+                    _recentGameStarts[sessionId] = now;
                     RemoveFikaMemberLocked(sessionId, explicitServerId: null);
                     if (_soloSession is { } solo && solo.SessionId == sessionId)
                     {
                         _soloSession = null;
                         if (_mode == RaidMode.Solo)
                         {
-                            _mode = RaidMode.None;
+                            RestoreFikaOrClearModeLocked();
                         }
                     }
 
@@ -289,8 +295,18 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
 
                 if (string.Equals(routeUrl, ClientGameStartRoute, StringComparison.OrdinalIgnoreCase))
                 {
-                    RemoveFikaMemberLocked(sessionId, explicitServerId: null);
                     _recentGameStarts[sessionId] = now;
+                    if (IsFikaHostLocked(sessionId))
+                    {
+                        if (_fikaMembers.TryGetValue(sessionId, out FikaMemberEntry hostEntry))
+                        {
+                            _fikaMembers[sessionId] = hostEntry with { LastSeenUtc = now };
+                        }
+                    }
+                    else
+                    {
+                        RemoveFikaMemberLocked(sessionId, explicitServerId: null);
+                    }
                 }
             }
         }
@@ -442,11 +458,80 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 }
             }
 
-            if (_fikaMembers.Count == 0 && _mode == RaidMode.Fika)
+            ReconcileActiveFikaServerLocked();
+        }
+
+        private bool IsFikaHostLocked(MongoId sessionId)
+        {
+            foreach (MongoId hostId in _fikaHostByServer.Values)
+            {
+                if (hostId == sessionId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void RestoreFikaOrClearModeLocked()
+        {
+            if (_fikaMembers.Count > 0)
+            {
+                _mode = RaidMode.Fika;
+                ReconcileActiveFikaServerLocked();
+            }
+            else
             {
                 _mode = RaidMode.None;
                 _activeFikaServerId = null;
             }
+        }
+
+        private void ReconcileActiveFikaServerLocked()
+        {
+            if (_fikaMembers.Count == 0)
+            {
+                _activeFikaServerId = null;
+                if (_mode == RaidMode.Fika)
+                {
+                    _mode = RaidMode.None;
+                }
+
+                return;
+            }
+
+            if (_activeFikaServerId != null)
+            {
+                foreach (FikaMemberEntry entry in _fikaMembers.Values)
+                {
+                    if (string.Equals(entry.ServerId, _activeFikaServerId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                }
+            }
+
+            string? bestServerId = null;
+            DateTimeOffset bestSeen = DateTimeOffset.MinValue;
+            foreach (FikaMemberEntry entry in _fikaMembers.Values)
+            {
+                if (string.IsNullOrWhiteSpace(entry.ServerId))
+                {
+                    continue;
+                }
+
+                if (bestServerId == null
+                    || entry.LastSeenUtc > bestSeen
+                    || (entry.LastSeenUtc == bestSeen
+                        && string.Compare(entry.ServerId, bestServerId, StringComparison.OrdinalIgnoreCase) < 0))
+                {
+                    bestServerId = entry.ServerId;
+                    bestSeen = entry.LastSeenUtc;
+                }
+            }
+
+            _activeFikaServerId = bestServerId;
         }
 
         private void PruneExpiredLocked(DateTimeOffset now)
@@ -456,7 +541,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 _soloSession = null;
                 if (_mode == RaidMode.Solo)
                 {
-                    _mode = RaidMode.None;
+                    RestoreFikaOrClearModeLocked();
                 }
             }
 
@@ -508,11 +593,26 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
             out string? serverId,
             out MongoId? profileId)
         {
-            serverId = TryReadStringProperty(extensionData, "serverId");
-            string? rawProfileId = TryReadStringProperty(extensionData, "profileId");
-            profileId = ConfigLoader.TryParseMongoId(rawProfileId, out MongoId parsed)
-                ? parsed
+            serverId = TryReadNonEmptyStringProperty(extensionData, "serverId")
+                ?? TryReadNonEmptyStringProperty(extensionData, "raidId");
+
+            string? rawProfileId = TryReadNonEmptyStringProperty(extensionData, "profileId");
+            if (ConfigLoader.TryParseMongoId(rawProfileId, out MongoId parsed))
+            {
+                profileId = parsed;
+                return;
+            }
+
+            string? rawPlayerId = TryReadNonEmptyStringProperty(extensionData, "playerId");
+            profileId = ConfigLoader.TryParseMongoId(rawPlayerId, out MongoId fallbackParsed)
+                ? fallbackParsed
                 : (MongoId?)null;
+        }
+
+        private static string? TryReadNonEmptyStringProperty(Dictionary<string, object>? extensionData, string propertyName)
+        {
+            string? value = TryReadStringProperty(extensionData, propertyName);
+            return string.IsNullOrWhiteSpace(value) ? null : value;
         }
 
         private static string? TryReadStringProperty(Dictionary<string, object>? extensionData, string propertyName)

@@ -31,8 +31,9 @@ public record ModMetadata : IModMetadata
 /// <summary>
 /// Early startup phase (<c>499,950</c> = <see cref="OnLoadOrder.HandbookCallbacks"/> - <c>50</c>):
 /// hydrates curated + auto-discovered playable ammo/loose items and registers deterministic custom
-/// ammo boxes before SPT builds Handbook/Trader caches. Always registers boxes even when
-/// <c>enabled: false</c> so profiles holding BOOBS boxes in Stash never fail save load.
+/// ammo boxes before SPT builds Handbook/Trader caches. Always registers templates for all playable
+/// ammo even when <c>enabled: false</c> or <c>enableAutoDiscovery: false</c> so profiles holding
+/// BOOBS boxes in Stash never fail save load.
 /// </summary>
 [Injectable(TypePriority = BoobsConstants.EarlyLoadPriority)]
 public sealed class BoobsEarlyPlugin : IOnLoad
@@ -97,7 +98,8 @@ public sealed class BoobsEarlyPlugin : IOnLoad
 /// Pre-save catch-up phase (<c>599,990</c> = <see cref="OnLoadOrder.SaveCallbacks"/> - <c>10</c>):
 /// runs delta catalog hydration and custom box registration immediately before SPT sets
 /// <c>CustomItemService.ProfilesLoaded = true</c> at <c>600,000</c>, picking up late modded ammo
-/// added in <c>499,951..599,989</c>. Runs even when <c>enabled: false</c> for save-file safety.
+/// added in <c>499,951..599,989</c>. Runs even when <c>enabled: false</c> or
+/// <c>enableAutoDiscovery: false</c> for save-file safety.
 /// </summary>
 [Injectable(TypePriority = BoobsConstants.PreSaveCatchupPriority)]
 public sealed class BoobsPreSavePlugin : IOnLoad
