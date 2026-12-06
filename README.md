@@ -78,6 +78,21 @@ Both `config.jsonc` and `data/ammo_catalog.jsonc` ship with JSON Schemas under `
 - FIKA Co-op: tracks active human PMC squadmates (ignoring Headless hosts) and uses their average level for raid loot scaling.
 - Disabling mid-wipe: set `"enabled": false` to stop all loot changes—or `"enableAutoDiscovery": false` to stop spawning uncurated modded ammo—while keeping existing BOOBS boxes in your stash working.
 
+## Building from source
+
+Requires the `.NET 10` SDK and PowerShell 7+ (for packaging):
+
+```powershell
+# Build Release DLL + staged mod layout under dist/
+dotnet build .\BOOBS\BOOBS.csproj -c Release
+
+# Run unit tests (set SPT_DATA_PATH to your SPT_Runtime\SPT_Data folder to include live SPT data tests)
+dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release
+
+# Validate schemas, run tests, and package a deterministic BOOBS-4.0.0.zip archive
+.\release.ps1
+```
+
 ## Credits and license
 
 - Jehree: original creator of BOOBS (SPT 3.11 and 4.0), author of the ammo box catalog, box IDs, and `Classic` balance weights.
