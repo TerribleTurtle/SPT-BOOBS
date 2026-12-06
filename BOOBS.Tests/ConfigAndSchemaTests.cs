@@ -103,7 +103,10 @@ public sealed partial class ConfigAndSchemaTests
 
             var (tierCaliber, tierCatType, tierName) = legacyTierLookup[legacy.BoxId];
             Assert.Equal(caliber, tierCaliber);
-            Assert.Equal(tierName, curated.Tier.ToString());
+            string expectedTierName = string.Equals(legacy.BoxId, "5_45x39_BP", StringComparison.Ordinal)
+                ? nameof(AmmoTier.PenHigh) // Intentional catalog fix: 5.45x39 BP has 45 pen (above BT's 37 pen).
+                : tierName;
+            Assert.Equal(expectedTierName, curated.Tier.ToString());
             Assert.Equal(tierCatType == "Shell" ? AmmoCategoryType.Shell : AmmoCategoryType.Default, curated.CategoryType);
 
             // Reverse lookups & disk == embedded parity
@@ -383,9 +386,25 @@ public sealed partial class ConfigAndSchemaTests
         byte[] rawBytes = File.ReadAllBytes(configPath);
         Assert.False(rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF, "config.jsonc must be UTF-8 without BOM.");
 
+        string userConfigPath = Path.Combine(dir.Path, "config.user.jsonc");
+        Assert.True(File.Exists(userConfigPath), "config.user.jsonc starter template should be written on first boot.");
+        byte[] userRawBytes = File.ReadAllBytes(userConfigPath);
+        Assert.False(userRawBytes.Length >= 3 && userRawBytes[0] == 0xEF && userRawBytes[1] == 0xBB && userRawBytes[2] == 0xBF, "config.user.jsonc must be UTF-8 without BOM.");
+        string userTemplateText = File.ReadAllText(userConfigPath, Encoding.UTF8);
+        Assert.Contains("\"preset\": \"Hardcore\"", userTemplateText, StringComparison.Ordinal);
+
         Assert.True(resolved.Enabled);
         Assert.Equal(PresetName.Balanced, resolved.Preset);
         Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+        Assert.DoesNotContain(recorder.Entries, static e => e.Message.Contains("Applied user overrides", StringComparison.Ordinal));
+
+        // Second boot with untouched starter template remains silent and leaves the template untouched.
+        var (logger2, recorder2) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings secondLoad = ConfigLoader.Load(dir.Path, logger2);
+        Assert.Equal(PresetName.Balanced, secondLoad.Preset);
+        Assert.Equal(userTemplateText, File.ReadAllText(userConfigPath, Encoding.UTF8));
+        Assert.DoesNotContain(recorder2.Entries, static e => e.Level == "Warning");
+        Assert.DoesNotContain(recorder2.Entries, static e => e.Message.Contains("Applied user overrides", StringComparison.Ordinal));
     }
 
     [Fact]

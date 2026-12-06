@@ -744,7 +744,9 @@ public static class SptDatabaseLoader
         return cfg;
     }
 
-    public static JsonUtil CreateSptJsonUtil()
+    // SPTarkov.Server.Core.Utils.JsonUtil mutates a process-wide static JsonSerializerOptions in its constructor;
+    // constructing it once per test process (matching SPT's DI singleton) avoids read-only races under parallel xUnit runs.
+    private static readonly Lazy<JsonUtil> SharedSptJsonUtil = new(static () =>
     {
         Assembly asm = typeof(JsonUtil).Assembly;
         List<IJsonConverterRegistrator> registrators = asm.GetTypes()
@@ -756,7 +758,9 @@ public static class SptDatabaseLoader
             .ToList();
 
         return new JsonUtil(registrators);
-    }
+    }, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public static JsonUtil CreateSptJsonUtil() => SharedSptJsonUtil.Value;
 
     private sealed class InMemoryServerLocalisationService(
         RandomUtil rand,

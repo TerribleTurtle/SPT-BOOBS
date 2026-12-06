@@ -632,6 +632,235 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Empty(generatorLogs.Errors);
     }
 
+    [SptDataFact]
+    public async Task LiveSptData_LocationLootGenerator_All13PlayableMaps_GenerateValidPopulatedBoxes()
+    {
+        string sptDataRoot = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
+
+        (string MapId, string PropertyName)[] all13Maps =
+        [
+            ("bigmap", nameof(LocationTable.Bigmap)),
+            ("factory4_day", nameof(LocationTable.Factory4Day)),
+            ("factory4_night", nameof(LocationTable.Factory4Night)),
+            ("interchange", nameof(LocationTable.Interchange)),
+            ("laboratory", nameof(LocationTable.Laboratory)),
+            ("labyrinth", nameof(LocationTable.Labyrinth)),
+            ("lighthouse", nameof(LocationTable.Lighthouse)),
+            ("rezervbase", nameof(LocationTable.RezervBase)),
+            ("sandbox", nameof(LocationTable.Sandbox)),
+            ("sandbox_high", nameof(LocationTable.SandboxHigh)),
+            ("shoreline", nameof(LocationTable.Shoreline)),
+            ("tarkovstreets", nameof(LocationTable.TarkovStreets)),
+            ("woods", nameof(LocationTable.Woods))
+        ];
+
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
+        JsonUtil jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
+
+        LocationTable locationTable = CreateUninitialized<LocationTable>();
+        List<(string MapId, Location Location)> loadedMaps = [];
+        foreach ((string mapId, string propName) in all13Maps)
+        {
+            Location loc = LoadLiveLocation(sptDataRoot, mapId, jsonUtil);
+            SetInitProperty(locationTable, propName, loc);
+            loadedMaps.Add((mapId, loc));
+        }
+
+        GlobalTable globalTable = jsonUtil.DeserializeFromFile<GlobalTable>(
+            IoPath.Combine(sptDataRoot, "database", "globals.json"))
+            ?? throw new InvalidDataException("Failed to deserialize live globals.json.");
+        LocationConfig locationConfig = jsonUtil.DeserializeFromFile<LocationConfig>(
+            IoPath.Combine(sptDataRoot, "configs", "location.json"))
+            ?? throw new InvalidDataException("Failed to deserialize live configs/location.json.");
+        SeasonalEventConfig seasonalEventConfig = jsonUtil.DeserializeFromFile<SeasonalEventConfig>(
+            IoPath.Combine(sptDataRoot, "configs", "seasonalevents.json"))
+            ?? throw new InvalidDataException("Failed to deserialize live configs/seasonalevents.json.");
+        seasonalEventConfig.EnableSeasonalEventDetection = false;
+        seasonalEventConfig.Events = [];
+        ItemConfig itemConfig = jsonUtil.DeserializeFromFile<ItemConfig>(
+            IoPath.Combine(sptDataRoot, "configs", "item.json"))
+            ?? throw new InvalidDataException("Failed to deserialize live configs/item.json.");
+
+        RandomUtil randomUtil = new(RecordingLogger<RandomUtil>.Create(out _), env.Cloner);
+        InMemoryServerLocalisationService serverLoc = new(randomUtil, env.LocaleService, jsonUtil, env.EnglishLocales);
+        ItemFilterService itemFilterService = new(itemConfig);
+        Type hbHelperType = typeof(ItemHelper).GetConstructors()[0].GetParameters()[3].ParameterType;
+        object hbHelper = RuntimeHelpers.GetUninitializedObject(hbHelperType);
+        ItemHelper itemHelper = (ItemHelper)Activator.CreateInstance(
+            typeof(ItemHelper),
+            [
+                RecordingLogger<ItemHelper>.Create(out _),
+                env.TemplateTable,
+                randomUtil,
+                hbHelper,
+                env.ItemBaseClassService,
+                itemFilterService,
+                serverLoc,
+                env.LocaleService,
+                env.Cloner
+            ])!;
+        PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
+        BotTable botTable = CreateUninitialized<BotTable>();
+        SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
+        SeasonalEventService seasonalEventService = new(
+            RecordingLogger<SeasonalEventService>.Create(out _),
+            env.LocaleTable,
+            globalTable,
+            botTable,
+            locationTable,
+            new TimeUtil(),
+            null!,
+            serverLoc,
+            null!,
+            CreateUninitialized<HttpConfig>(),
+            locationConfig,
+            CreateUninitialized<QuestConfig>(),
+            seasonalEventConfig,
+            CreateUninitialized<WeatherConfig>(),
+            randomUtil);
+        LocationLootGenerator lootGenerator = new(
+            RecordingLogger<LocationLootGenerator>.Create(out LogCapture generatorLogs),
+            locationTable,
+            randomUtil,
+            itemHelper,
+            presetHelper,
+            serverLoc,
+            seasonalEventService,
+            itemFilterService,
+            locationConfig,
+            seasonalEventConfig,
+            new CounterTrackerHelper(),
+            env.Cloner);
+
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Enabled = true,
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = true
+        });
+        StubConfigProvider cfgProvider = new(settings);
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator weightCalc = new(catalogService);
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+
+        await early.OnLoadAsync(CancellationToken.None);
+        await preSave.OnLoadAsync(CancellationToken.None);
+        await late.OnLoadAsync(CancellationToken.None);
+
+        Assert.Empty(earlyLogs.Errors);
+        Assert.Empty(preSaveLogs.Errors);
+        Assert.Empty(lateLogs.Errors);
+
+        int mapsWithSpawnedBoobsBoxes = 0;
+        foreach ((string mapId, Location location) in loadedMaps)
+        {
+            Dictionary<string, IEnumerable<StaticAmmoDetails>> staticAmmo = location.StaticAmmo ?? [];
+            LooseLoot raidLooseLoot = location.LooseLoot!.Value!;
+            List<SpawnpointTemplate> generatedSpots = lootGenerator.GenerateDynamicLoot(raidLooseLoot, staticAmmo, mapId);
+
+            Assert.NotEmpty(generatedSpots);
+
+            HashSet<MongoId> allInstanceIds = [];
+            int boobsBoxesOnMap = 0;
+
+            foreach (SpawnpointTemplate spot in generatedSpots)
+            {
+                SptLootItem[] items = spot.Items?.ToArray() ?? [];
+                Assert.NotEmpty(items);
+
+                foreach (SptLootItem item in items)
+                {
+                    Assert.False(item.Id.IsEmpty, $"Empty instance ID on {mapId} spot '{spot.Id}'.");
+                    Assert.True(allInstanceIds.Add(item.Id), $"Duplicate instance ID '{item.Id}' on {mapId}.");
+                }
+
+                SptLootItem? rootItem = items.FirstOrDefault(i => i.Id.ToString() == spot.Root)
+                    ?? items.FirstOrDefault(static i => string.IsNullOrEmpty(i.ParentId));
+                if (rootItem == null || !boxService.RegisteredBoxesById.TryGetValue(rootItem.Template, out RegisteredBoxRecord? box))
+                {
+                    continue;
+                }
+
+                boobsBoxesOnMap++;
+
+                SptLootItem[] cartridges = items
+                    .Where(i => string.Equals(i.ParentId, rootItem.Id.ToString(), StringComparison.Ordinal)
+                                && string.Equals(i.SlotId, "cartridges", StringComparison.Ordinal))
+                    .ToArray();
+                Assert.NotEmpty(cartridges);
+                double totalRounds = cartridges.Sum(static c => c.Upd?.StackObjectsCount ?? 1.0);
+                Assert.Equal(box.BulletCount, (int)Math.Round(totalRounds));
+            }
+
+            if (boobsBoxesOnMap > 0)
+            {
+                mapsWithSpawnedBoobsBoxes++;
+            }
+        }
+
+        Assert.True(mapsWithSpawnedBoobsBoxes >= 10, $"Expected BOOBS boxes on at least 10/13 maps, got {mapsWithSpawnedBoobsBoxes}.");
+        Assert.Empty(generatorLogs.Errors);
+    }
+
+    [Fact]
+    public void RealismModSimulation_PostLoadTemplateRemovalAndPenMutation_RetiersSafelyWithoutCrash()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId bulletA = InjectModdedRifleAndAmmo(env, "65_fmj", "Caliber65Creedmoor", pen: 24, dmg: 78);
+        MongoId bulletB = new("b00000000000000000000021");
+        MongoId magB = new("b00000000000000000000022");
+        MongoId weaponB = new("b00000000000000000000023");
+        env.AddAmmoTemplate(
+            id: bulletB,
+            name: "patron_65_ap",
+            caliber: "Caliber65Creedmoor",
+            penetrationPower: 38,
+            damage: 70,
+            handbookPrice: 900.0,
+            stackMaxSize: 40,
+            localeName: "6.5 AP",
+            localeShortName: "65AP");
+        env.AddMagazineTemplate(magB, "mag_65_ap", [bulletB]);
+        env.AddWeaponTemplate(
+            weaponB,
+            "weap_65_ap",
+            "Caliber65Creedmoor",
+            chamberAmmoIds: [bulletB],
+            compatibleMagazineIds: [magB]);
+        env.ItemBaseClassService.HydrateItemBaseClassCache();
+
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Enabled = true,
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = true
+        });
+        AmmoCatalogService catalogService = new(
+            new StubConfigProvider(settings),
+            env.TemplateTable,
+            RecordingLogger<AmmoCatalogService>.Create(out LogCapture logs));
+
+        catalogService.HydrateOrCatchUp();
+        Assert.Equal(AmmoTier.FleshMedium, catalogService.AmmoBoxesByBulletId[bulletA].Tier);
+        Assert.Equal(AmmoTier.PenHigh, catalogService.AmmoBoxesByBulletId[bulletB].Tier);
+
+        // Simulate a Realism/Ballistics mod raising bulletA pen to AP and removing bulletB from TemplateTable before PostLoad.
+        env.TemplateTable.Items[bulletA].Properties!.PenetrationPower = 52;
+        env.TemplateTable.Items.Remove(bulletB);
+
+        int retiered = catalogService.RefreshStatsAtPostLoad();
+
+        Assert.Equal(1, retiered);
+        Assert.Equal(AmmoTier.PenVeryHigh, catalogService.AmmoBoxesByBulletId[bulletA].Tier);
+        Assert.Equal(AmmoTier.PenHigh, catalogService.AmmoBoxesByBulletId[bulletB].Tier);
+        Assert.Empty(logs.Errors);
+    }
+
     // =========================================================================
     // TEST HELPERS
     // =========================================================================

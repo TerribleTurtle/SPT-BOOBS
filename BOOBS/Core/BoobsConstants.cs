@@ -127,6 +127,44 @@ public static class BoobsConstants
             ["Disk"] = 0.05
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Curated caliber weights for v4.0.0 level-scaled presets (<c>Hardcore</c>, <c>Balanced</c>, <c>Abundant</c>),
+    /// dialing down exotic/small-pool calibers (<c>6_8x51</c>, <c>23x75</c>, <c>12_7x55</c>, <c>50ae</c>, <c>4_6x30</c>, etc.)
+    /// while <see cref="ClassicPreset"/> retains <see cref="DefaultCaliberWeights"/> for exact v3.2.1 parity.
+    /// </summary>
+    public static readonly FrozenDictionary<string, double> BalancedCaliberWeights =
+        new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Grenades"] = 0.4,
+            ["UGL"] = 0.1,
+            ["Flares"] = 0.2,
+            ["7_62x25"] = 0.7,
+            ["7_62x39"] = 1.0,
+            ["7_62x51"] = 0.8,
+            ["7_62x54R"] = 0.8,
+            ["6_8x51"] = 0.25,
+            ["9x18"] = 0.7,
+            ["9x19"] = 1.0,
+            ["9x21"] = 0.65,
+            ["9x39"] = 0.65,
+            ["357"] = 0.45,
+            ["45"] = 0.85,
+            ["4_6x30"] = 0.55,
+            ["5_7x28"] = 0.65,
+            ["5_45x39"] = 1.0,
+            ["5_56x45"] = 1.0,
+            ["300blk"] = 0.70,
+            ["338lapua"] = 0.30,
+            ["366tkm"] = 0.60,
+            ["12_7x55"] = 0.35,
+            ["12x70"] = 1.0,
+            ["20x70"] = 0.70,
+            ["23x75"] = 0.35,
+            ["50ae"] = 0.35,
+            ["50bmg"] = 0.20,
+            ["Disk"] = 0.05
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Exact v3.2.1 static parity preset (level scaling disabled).</summary>
     public static readonly PresetDefinition ClassicPreset = new(
         Name: PresetName.Classic,
@@ -180,7 +218,7 @@ public static class BoobsConstants
             HighLooseAtMin: 0.15,
             HighTierAtMax: 1.15),
         DefaultModdedCaliberWeight: 0.55,
-        CaliberWeights: DefaultCaliberWeights,
+        CaliberWeights: BalancedCaliberWeights,
         TierMultipliers: new TierMultipliersSettings(
             Default: new DefaultTierMultipliers(
                 Crap: 1.0,
@@ -217,7 +255,7 @@ public static class BoobsConstants
             HighLooseAtMin: 0.25,
             HighTierAtMax: 1.35),
         DefaultModdedCaliberWeight: 0.70,
-        CaliberWeights: DefaultCaliberWeights,
+        CaliberWeights: BalancedCaliberWeights,
         TierMultipliers: new TierMultipliersSettings(
             Default: new DefaultTierMultipliers(
                 Crap: 1.0,
@@ -254,7 +292,7 @@ public static class BoobsConstants
             HighLooseAtMin: 0.45,
             HighTierAtMax: 1.50),
         DefaultModdedCaliberWeight: 0.85,
-        CaliberWeights: DefaultCaliberWeights,
+        CaliberWeights: BalancedCaliberWeights,
         TierMultipliers: new TierMultipliersSettings(
             Default: new DefaultTierMultipliers(
                 Crap: 1.0,

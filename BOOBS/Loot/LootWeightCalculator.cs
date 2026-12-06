@@ -90,13 +90,13 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
 
         return (categoryType, tier) switch
         {
-            // Cap Default PenMedium at 1.0 above fullLevel so 2-tier calibers like 6_8x51 keep progressing late-wipe.
-            (AmmoCategoryType.Default, AmmoTier.PenMedium) =>
-                InterpolatePiecewiseLinear(partyLevel.Value, curve, curve.PenMediumAtMin, BoobsConstants.NeutralMultiplier),
+            // Cap PenMedium at 1.0 above fullLevel so 2-tier calibers like 6_8x51 keep progressing late-wipe.
+            (AmmoCategoryType.Default or AmmoCategoryType.Shell, AmmoTier.PenMedium) =>
+                InterpolateCurve(partyLevel.Value, curve, curve.PenMediumAtMin, BoobsConstants.NeutralMultiplier, riseExponent: 1.0),
             (AmmoCategoryType.Default or AmmoCategoryType.Shell, AmmoTier.PenHigh) =>
-                InterpolatePiecewiseLinear(partyLevel.Value, curve, curve.PenHighAtMin, curve.HighTierAtMax),
+                InterpolateCurve(partyLevel.Value, curve, curve.PenHighAtMin, curve.HighTierAtMax, riseExponent: 1.5),
             (AmmoCategoryType.Default, AmmoTier.PenVeryHigh) =>
-                InterpolatePiecewiseLinear(partyLevel.Value, curve, curve.PenVeryHighAtMin, curve.HighTierAtMax),
+                InterpolateCurve(partyLevel.Value, curve, curve.PenVeryHighAtMin, curve.HighTierAtMax, riseExponent: 2.0),
             _ => BoobsConstants.NeutralMultiplier
         };
     }
@@ -114,7 +114,7 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
             return BoobsConstants.NeutralMultiplier;
         }
 
-        return InterpolatePiecewiseLinear(partyLevel.Value, curve, curve.HighLooseAtMin, curve.HighTierAtMax);
+        return InterpolateCurve(partyLevel.Value, curve, curve.HighLooseAtMin, curve.HighTierAtMax, riseExponent: 1.5);
     }
 
     /// <summary>
@@ -241,8 +241,29 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
                 }
             }
 
-            // Pure high-pen modded calibers (zero low/mid tiers) use unscaled sum(M_base) so AP suppression holds at Level 1.
-            double denominator = hasLowOrMidTier ? sumEffMult : sumBaseMult;
+            bool isClassicParity = settings.Preset == PresetName.Classic && !settings.EnableLevelScaling;
+
+            // Sublinear small-pool damping on v4.0.0 presets prevents 1-2 box exotic/modded calibers from flooding loot.
+            double poolScale = isClassicParity
+                ? BoobsConstants.NeutralMultiplier
+                : Math.Min(BoobsConstants.NeutralMultiplier, Math.Sqrt(caliberBoxes.Count / 6.0));
+            double effectiveCategoryTotal = categoryTotal * poolScale;
+
+            // Classic preserves exact v3.2.1 sum(M_eff) normalization. v4.0.0 presets floor the denominator
+            // at the full 6-tier category base sum so calibers missing Crap/Flesh tiers (e.g. 6_8x51 or
+            // pure-AP modded rounds) never inflate AP weights at Level 1 or overshoot above fullLevel.
+            double denominator;
+            if (isClassicParity)
+            {
+                denominator = hasLowOrMidTier ? sumEffMult : sumBaseMult;
+            }
+            else
+            {
+                bool isShellCaliber = bucketOrder.Any(static b => b.CategoryType == AmmoCategoryType.Shell);
+                double fullCategoryBaseSum = ComputeFullCategoryBaseSum(isShellCaliber, settings.TierMultipliers);
+                denominator = Math.Max(sumEffMult, fullCategoryBaseSum);
+            }
+
             if (!double.IsFinite(denominator) || denominator <= 0.0)
             {
                 continue;
@@ -257,7 +278,7 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
                 }
 
                 List<ResolvedAmmoBox> bucketBoxes = tierBuckets[bucketKey];
-                double tierWeight = (effMult / denominator) * categoryTotal;
+                double tierWeight = (effMult / denominator) * effectiveCategoryTotal;
                 double baseItemWeight = tierWeight / bucketBoxes.Count;
 
                 foreach (ResolvedAmmoBox box in bucketBoxes)
@@ -418,32 +439,50 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
             _ => multipliers.Default.ForTier(tier)
         };
 
-    private static double InterpolatePiecewiseLinear(
+    private static double ComputeFullCategoryBaseSum(bool isShellCaliber, TierMultipliersSettings multipliers)
+    {
+        if (isShellCaliber)
+        {
+            ShellTierMultipliers s = multipliers.Shell;
+            return s.Crap + s.PenMedium + s.FleshMedium + s.FleshHigh + s.PenHigh + s.Util;
+        }
+
+        DefaultTierMultipliers d = multipliers.Default;
+        return d.Crap + d.FleshMedium + d.FleshHigh + d.PenMedium + d.PenHigh + d.PenVeryHigh;
+    }
+
+    private static double InterpolateCurve(
         int partyLevel,
         LevelCurveSettings curve,
         double atMin,
-        double atMax)
+        double atMax,
+        double riseExponent)
     {
-        int clamped = Math.Clamp(partyLevel, curve.MinLevel, curve.MaxLevel);
-        if (clamped <= curve.FullLevel)
+        int minLevel = Math.Min(curve.MinLevel, curve.MaxLevel);
+        int maxLevel = Math.Max(curve.MinLevel, curve.MaxLevel);
+        int fullLevel = Math.Clamp(curve.FullLevel, minLevel, maxLevel);
+        int clamped = Math.Clamp(partyLevel, minLevel, maxLevel);
+
+        if (clamped <= fullLevel)
         {
-            int riseSpan = curve.FullLevel - curve.MinLevel;
+            int riseSpan = fullLevel - minLevel;
             if (riseSpan <= 0)
             {
                 return BoobsConstants.NeutralMultiplier;
             }
 
-            double t = (clamped - curve.MinLevel) / (double)riseSpan;
-            return atMin + (t * (BoobsConstants.NeutralMultiplier - atMin));
+            double t = (clamped - minLevel) / (double)riseSpan;
+            double curvedT = riseExponent == 1.0 ? t : Math.Pow(t, riseExponent);
+            return atMin + (curvedT * (BoobsConstants.NeutralMultiplier - atMin));
         }
 
-        int topSpan = curve.MaxLevel - curve.FullLevel;
+        int topSpan = maxLevel - fullLevel;
         if (topSpan <= 0)
         {
             return BoobsConstants.NeutralMultiplier;
         }
 
-        double topT = (clamped - curve.FullLevel) / (double)topSpan;
+        double topT = (clamped - fullLevel) / (double)topSpan;
         return BoobsConstants.NeutralMultiplier + (topT * (atMax - BoobsConstants.NeutralMultiplier));
     }
 

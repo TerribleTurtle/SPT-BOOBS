@@ -122,7 +122,7 @@
     { "key": "5_45x39_FMJ", "boxMongoId": "6761ec4be75d0da74800003c", "bulletId": "56dff0bed2720bb0668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
     { "key": "5_45x39_PP", "boxMongoId": "6761ec4be75d0da74800003d", "bulletId": "56dff2ced2720bb4668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
     { "key": "5_45x39_PRS", "boxMongoId": "6761ec4be75d0da74800003e", "bulletId": "56dff338d2720bbd668b4569", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
-    { "key": "5_45x39_BP", "boxMongoId": "6761ec4be75d0da74800003f", "bulletId": "56dfef82d2720bbd668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "5_45x39_BP", "boxMongoId": "6761ec4be75d0da74800003f", "bulletId": "56dfef82d2720bbd668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenHigh" },
     { "key": "5_45x39_T", "boxMongoId": "6761ec4be75d0da748000040", "bulletId": "56dff4a2d2720bbd668b456a", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
     { "key": "5_45x39_US", "boxMongoId": "6761ec4be75d0da748000041", "bulletId": "56dff4ecd2720b5f5a8b4568", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "FleshMedium" },
     { "key": "5_45x39_SP", "boxMongoId": "6761ec4be75d0da748000042", "bulletId": "56dff421d2720b5f5a8b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "FleshMedium" },

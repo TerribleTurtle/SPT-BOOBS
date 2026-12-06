@@ -291,6 +291,7 @@ public sealed class WeightAndProgressionTests
         int unchangedBoxCount = 0;
         int deduped556CrapCount = 0;
         int fixed12x70Count = 0;
+        int fixed545BpRetierCount = 0;
         foreach (ResolvedAmmoBox box in curatedBoxes)
         {
             double actual = actualBoxByKey[box.Key];
@@ -312,6 +313,18 @@ public sealed class WeightAndProgressionTests
                     $"12x70 box '{box.Key}': expected {expectedFixed:R}, got {actual:R}");
                 fixed12x70Count++;
             }
+            else if (string.Equals(box.Caliber, "5_45x39", StringComparison.OrdinalIgnoreCase)
+                     && box.Tier is AmmoTier.PenMedium or AmmoTier.PenHigh)
+            {
+                // Intentional catalog fix: 5_45x39_BP (45 pen) moved from PenMedium (3 -> 2) to PenHigh (2 -> 3).
+                double expectedFixed = box.Tier == AmmoTier.PenMedium
+                    ? legacy * 3.0 / 2.0
+                    : legacyWeights["5_45x39_BT"] * 2.0 / 3.0;
+                Assert.True(
+                    Math.Abs(actual - expectedFixed) <= 1e-9,
+                    $"5_45x39 retiered box '{box.Key}' ({box.Tier}): expected {expectedFixed:R}, got {actual:R}");
+                fixed545BpRetierCount++;
+            }
             else
             {
                 Assert.True(
@@ -321,9 +334,10 @@ public sealed class WeightAndProgressionTests
             }
         }
 
-        Assert.Equal(152, unchangedBoxCount);
+        Assert.Equal(147, unchangedBoxCount);
         Assert.Equal(4, deduped556CrapCount);
         Assert.Equal(17, fixed12x70Count);
+        Assert.Equal(5, fixed545BpRetierCount);
 
         // Verify all 31 loose items: UGL (7/7) and unchanged Grenade/Flare tiers match 0c60c75 within 1e-9;
         // expanded tiers (+V40 in Grenades.Medium, +ROP-30_WHITE in Flares.Low) match exact updated counts.
@@ -385,14 +399,16 @@ public sealed class WeightAndProgressionTests
         ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { Preset = presetName.ToString() });
         LevelCurveSettings curve = settings.LevelCurve;
 
-        // Verify exact level-tier factor invariants:
-        // - PenMedium (Default) climbs from PenMediumAtMin -> 1.0 and caps at 1.0 above fullLevel
+        // - PenMedium (Default & Shell) climbs linearly from PenMediumAtMin -> 1.0 and caps at 1.0 above fullLevel
         Assert.Equal(curve.PenMediumAtMin, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenMedium, curve, true, curve.MinLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenMedium, curve, true, curve.FullLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenMedium, curve, true, curve.MaxLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenMedium, curve, true, curve.MaxLevel + 20), precision: 9);
+        Assert.Equal(curve.PenMediumAtMin, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Shell, AmmoTier.PenMedium, curve, true, curve.MinLevel), precision: 9);
+        Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Shell, AmmoTier.PenMedium, curve, true, curve.FullLevel), precision: 9);
+        Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Shell, AmmoTier.PenMedium, curve, true, curve.MaxLevel), precision: 9);
 
-        // - PenHigh (Default & Shell), PenVeryHigh (Default), LooseItem.High climb to HighTierAtMax
+        // - PenHigh (Default & Shell, t^1.5), PenVeryHigh (Default, t^2), LooseItem.High (t^1.5) climb convexly to 1.0 then to HighTierAtMax
         Assert.Equal(curve.PenHighAtMin, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenHigh, curve, true, curve.MinLevel), precision: 9);
         Assert.Equal(curve.HighTierAtMax, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenHigh, curve, true, curve.MaxLevel), precision: 9);
         Assert.Equal(curve.PenHighAtMin, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Shell, AmmoTier.PenHigh, curve, true, curve.MinLevel), precision: 9);
@@ -402,10 +418,15 @@ public sealed class WeightAndProgressionTests
         Assert.Equal(curve.HighLooseAtMin, LootWeightCalculator.ComputeLooseLevelTierFactor(LooseItemTier.High, curve, true, curve.MinLevel), precision: 9);
         Assert.Equal(curve.HighTierAtMax, LootWeightCalculator.ComputeLooseLevelTierFactor(LooseItemTier.High, curve, true, curve.MaxLevel), precision: 9);
 
+        // Convexity check: midpoint between minLevel and fullLevel stays strictly below the linear midpoint
+        int midLevel = (curve.MinLevel + curve.FullLevel) / 2;
+        double linearMidVh = (curve.PenVeryHighAtMin + 1.0) / 2.0;
+        double actualMidVh = LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.PenVeryHigh, curve, true, midLevel);
+        Assert.True(actualMidVh < linearMidVh, $"Expected convex PenVeryHigh factor ({actualMidVh:F3}) < linear midpoint ({linearMidVh:F3}) at Lv {midLevel}.");
+
         // - Unscaled tiers remain at 1.0 across all levels
         Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.Crap, curve, true, curve.MinLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Default, AmmoTier.FleshHigh, curve, true, curve.MaxLevel), precision: 9);
-        Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Shell, AmmoTier.PenMedium, curve, true, curve.MinLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeAmmoLevelTierFactor(AmmoCategoryType.Shell, AmmoTier.Util, curve, true, curve.MaxLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeLooseLevelTierFactor(LooseItemTier.Low, curve, true, curve.MinLevel), precision: 9);
         Assert.Equal(1.0, LootWeightCalculator.ComputeLooseLevelTierFactor(LooseItemTier.Medium, curve, true, curve.MaxLevel), precision: 9);
@@ -421,23 +442,25 @@ public sealed class WeightAndProgressionTests
             poolFull.AmmoBoxes.ToDictionary(static e => e.Box.Key, static e => e.Weight),
             poolNull.AmmoBoxes.ToDictionary(static e => e.Box.Key, static e => e.Weight));
 
-        // Zero caliber starvation: every vanilla caliber preserves exact W_caliber * 10,000 total at Level 1, fullLevel, and maxLevel
+        // Zero caliber starvation & bounded caliber budgets (full-tier denominator floor + small-pool damping never overshoots W_caliber * 10,000)
         foreach (string caliber in boxes.Select(static b => b.Caliber).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            double expectedTotal = settings.CaliberWeights[caliber] * BoobsConstants.CaliberWeightScaleFactor;
+            double maxCap = settings.CaliberWeights[caliber] * BoobsConstants.CaliberWeightScaleFactor;
             double sumMin = poolMin.AmmoBoxes.Where(e => e.Box.Caliber.Equals(caliber, StringComparison.OrdinalIgnoreCase)).Sum(static e => e.Weight);
             double sumFull = poolFull.AmmoBoxes.Where(e => e.Box.Caliber.Equals(caliber, StringComparison.OrdinalIgnoreCase)).Sum(static e => e.Weight);
             double sumMax = poolMax.AmmoBoxes.Where(e => e.Box.Caliber.Equals(caliber, StringComparison.OrdinalIgnoreCase)).Sum(static e => e.Weight);
 
-            Assert.Equal(expectedTotal, sumMin, precision: 6);
-            Assert.Equal(expectedTotal, sumFull, precision: 6);
-            Assert.Equal(expectedTotal, sumMax, precision: 6);
+            Assert.True(sumMin > 0.0 && sumMin <= maxCap + 1e-6, $"Caliber '{caliber}' LvMin sum {sumMin} out of bounds (0, {maxCap}].");
+            Assert.True(sumFull >= sumMin - 1e-6 && sumFull <= maxCap + 1e-6, $"Caliber '{caliber}' LvFull sum {sumFull} out of bounds.");
+            Assert.True(sumMax >= sumFull - 1e-6 && sumMax <= maxCap + 1e-6, $"Caliber '{caliber}' LvMax sum {sumMax} out of bounds.");
         }
 
-        // 2-tier 6_8x51 (PenMedium FMJ + PenVeryHigh HYBRID) keeps progressing late-wipe (fullLevel -> maxLevel)
+        // 2-tier 6_8x51 (PenMedium FMJ + PenVeryHigh HYBRID) stays damped vs 5_45x39 and progresses cleanly
         double hybridMin = poolMin.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_HYBRID").Weight;
         double hybridFull = poolFull.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_HYBRID").Weight;
         double hybridMax = poolMax.AmmoBoxes.Single(static e => e.Box.Key == "6_8x51_HYBRID").Weight;
+        double btMin = poolMin.AmmoBoxes.Single(static e => e.Box.Key == "5_45x39_BT").Weight;
+        Assert.True(hybridMin < btMin, $"Expected 6_8x51_HYBRID ({hybridMin:F2}) < 5_45x39_BT ({btMin:F2}) at Lv1 on {presetName}.");
         Assert.True(hybridMin < hybridFull, $"Expected 6_8x51_HYBRID to rise from min ({hybridMin}) to full ({hybridFull}) on {presetName}.");
         Assert.True(hybridFull < hybridMax, $"Expected 6_8x51_HYBRID to keep rising from full ({hybridFull}) to max ({hybridMax}) on {presetName}.");
 
@@ -473,18 +496,22 @@ public sealed class WeightAndProgressionTests
         WeightedLootPool poolL24 = calculator.ComputePool(balanced, partyLevel: 24);
         WeightedLootPool poolL42 = calculator.ComputePool(balanced, partyLevel: 42);
 
-        double basePool = balanced.DefaultModdedCaliberWeight * BoobsConstants.CaliberWeightScaleFactor; // 0.70 * 10000 = 7000
+        // Full-tier denominator floor + sqrt(1/6) small-pool damping keeps a 1-box pure-AP modded caliber properly rare.
+        DefaultTierMultipliers d = balanced.TierMultipliers.Default;
+        double fullBaseSum = d.Crap + d.FleshMedium + d.FleshHigh + d.PenMedium + d.PenHigh + d.PenVeryHigh;
+        double dampedPool = balanced.DefaultModdedCaliberWeight * BoobsConstants.CaliberWeightScaleFactor * Math.Sqrt(1.0 / 6.0);
         double wL1 = poolL1.AmmoBoxes.Single().Weight;
         double wL24 = poolL24.AmmoBoxes.Single().Weight;
         double wL42 = poolL42.AmmoBoxes.Single().Weight;
 
-        Assert.Equal(basePool * balanced.LevelCurve.PenVeryHighAtMin, wL1, precision: 6); // 560.0
-        Assert.Equal(basePool, wL24, precision: 6);                                         // 7000.0
-        Assert.Equal(basePool * balanced.LevelCurve.HighTierAtMax, wL42, precision: 6);     // 9450.0
+        Assert.Equal((d.PenVeryHigh * balanced.LevelCurve.PenVeryHighAtMin / fullBaseSum) * dampedPool, wL1, precision: 6);
+        Assert.Equal((d.PenVeryHigh / fullBaseSum) * dampedPool, wL24, precision: 6);
+        Assert.Equal((d.PenVeryHigh * balanced.LevelCurve.HighTierAtMax / fullBaseSum) * dampedPool, wL42, precision: 6);
+        Assert.True(wL1 < wL24 && wL24 < wL42);
     }
 
     [Fact]
-    public void LootWeightCalculator_DegenerateCustomLevelCurve_DoesNotProduceNaNOrDivideByZero()
+    public void LootWeightCalculator_DegenerateOrInvertedCustomLevelCurve_DoesNotThrowOrProduceNaN()
     {
         ResolvedSettings custom = ConfigLoader.Resolve(new BoobsConfig
         {
@@ -510,6 +537,16 @@ public sealed class WeightAndProgressionTests
             enableLevelScaling: true,
             partyLevel: 20);
         Assert.Equal(1.0, factor, precision: 9);
+
+        // Inverted bounds (MinLevel > MaxLevel) constructed programmatically must never throw from Math.Clamp.
+        LevelCurveSettings inverted = new(MinLevel: 40, FullLevel: 24, MaxLevel: 10, 0.75, 0.25, 0.08, 0.25, 1.35);
+        double invertedFactor = LootWeightCalculator.ComputeAmmoLevelTierFactor(
+            AmmoCategoryType.Default,
+            AmmoTier.PenVeryHigh,
+            inverted,
+            enableLevelScaling: true,
+            partyLevel: 20);
+        Assert.True(double.IsFinite(invertedFactor) && invertedFactor > 0.0);
     }
 
     // =========================================================================

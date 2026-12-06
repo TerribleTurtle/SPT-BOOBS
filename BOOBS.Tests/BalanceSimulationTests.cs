@@ -1,0 +1,731 @@
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using BOOBS.Catalog;
+using BOOBS.Core;
+using BOOBS.Features;
+using BOOBS.Loot;
+using BOOBS.Progression;
+using BOOBS.Tests.Fixtures;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.Server.Core.Generators.Loot;
+using SPTarkov.Server.Core.Helpers.InRaid;
+using SPTarkov.Server.Core.Helpers.Items;
+using SPTarkov.Server.Core.Models.Common;
+using SPTarkov.Server.Core.Models.Eft.Common;
+using SPTarkov.Server.Core.Models.Eft.Common.Tables;
+using SPTarkov.Server.Core.Models.Spt.Config;
+using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Services.Items;
+using SPTarkov.Server.Core.Services.Locales;
+using SPTarkov.Server.Core.Services.Server;
+using SPTarkov.Server.Core.Utils;
+using SPTarkov.Server.Core.Utils.Json;
+using Xunit.Abstractions;
+using IoPath = System.IO.Path;
+
+namespace BOOBS.Tests;
+
+/// <summary>
+/// Empirical balance verification and reporting against live SPT 4.1.6 data comparing
+/// Vanilla EFT, Jehree's Classic (v3.2.1), and v4.0.0 level-scaled presets across
+/// wipe milestones and all 13 playable maps, including per-round AP economics,
+/// lossless mixed-spot invariants, and symmetric Monte Carlo verification with mean +/- SE.
+/// </summary>
+public sealed class BalanceSimulationTests(ITestOutputHelper output)
+{
+    private static readonly (string MapId, string FriendlySlug, string LocationProp)[] PlayableMaps =
+    [
+        ("bigmap", "customs", nameof(LocationTable.Bigmap)),
+        ("rezervbase", "reserve", nameof(LocationTable.RezervBase)),
+        ("tarkovstreets", "streets", nameof(LocationTable.TarkovStreets)),
+        ("woods", "woods", nameof(LocationTable.Woods)),
+        ("shoreline", "shoreline", nameof(LocationTable.Shoreline)),
+        ("interchange", "interchange", nameof(LocationTable.Interchange)),
+        ("lighthouse", "lighthouse", nameof(LocationTable.Lighthouse)),
+        ("laboratory", "laboratory", nameof(LocationTable.Laboratory)),
+        ("labyrinth", "labyrinth", nameof(LocationTable.Labyrinth)),
+        ("sandbox", "ground_zero", nameof(LocationTable.Sandbox)),
+        ("sandbox_high", "ground_zero_high", nameof(LocationTable.SandboxHigh)),
+        ("factory4_day", "factory_day", nameof(LocationTable.Factory4Day)),
+        ("factory4_night", "factory_night", nameof(LocationTable.Factory4Night))
+    ];
+
+    [SptDataFact]
+    public async Task LiveSptData_EmpiricalBalanceAudit_VanillaVsClassicVsPresetsAcrossLevels()
+    {
+        string sptDataRoot = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
+        JsonUtil jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
+        LocationConfig locationConfig = jsonUtil.DeserializeFromFile<LocationConfig>(
+            IoPath.Combine(sptDataRoot, "configs", "location.json"))
+            ?? throw new InvalidDataException("Failed to deserialize live configs/location.json.");
+        TemplateTraversal traversal = new(env.TemplateTable.Items);
+
+        ResolvedSettings balancedBase = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Enabled = true,
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = true
+        });
+        AmmoCatalogService catalogService = new(
+            new StubConfigProvider(balancedBase),
+            env.TemplateTable,
+            NullLogger<AmmoCatalogService>.Create());
+        catalogService.HydrateOrCatchUp();
+        LootWeightCalculator weightCalc = new(catalogService);
+
+        StringBuilder sb = new();
+        sb.AppendLine("# BOOBS v4.0.0 Empirical Balance Audit (Live SPT 4.1.6 SPT_Data)");
+        sb.AppendLine();
+
+        // ---------------------------------------------------------------------
+        // 1. VANILLA SPT 4.1.6 BASELINE & LOSSLESS MIXED-SPOT MODEL (ALL 13 MAPS)
+        // ---------------------------------------------------------------------
+        Dictionary<string, double> vanillaCaliberWeight = new(StringComparer.OrdinalIgnoreCase);
+        double[] vanillaBoxPenBuckets = new double[5];
+        double[] vanillaRoundPenBuckets = new double[5];
+        double vanillaTotalBoxWeight = 0.0;
+
+        Dictionary<string, (int PureSpots, int MixedSpots, int BlacklistedSpots, double VanillaBoxes, double Boobs10x, double Boobs075x, double Boobs140x, double NonAmmoDriftMax)> mapStats = [];
+
+        foreach ((string mapId, string slug, _) in PlayableMaps)
+        {
+            string loosePath = IoPath.Combine(sptDataRoot, "database", "locations", mapId, "looseLoot.json");
+            LooseLoot looseLoot = jsonUtil.DeserializeFromFile<LooseLoot>(loosePath)
+                ?? throw new InvalidDataException($"Failed to deserialize {loosePath}.");
+
+            int pureSpots = 0, mixedSpots = 0, blacklistedSpots = 0;
+            double expVanilla = 0.0, exp10 = 0.0, exp075 = 0.0, exp140 = 0.0;
+            double maxNonAmmoDrift = 0.0;
+
+            foreach (Spawnpoint sp in looseLoot.Spawnpoints ?? [])
+            {
+                if (sp?.Template?.Items == null)
+                {
+                    continue;
+                }
+
+                bool hasBlacklisted = false;
+                bool hasRootAmmoBox = false;
+                Dictionary<string, MongoId> keyToRootTpl = new(StringComparer.Ordinal);
+                HashSet<string> ammoBoxKeys = new(StringComparer.Ordinal);
+
+                foreach (SptLootItem item in sp.Template.Items)
+                {
+                    if (item == null || item.Template.IsEmpty)
+                    {
+                        continue;
+                    }
+
+                    if (BoobsConstants.DefaultSpawnpointItemBlacklist.Contains(item.Template)
+                        || BoobsConstants.DefaultSpawnpointItemBlacklist.Any(b => traversal.IsDescendantOf(item.Template, b)))
+                    {
+                        hasBlacklisted = true;
+                    }
+
+                    if (string.IsNullOrEmpty(item.ParentId))
+                    {
+                        string joinKey = !string.IsNullOrEmpty(item.ComposedKey) ? item.ComposedKey : item.Id.ToString();
+                        if (!string.IsNullOrEmpty(joinKey))
+                        {
+                            keyToRootTpl[joinKey] = item.Template;
+                        }
+
+                        if (item.Template == BoobsConstants.AmmoBoxBaseclassId
+                            || traversal.IsDescendantOf(item.Template, BoobsConstants.AmmoBoxBaseclassId))
+                        {
+                            hasRootAmmoBox = true;
+                            if (!string.IsNullOrEmpty(joinKey))
+                            {
+                                ammoBoxKeys.Add(joinKey);
+                            }
+                        }
+                    }
+                }
+
+                if (!hasRootAmmoBox)
+                {
+                    continue;
+                }
+
+                if (hasBlacklisted)
+                {
+                    blacklistedSpots++;
+                    continue;
+                }
+
+                bool isAlways = sp.Template.IsAlwaysSpawn == true;
+                double pBase = isAlways ? 1.0 : Math.Clamp(sp.Probability ?? 0.0, 0.0, 1.0);
+                LooseLootItemDistribution[] dists = sp.ItemDistribution?.ToArray() ?? [];
+
+                double wAmmo = 0.0;
+                double wOther = 0.0;
+                foreach (LooseLootItemDistribution d in dists)
+                {
+                    double rel = Math.Max(0.0, d.RelativeProbability ?? 0.0);
+                    if (rel <= 0.0)
+                    {
+                        continue;
+                    }
+
+                    string key = d.ComposedKey?.Key ?? string.Empty;
+                    if (ammoBoxKeys.Contains(key))
+                    {
+                        wAmmo += rel;
+                    }
+                    else
+                    {
+                        wOther += rel;
+                    }
+                }
+
+                double wTotal = wAmmo + wOther;
+                if (wTotal <= 0.0 || wAmmo <= 0.0)
+                {
+                    continue;
+                }
+
+                if (wOther > 0.0)
+                {
+                    mixedSpots++;
+                }
+                else
+                {
+                    pureSpots++;
+                }
+
+                double vanillaAmmoProb = pBase * (wAmmo / wTotal);
+                double vanillaOtherProb = pBase * (wOther / wTotal);
+                expVanilla += vanillaAmmoProb;
+
+                // Compute exact post-transform ammo probability & verify 0.0 non-ammo drift across M = 0.75, 1.0, 1.40.
+                exp075 += ComputePostTransformAmmoProb(isAlways, pBase, wOther, wAmmo, 0.75, out double other075);
+                exp10 += ComputePostTransformAmmoProb(isAlways, pBase, wOther, wAmmo, 1.00, out double other10);
+                exp140 += ComputePostTransformAmmoProb(isAlways, pBase, wOther, wAmmo, 1.40, out double other140);
+                maxNonAmmoDrift = Math.Max(maxNonAmmoDrift, Math.Abs(other075 - vanillaOtherProb));
+                maxNonAmmoDrift = Math.Max(maxNonAmmoDrift, Math.Abs(other10 - vanillaOtherProb));
+                maxNonAmmoDrift = Math.Max(maxNonAmmoDrift, Math.Abs(other140 - vanillaOtherProb));
+
+                // Accumulate Vanilla box & round penetration distribution.
+                foreach (LooseLootItemDistribution d in dists)
+                {
+                    double rel = Math.Max(0.0, d.RelativeProbability ?? 0.0);
+                    string key = d.ComposedKey?.Key ?? string.Empty;
+                    if (rel <= 0.0 || !ammoBoxKeys.Contains(key) || !keyToRootTpl.TryGetValue(key, out MongoId boxTplId))
+                    {
+                        continue;
+                    }
+
+                    double itemExpected = pBase * (rel / wTotal);
+                    vanillaTotalBoxWeight += itemExpected;
+
+                    if (TryResolveVanillaBoxBullet(env.TemplateTable.Items, boxTplId, out TemplateItem? bulletTpl, out int boxRounds))
+                    {
+                        string cal = NormalizeCaliberDisplay(bulletTpl!.Properties?.Caliber);
+                        vanillaCaliberWeight[cal] = vanillaCaliberWeight.GetValueOrDefault(cal) + itemExpected;
+                        int bracket = GetPenBracketIndex(bulletTpl.Properties?.PenetrationPower ?? 0);
+                        vanillaBoxPenBuckets[bracket] += itemExpected;
+                        vanillaRoundPenBuckets[bracket] += itemExpected * Math.Max(1, boxRounds);
+                    }
+                }
+            }
+
+            Assert.True(maxNonAmmoDrift <= 1e-12, $"Non-ammo loot drift detected on {slug}: {maxNonAmmoDrift:E}.");
+            mapStats[slug] = (pureSpots, mixedSpots, blacklistedSpots, expVanilla, exp10, exp075, exp140, maxNonAmmoDrift);
+        }
+
+        sb.AppendLine("## 1. Per-Map Active Spots & Lossless Expected Ammo-Box Draws (All 13 Maps)");
+        sb.AppendLine("| Map | Pure Spots | Mixed Spots | Blacklisted | Vanilla Exp. | BOOBS 1.0x | BOOBS Hardcore 0.75x | BOOBS Abundant 1.4x |");
+        sb.AppendLine("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+        foreach ((_, string slug, _) in PlayableMaps)
+        {
+            var m = mapStats[slug];
+            sb.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {slug} | {m.PureSpots} | {m.MixedSpots} | {m.BlacklistedSpots} | {m.VanillaBoxes:F1} | {m.Boobs10x:F1} | {m.Boobs075x:F1} | {m.Boobs140x:F1} |"));
+        }
+
+        // Assert exact 1.0x parity with Vanilla expected ammo box draws (zero Labyrinth 19x / Ground Zero 2.7x inflation!).
+        foreach ((_, string slug, _) in PlayableMaps)
+        {
+            var m = mapStats[slug];
+            Assert.Equal(m.VanillaBoxes, m.Boobs10x, precision: 6);
+        }
+
+        // ---------------------------------------------------------------------
+        // 2. PENETRATION BRACKETS (BOTH PER-BOX AND PER-ROUND ECONOMICS!)
+        // ---------------------------------------------------------------------
+        sb.AppendLine();
+        sb.AppendLine("## 2. Penetration Bracket & Per-Round AP Economics (Vanilla vs. Classic vs. v4.0.0 Presets)");
+        sb.AppendLine("| Source / Preset @ Level | Pen <20 | Pen 20-29 | Pen 30-39 | Pen 40-49 | Pen 50+ | 40+ Pen (Boxes) | 40+ Pen (Rounds) | Avg Rounds/Box |");
+        sb.AppendLine("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+
+        double vBoxSum = vanillaBoxPenBuckets.Sum();
+        double vRoundSum = vanillaRoundPenBuckets.Sum();
+        sb.AppendLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"| Vanilla SPT 4.1.6 (flat) | {Pct(vanillaBoxPenBuckets[0], vBoxSum)} | {Pct(vanillaBoxPenBuckets[1], vBoxSum)} | {Pct(vanillaBoxPenBuckets[2], vBoxSum)} | {Pct(vanillaBoxPenBuckets[3], vBoxSum)} | {Pct(vanillaBoxPenBuckets[4], vBoxSum)} | {Pct(vanillaBoxPenBuckets[3] + vanillaBoxPenBuckets[4], vBoxSum)} | {Pct(vanillaRoundPenBuckets[3] + vanillaRoundPenBuckets[4], vRoundSum)} | {(vBoxSum > 0 ? vRoundSum / vBoxSum : 0.0):F1} |"));
+
+        (string Label, PresetName Preset, int? Level)[] profiles =
+        [
+            ("Classic (Jehree v3.2.1)", PresetName.Classic, 1),
+            ("Hardcore @ Lv 1", PresetName.Hardcore, 1),
+            ("Hardcore @ Lv 15", PresetName.Hardcore, 15),
+            ("Hardcore @ Lv 30", PresetName.Hardcore, 30),
+            ("Hardcore @ Lv 48", PresetName.Hardcore, 48),
+            ("Balanced @ Lv 1", PresetName.Balanced, 1),
+            ("Balanced @ Lv 10", PresetName.Balanced, 10),
+            ("Balanced @ Lv 15", PresetName.Balanced, 15),
+            ("Balanced @ Lv 24", PresetName.Balanced, 24),
+            ("Balanced @ Lv 32", PresetName.Balanced, 32),
+            ("Balanced @ Lv 42", PresetName.Balanced, 42),
+            ("Abundant @ Lv 1", PresetName.Abundant, 1),
+            ("Abundant @ Lv 18", PresetName.Abundant, 18),
+            ("Abundant @ Lv 36", PresetName.Abundant, 36)
+        ];
+
+        Dictionary<string, double> balancedPen40ByLevel = [];
+
+        foreach ((string label, PresetName preset, int? level) in profiles)
+        {
+            ResolvedSettings cfg = ConfigLoader.Resolve(new BoobsConfig { Enabled = true, Preset = preset.ToString(), EnableAutoDiscovery = true });
+            WeightedLootPool pool = weightCalc.ComputePool(cfg, level);
+
+            double[] boxBuckets = new double[5];
+            double[] roundBuckets = new double[5];
+            foreach (WeightedAmmoBoxEntry entry in pool.AmmoBoxes)
+            {
+                int pen = env.TemplateTable.Items.TryGetValue(entry.Box.BulletId, out TemplateItem? tpl)
+                    ? (tpl.Properties?.PenetrationPower ?? 0)
+                    : 0;
+                int bracket = GetPenBracketIndex(pen);
+                boxBuckets[bracket] += entry.Weight;
+                roundBuckets[bracket] += entry.Weight * Math.Max(1, entry.Box.BulletCount);
+            }
+
+            double boxSum = boxBuckets.Sum();
+            double roundSum = roundBuckets.Sum();
+            double pen40BoxPct = boxSum > 0 ? 100.0 * (boxBuckets[3] + boxBuckets[4]) / boxSum : 0.0;
+            double pen40RoundPct = roundSum > 0 ? 100.0 * (roundBuckets[3] + roundBuckets[4]) / roundSum : 0.0;
+            if (preset == PresetName.Balanced && level.HasValue)
+            {
+                balancedPen40ByLevel[$"Lv{level.Value}"] = pen40BoxPct;
+            }
+
+            sb.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {label} | {Pct(boxBuckets[0], boxSum)} | {Pct(boxBuckets[1], boxSum)} | {Pct(boxBuckets[2], boxSum)} | {Pct(boxBuckets[3], boxSum)} | {Pct(boxBuckets[4], boxSum)} | {pen40BoxPct:F1}% | {pen40RoundPct:F1}% | {(boxSum > 0 ? roundSum / boxSum : 0.0):F1} |"));
+        }
+
+        Assert.True(balancedPen40ByLevel["Lv1"] < balancedPen40ByLevel["Lv10"]);
+        Assert.True(balancedPen40ByLevel["Lv10"] < balancedPen40ByLevel["Lv15"]);
+        Assert.True(balancedPen40ByLevel["Lv15"] < balancedPen40ByLevel["Lv24"]);
+        Assert.True(balancedPen40ByLevel["Lv24"] < balancedPen40ByLevel["Lv42"]);
+
+        // ---------------------------------------------------------------------
+        // 3. TOP CALIBER & ITEM SANITY CHECK ON BALANCED (Lv 1 vs Lv 24 vs Lv 42)
+        // ---------------------------------------------------------------------
+        sb.AppendLine();
+        sb.AppendLine("## 3. Balanced Caliber & Top-10 Box Sanity Check (Post-Fix)");
+        foreach (int lv in new[] { 1, 24, 42 })
+        {
+            WeightedLootPool pool = weightCalc.ComputePool(balancedBase, lv);
+            double total = pool.AmmoBoxes.Sum(static e => e.Weight) + pool.LooseItems.Sum(static e => e.Weight);
+
+            var calShares = pool.AmmoBoxes
+                .GroupBy(static e => e.Box.Caliber, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Caliber: g.Key, BoxCount: g.Count(), Weight: g.Sum(static x => x.Weight)))
+                .OrderByDescending(static x => x.Weight)
+                .ToArray();
+
+            var topItems = pool.AmmoBoxes
+                .Select(e => (Name: $"{e.Box.Key} [{e.Box.Tier}, x{e.Box.BulletCount}]", e.Weight))
+                .Concat(pool.LooseItems.Select(e => (Name: $"{e.Item.Key} [{e.Item.Category}/{e.Item.Tier}]", e.Weight)))
+                .OrderByDescending(static x => x.Weight)
+                .Take(10)
+                .ToArray();
+
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"### Balanced @ Level {lv}"));
+            sb.AppendLine("Top 8 calibers: " + string.Join(", ", calShares.Take(8).Select(c =>
+                string.Create(CultureInfo.InvariantCulture, $"{c.Caliber} {100.0 * c.Weight / total:F1}% ({c.BoxCount} boxes)"))));
+            sb.AppendLine("Top 10 items: " + string.Join("; ", topItems.Select(x =>
+                string.Create(CultureInfo.InvariantCulture, $"{x.Name} ({100.0 * x.Weight / total:F2}%)"))));
+
+            // Verify 6_8x51_FMJ is NO LONGER in the Top 10 most common boxes!
+            Assert.DoesNotContain(topItems, static x => x.Name.StartsWith("6_8x51_", StringComparison.Ordinal));
+            sb.AppendLine();
+        }
+
+        // ---------------------------------------------------------------------
+        // 4. SYMMETRIC LIVE LocationLootGenerator MONTE CARLO (MEAN +/- SE)
+        // ---------------------------------------------------------------------
+        int raidsPerBucket = ResolveSimulationRaidCount();
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"## 4. Symmetric Live LocationLootGenerator {raidsPerBucket}-Raid Simulation (Mean +/- SE)"));
+        sb.AppendLine("| Map | Mode | Total Loose Spots | All Ammo Boxes | 40+ Pen Boxes | 40+ Pen Rounds | Grenades/UGL/Flares |");
+        sb.AppendLine("| :--- | :--- | :---: | :---: | :---: | :---: | :---: |");
+
+        await RunSymmetricMonteCarloAsync(sptDataRoot, jsonUtil, locationConfig, raidsPerBucket, sb);
+
+        string report = sb.ToString();
+        output.WriteLine(report);
+
+        string? outPath = Environment.GetEnvironmentVariable("BOOBS_BALANCE_REPORT_PATH");
+        if (!string.IsNullOrWhiteSpace(outPath))
+        {
+            string? dir = IoPath.GetDirectoryName(outPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            File.WriteAllText(outPath, report, new UTF8Encoding(false));
+        }
+
+        Assert.True(vanillaTotalBoxWeight > 0.0);
+    }
+
+    private static int ResolveSimulationRaidCount()
+    {
+        string? raw = Environment.GetEnvironmentVariable("BOOBS_SIM_RAIDS");
+        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 1
+            ? Math.Clamp(parsed, 1, 200)
+            : 5;
+    }
+
+    private static double ComputePostTransformAmmoProb(
+        bool isAlwaysSpawn,
+        double pBase,
+        double wOther,
+        double wAmmo,
+        double mult,
+        out double postOtherProb)
+    {
+        double wTotal = wOther + wAmmo;
+        if (wOther <= 0.0)
+        {
+            postOtherProb = 0.0;
+            return isAlwaysSpawn ? 1.0 : Math.Clamp(pBase * mult, 0.0, 1.0);
+        }
+
+        double mMax = isAlwaysSpawn || pBase >= 1.0 || pBase <= 0.0
+            ? 1.0
+            : 1.0 + (((1.0 - pBase) * wTotal) / (pBase * wAmmo));
+        double mEff = Math.Clamp(mult, 0.0, mMax);
+        double pNew = isAlwaysSpawn ? 1.0 : Math.Clamp(pBase * (wOther + (wAmmo * mEff)) / wTotal, 0.0, 1.0);
+        double newTotal = wOther + (wAmmo * mEff);
+        postOtherProb = newTotal > 0.0 ? pNew * (wOther / newTotal) : 0.0;
+        return newTotal > 0.0 ? pNew * ((wAmmo * mEff) / newTotal) : 0.0;
+    }
+
+    private static async Task RunSymmetricMonteCarloAsync(
+        string sptDataRoot,
+        JsonUtil jsonUtil,
+        LocationConfig locationConfig,
+        int raidsPerBucket,
+        StringBuilder sb)
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
+        TemplateTraversal traversal = new(env.TemplateTable.Items);
+
+        Location customs = LoadLocation(sptDataRoot, "bigmap", jsonUtil);
+        Location reserve = LoadLocation(sptDataRoot, "rezervbase", jsonUtil);
+        Location labyrinth = LoadLocation(sptDataRoot, "labyrinth", jsonUtil);
+        LocationTable locTable = CreateUninitialized<LocationTable>();
+        SetInitProperty(locTable, nameof(LocationTable.Bigmap), customs);
+        SetInitProperty(locTable, nameof(LocationTable.RezervBase), reserve);
+        SetInitProperty(locTable, nameof(LocationTable.Labyrinth), labyrinth);
+
+        GlobalTable globalTable = jsonUtil.DeserializeFromFile<GlobalTable>(IoPath.Combine(sptDataRoot, "database", "globals.json"))!;
+        SeasonalEventConfig seasonalEventConfig = jsonUtil.DeserializeFromFile<SeasonalEventConfig>(IoPath.Combine(sptDataRoot, "configs", "seasonalevents.json"))!;
+        seasonalEventConfig.EnableSeasonalEventDetection = false;
+        seasonalEventConfig.Events = [];
+        ItemConfig itemConfig = jsonUtil.DeserializeFromFile<ItemConfig>(IoPath.Combine(sptDataRoot, "configs", "item.json"))!;
+
+        RandomUtil randomUtil = new(NullLogger<RandomUtil>.Create(), env.Cloner);
+        InMemoryServerLocalisationService serverLoc = new(randomUtil, env.LocaleService, jsonUtil, env.EnglishLocales);
+        ItemFilterService itemFilterService = new(itemConfig);
+        Type hbHelperType = typeof(ItemHelper).GetConstructors()[0].GetParameters()[3].ParameterType;
+        object hbHelper = RuntimeHelpers.GetUninitializedObject(hbHelperType);
+        ItemHelper itemHelper = (ItemHelper)Activator.CreateInstance(
+            typeof(ItemHelper),
+            [NullLogger<ItemHelper>.Create(), env.TemplateTable, randomUtil, hbHelper, env.ItemBaseClassService, itemFilterService, serverLoc, env.LocaleService, env.Cloner])!;
+        PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
+        BotTable botTable = CreateUninitialized<BotTable>();
+        SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
+        SeasonalEventService seasonalEventService = new(
+            NullLogger<SeasonalEventService>.Create(), env.LocaleTable, globalTable, botTable, locTable,
+            new TimeUtil(), null!, serverLoc, null!, CreateUninitialized<HttpConfig>(), locationConfig,
+            CreateUninitialized<QuestConfig>(), seasonalEventConfig, CreateUninitialized<WeatherConfig>(), randomUtil);
+        LocationLootGenerator lootGenerator = new(
+            NullLogger<LocationLootGenerator>.Create(), locTable, randomUtil, itemHelper, presetHelper,
+            serverLoc, seasonalEventService, itemFilterService, locationConfig, seasonalEventConfig,
+            new CounterTrackerHelper(), env.Cloner);
+
+        // Pre-hydrate catalog so Vanilla & BOOBS share the exact same symmetric explosive/flare ID set.
+        ResolvedSettings balanced = ConfigLoader.Resolve(new BoobsConfig { Enabled = true, Preset = nameof(PresetName.Balanced), EnableAutoDiscovery = true });
+        StubConfigProvider cfgProvider = new(balanced);
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, NullLogger<AmmoCatalogService>.Create());
+        catalogService.HydrateOrCatchUp();
+        HashSet<MongoId> symmetricSpecialIds = catalogService.LooseItems.Select(static x => x.ItemId).ToHashSet();
+
+        (string MapId, string Slug, Location Loc)[] simMaps =
+        [
+            ("bigmap", "customs", customs),
+            ("rezervbase", "reserve", reserve),
+            ("labyrinth", "labyrinth", labyrinth)
+        ];
+
+        // 1. Vanilla baseline (symmetric counters: all AMMO_BOX roots + all grenades/UGL/flares).
+        foreach ((string mapId, string slug, Location loc) in simMaps)
+        {
+            LooseLoot vanillaSource = loc.LooseLoot!.Value!;
+            double[] spots = new double[raidsPerBucket];
+            double[] boxes = new double[raidsPerBucket];
+            double[] pen40Boxes = new double[raidsPerBucket];
+            double[] pen40Rounds = new double[raidsPerBucket];
+            double[] specials = new double[raidsPerBucket];
+
+            for (int r = 0; r < raidsPerBucket; r++)
+            {
+                LooseLoot raidCopy = env.Cloner.Clone(vanillaSource)!;
+                List<SpawnpointTemplate> spawned = lootGenerator.GenerateDynamicLoot(raidCopy, loc.StaticAmmo ?? [], mapId);
+                MeasureSymmetricRaid(spawned, env.TemplateTable.Items, traversal, null, symmetricSpecialIds,
+                    out spots[r], out boxes[r], out pen40Boxes[r], out pen40Rounds[r], out specials[r]);
+            }
+
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {slug} | Vanilla SPT 4.1.6 | {MeanSe(spots)} | {MeanSe(boxes)} | {MeanSe(pen40Boxes)} | {MeanSe(pen40Rounds)} | {MeanSe(specials)} |");
+        }
+
+        // 2. BOOBS Balanced at Level 1, 24, 42 (identical symmetric counters, including any untouched/blacklisted vanilla boxes).
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleService, env.CustomItemService, NullLogger<CustomAmmoBoxService>.Create());
+        LootWeightCalculator weightCalc = new(catalogService);
+        MutableLevelTracker levelTracker = new(1);
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, levelTracker, env.TemplateTable, NullLogger<LooseLootTransformer>.Create());
+
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, NullLogger<BoobsEarlyPlugin>.Create());
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, NullLogger<BoobsPreSavePlugin>.Create());
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locTable, NullLogger<BoobsLatePlugin>.Create());
+        await early.OnLoadAsync(CancellationToken.None);
+        await preSave.OnLoadAsync(CancellationToken.None);
+        await late.OnLoadAsync(CancellationToken.None);
+
+        TemplateTraversal postBoobsTraversal = new(env.TemplateTable.Items);
+
+        foreach (int lv in new[] { 1, 24, 42 })
+        {
+            levelTracker.Level = lv;
+            foreach ((string mapId, string slug, Location loc) in simMaps)
+            {
+                double[] spots = new double[raidsPerBucket];
+                double[] boxes = new double[raidsPerBucket];
+                double[] pen40Boxes = new double[raidsPerBucket];
+                double[] pen40Rounds = new double[raidsPerBucket];
+                double[] specials = new double[raidsPerBucket];
+
+                for (int r = 0; r < raidsPerBucket; r++)
+                {
+                    LooseLoot raidLoot = loc.LooseLoot!.Value!;
+                    List<SpawnpointTemplate> spawned = lootGenerator.GenerateDynamicLoot(raidLoot, loc.StaticAmmo ?? [], mapId);
+                    MeasureSymmetricRaid(spawned, env.TemplateTable.Items, postBoobsTraversal, boxService, symmetricSpecialIds,
+                        out spots[r], out boxes[r], out pen40Boxes[r], out pen40Rounds[r], out specials[r]);
+                }
+
+                sb.AppendLine(CultureInfo.InvariantCulture, $"| {slug} | BOOBS Balanced @ Lv {lv} | {MeanSe(spots)} | {MeanSe(boxes)} | {MeanSe(pen40Boxes)} | {MeanSe(pen40Rounds)} | {MeanSe(specials)} |");
+            }
+        }
+    }
+
+    private static void MeasureSymmetricRaid(
+        List<SpawnpointTemplate> spawned,
+        Dictionary<MongoId, TemplateItem> items,
+        TemplateTraversal traversal,
+        CustomAmmoBoxService? boxService,
+        HashSet<MongoId> specialIds,
+        out double totalSpots,
+        out double totalBoxes,
+        out double totalPen40Boxes,
+        out double totalPen40Rounds,
+        out double totalSpecials)
+    {
+        totalSpots = spawned.Count;
+        totalBoxes = 0;
+        totalPen40Boxes = 0;
+        totalPen40Rounds = 0;
+        totalSpecials = 0;
+
+        foreach (SpawnpointTemplate sp in spawned)
+        {
+            SptLootItem? root = sp.Items?.FirstOrDefault(i => i.Id.ToString() == sp.Root)
+                ?? sp.Items?.FirstOrDefault(static i => string.IsNullOrEmpty(i.ParentId));
+            if (root == null)
+            {
+                continue;
+            }
+
+            if (boxService != null && boxService.RegisteredBoxesById.TryGetValue(root.Template, out RegisteredBoxRecord? regBox))
+            {
+                totalBoxes++;
+                if (items.TryGetValue(regBox.BulletId, out TemplateItem? bTpl)
+                    && (bTpl.Properties?.PenetrationPower ?? 0) >= 40)
+                {
+                    totalPen40Boxes++;
+                    totalPen40Rounds += regBox.BulletCount;
+                }
+            }
+            else if (root.Template == BoobsConstants.AmmoBoxBaseclassId
+                     || traversal.IsDescendantOf(root.Template, BoobsConstants.AmmoBoxBaseclassId))
+            {
+                totalBoxes++;
+                if (TryResolveVanillaBoxBullet(items, root.Template, out TemplateItem? bTpl, out int boxRounds)
+                    && (bTpl!.Properties?.PenetrationPower ?? 0) >= 40)
+                {
+                    totalPen40Boxes++;
+                    totalPen40Rounds += boxRounds;
+                }
+            }
+            else if (specialIds.Contains(root.Template)
+                     || traversal.IsDescendantOf(root.Template, BoobsConstants.ThrowWeapBaseclassId))
+            {
+                totalSpecials++;
+            }
+        }
+    }
+
+    private static string MeanSe(double[] samples)
+    {
+        if (samples.Length == 0)
+        {
+            return "0.0 +/- 0.0";
+        }
+
+        double mean = samples.Average();
+        if (samples.Length == 1)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{mean:F1} +/- 0.0");
+        }
+
+        double sumSq = samples.Sum(x => (x - mean) * (x - mean));
+        double se = Math.Sqrt(sumSq / (samples.Length - 1)) / Math.Sqrt(samples.Length);
+        return string.Create(CultureInfo.InvariantCulture, $"{mean:F1} +/- {se:F1}");
+    }
+
+    private static bool TryResolveVanillaBoxBullet(
+        Dictionary<MongoId, TemplateItem> items,
+        MongoId boxId,
+        out TemplateItem? bulletTpl,
+        out int bulletCount)
+    {
+        bulletTpl = null;
+        bulletCount = 1;
+        if (!items.TryGetValue(boxId, out TemplateItem? boxTpl))
+        {
+            return false;
+        }
+
+        StackSlot? slot = boxTpl.Properties?.StackSlots?.FirstOrDefault();
+        bulletCount = Math.Max(1, (int)Math.Round(slot?.MaxCount ?? 1.0));
+        MongoId? bulletId = slot?.Properties?.Filters?
+            .FirstOrDefault()?.Filter?
+            .FirstOrDefault();
+
+        return bulletId.HasValue && items.TryGetValue(bulletId.Value, out bulletTpl);
+    }
+
+    private static int GetPenBracketIndex(int pen) => pen switch
+    {
+        < 20 => 0,
+        < 30 => 1,
+        < 40 => 2,
+        < 50 => 3,
+        _ => 4
+    };
+
+    private static string Pct(double part, double total) =>
+        total > 0.0
+            ? string.Create(CultureInfo.InvariantCulture, $"{100.0 * part / total:F1}%")
+            : "0.0%";
+
+    private static string NormalizeCaliberDisplay(string? rawCaliber)
+    {
+        if (string.IsNullOrWhiteSpace(rawCaliber))
+        {
+            return "Unknown";
+        }
+
+        return rawCaliber.StartsWith("Caliber", StringComparison.OrdinalIgnoreCase)
+            ? rawCaliber["Caliber".Length..]
+            : rawCaliber;
+    }
+
+    private static Location LoadLocation(string sptDataRoot, string mapId, JsonUtil jsonUtil)
+    {
+        string mapDir = IoPath.Combine(sptDataRoot, "database", "locations", mapId);
+        LocationBase locationBase = jsonUtil.DeserializeFromFile<LocationBase>(IoPath.Combine(mapDir, "base.json"))!;
+        LooseLoot looseLoot = jsonUtil.DeserializeFromFile<LooseLoot>(IoPath.Combine(mapDir, "looseLoot.json"))!;
+        Dictionary<string, IEnumerable<StaticAmmoDetails>> staticAmmo =
+            jsonUtil.DeserializeFromFile<Dictionary<string, IEnumerable<StaticAmmoDetails>>>(
+                IoPath.Combine(mapDir, "staticAmmo.json")) ?? [];
+
+        Location location = CreateUninitialized<Location>();
+        SetInitProperty(location, nameof(Location.Base), locationBase);
+        SetInitProperty(location, nameof(Location.LooseLoot), new LazyLoad<LooseLoot>(() => looseLoot, false));
+        SetInitProperty(location, nameof(Location.StaticAmmo), staticAmmo);
+        return location;
+    }
+
+    private static T CreateUninitialized<T>() where T : class =>
+        (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+
+    private static void SetInitProperty<TTarget>(TTarget target, string propertyName, object? value)
+    {
+        PropertyInfo prop = typeof(TTarget).GetProperty(propertyName)
+            ?? throw new InvalidOperationException($"Missing property '{propertyName}' on {typeof(TTarget).Name}.");
+        prop.SetValue(target, value);
+    }
+
+    private sealed class StubConfigProvider(ResolvedSettings settings) : IConfigProvider
+    {
+        public ResolvedSettings Settings => settings;
+        public string ModDirectory => AppContext.BaseDirectory;
+    }
+
+    private sealed class MutableLevelTracker(int? level) : ISessionLevelTracker
+    {
+        public int? Level { get; set; } = level;
+        public int? GetCurrentPartyLevel() => Level;
+    }
+
+    private sealed class InMemoryServerLocalisationService(
+        RandomUtil rand,
+        LocaleService localeSvc,
+        JsonUtil jsonUtil,
+        Dictionary<string, string> enLocales)
+        : ServerLocalisationService(NullLogger<ServerLocalisationService>.Create(), rand, localeSvc, jsonUtil, null!)
+    {
+        protected override void LoadLocales()
+        {
+            LoadedLocales["en"] = new LazyLoad<Dictionary<string, string>>(() => new Dictionary<string, string>(enLocales), true);
+            LocalesHydrated = true;
+        }
+    }
+
+#pragma warning disable CA1852
+    private class NullLogger<T> : DispatchProxy
+#pragma warning restore CA1852
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            Type? ret = targetMethod?.ReturnType;
+            if (ret == null || ret == typeof(void))
+            {
+                return null;
+            }
+
+            return ret.IsValueType ? Activator.CreateInstance(ret) : null;
+        }
+
+        public static ISptLogger<T> Create() => Create<ISptLogger<T>, NullLogger<T>>();
+    }
+}

@@ -57,6 +57,24 @@ public static class ConfigLoader
     private const string BaseConfigFileName = "config.jsonc";
     private const string UserConfigFileName = "config.user.jsonc";
 
+    private const string DefaultUserConfigTemplate = """
+        {
+          // Personal BOOBS overrides (this file is never overwritten by mod updates).
+          // Uncomment any setting below to override config.jsonc, then restart the SPT server.
+          //
+          // Presets: "Classic" (v3.2.1 flat) | "Hardcore" | "Balanced" (default) | "Abundant" | "Custom"
+          // "preset": "Hardcore",
+          // "spawnChanceMultiplier": 1.0,
+          // "enableGrenades": true,
+          // "enableUglShells": true,
+          // "enableFlares": true,
+          // "includeLooseAmmoSpawnpoints": false,
+          // "mapMultipliers": { "reserve": 1.25 },
+          // "caliberMultipliers": { "5_45x39": 1.2 },
+          // "excludedItems": []
+        }
+        """;
+
     public static readonly JsonSerializerOptions JsoncOptions = new()
     {
         ReadCommentHandling = JsonCommentHandling.Skip,
@@ -79,9 +97,16 @@ public static class ConfigLoader
         string defaultText = ReadEmbeddedDefaultConfig();
 
         (string baseText, BoobsConfig baseConfig) = LoadBaseConfig(configPath, defaultText, logger);
-        BoobsConfig effectiveConfig = File.Exists(userConfigPath)
-            ? TryApplyUserOverrides(baseText, baseConfig, userConfigPath, logger)
-            : baseConfig;
+        BoobsConfig effectiveConfig;
+        if (!File.Exists(userConfigPath))
+        {
+            TryWriteFileUtf8NoBom(userConfigPath, DefaultUserConfigTemplate + Environment.NewLine, logger);
+            effectiveConfig = baseConfig;
+        }
+        else
+        {
+            effectiveConfig = TryApplyUserOverrides(baseText, baseConfig, userConfigPath, logger);
+        }
 
         return Resolve(effectiveConfig, logger);
     }
@@ -171,6 +196,11 @@ public static class ConfigLoader
         {
             logger?.Warning(
                 $"[{BoobsConstants.ModName}] Invalid root value in {UserConfigFileName} (expected a JSON object); leaving files untouched and using {BaseConfigFileName}.");
+            return baseConfig;
+        }
+
+        if (userObj.Count == 0)
+        {
             return baseConfig;
         }
 

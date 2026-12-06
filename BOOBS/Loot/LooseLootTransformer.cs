@@ -221,6 +221,9 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
         FrozenSet<MongoId> blacklist = settings.SpawnpointItemBlacklist;
         bool includeLooseAmmo = settings.IncludeLooseAmmoSpawnpoints;
 
+        double poolTotalWeight = pool.AmmoBoxes.Sum(static e => e.Weight)
+            + pool.LooseItems.Sum(static e => e.Weight);
+
         List<Spawnpoint> outputSpawnpoints = new(baseline.Entries.Length);
         int matchedAmmoBoxSpots = 0;
         int matchedLooseRoundOnlySpots = 0;
@@ -243,6 +246,69 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
             {
                 blacklistedCandidateSpots++;
                 outputSpawnpoints.Add(CloneUnmatchedSpawnpoint(entry));
+                continue;
+            }
+
+            PartitionMixedSpot(
+                entry,
+                traversal,
+                includeLooseAmmo,
+                out List<SptLootItem> preservedItems,
+                out List<LooseLootItemDistribution> preservedDists,
+                out double wOther,
+                out double wAmmo);
+
+            if (wOther > 0.0)
+            {
+                if (wAmmo <= 0.0)
+                {
+                    outputSpawnpoints.Add(CloneUnmatchedSpawnpoint(entry));
+                    continue;
+                }
+
+                double pBase = entry.BaseProbability ?? 0.0;
+                double mMax = entry.IsAlwaysSpawn || pBase >= 1.0 || pBase <= 0.0
+                    ? BoobsConstants.NeutralMultiplier
+                    : 1.0 + (((1.0 - pBase) * (wOther + wAmmo)) / (pBase * wAmmo));
+                double mEff = double.IsFinite(combinedProbMultiplier)
+                    ? Math.Clamp(combinedProbMultiplier, 0.0, mMax)
+                    : 0.0;
+
+                double? mixedProbability = entry.IsAlwaysSpawn
+                    ? entry.BaseProbability
+                    : Math.Clamp(pBase * (wOther + (wAmmo * mEff)) / (wOther + wAmmo), 0.0, 1.0);
+
+                if (isAmmoBoxCandidate)
+                {
+                    matchedAmmoBoxSpots++;
+                }
+                else
+                {
+                    matchedLooseRoundOnlySpots++;
+                }
+
+                List<SptLootItem> pointItems = new(preservedItems.Count + (mEff > 0.0 ? (pool.AmmoBoxes.Length * 2) + pool.LooseItems.Length : 0));
+                List<LooseLootItemDistribution> itemDistribution = new(preservedDists.Count + (mEff > 0.0 ? pool.TotalCount : 0));
+                pointItems.AddRange(preservedItems);
+                itemDistribution.AddRange(preservedDists);
+
+                if (mEff > 0.0 && poolTotalWeight > 0.0)
+                {
+                    double poolScaleFactor = (wAmmo * mEff) / poolTotalWeight;
+                    AppendPoolItemsForSpawnpoint(pool, poolScaleFactor, pointItems, itemDistribution);
+                }
+
+                string? rootId = ResolvePreservedOrFallbackRoot(entry.Source.Template.Root, pointItems);
+                outputSpawnpoints.Add(entry.Source with
+                {
+                    Probability = mixedProbability,
+                    Template = entry.Source.Template with
+                    {
+                        Root = rootId,
+                        Items = pointItems
+                    },
+                    ItemDistribution = itemDistribution
+                });
                 continue;
             }
 
@@ -272,16 +338,16 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
                 matchedLooseRoundOnlySpots++;
             }
 
-            BuildPoolItemsForSpawnpoint(pool, out List<SptLootItem> pointItems, out List<LooseLootItemDistribution> itemDistribution);
+            BuildPoolItemsForSpawnpoint(pool, out List<SptLootItem> pureItems, out List<LooseLootItemDistribution> pureDistribution);
 
             outputSpawnpoints.Add(entry.Source with
             {
                 Probability = newProbability,
                 Template = entry.Source.Template with
                 {
-                    Items = pointItems
+                    Items = pureItems
                 },
-                ItemDistribution = itemDistribution
+                ItemDistribution = pureDistribution
             });
         }
 
@@ -409,6 +475,161 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
         return false;
     }
 
+    private static void PartitionMixedSpot(
+        SpawnpointBaseline entry,
+        TemplateTraversal traversal,
+        bool includeLooseAmmo,
+        out List<SptLootItem> preservedItems,
+        out List<LooseLootItemDistribution> preservedDists,
+        out double wOther,
+        out double wAmmo)
+    {
+        preservedItems = [];
+        preservedDists = [];
+        wOther = 0.0;
+        wAmmo = 0.0;
+
+        SptLootItem[]? originalItems = entry.OriginalItems;
+        if (originalItems == null || originalItems.Length == 0)
+        {
+            return;
+        }
+
+        Dictionary<string, SptLootItem> itemById = new(originalItems.Length, StringComparer.Ordinal);
+        HashSet<string> replacedRootIds = new(StringComparer.Ordinal);
+        HashSet<string> replacedComposedKeys = new(StringComparer.Ordinal);
+
+        foreach (SptLootItem item in originalItems)
+        {
+            if (item == null)
+            {
+                continue;
+            }
+
+            string idStr = item.Id.ToString();
+            if (!string.IsNullOrEmpty(idStr))
+            {
+                itemById[idStr] = item;
+            }
+
+            if (string.IsNullOrEmpty(item.ParentId) && !item.Template.IsEmpty)
+            {
+                bool isAmmoBox = item.Template == BoobsConstants.AmmoBoxBaseclassId
+                    || traversal.IsDescendantOf(item.Template, BoobsConstants.AmmoBoxBaseclassId);
+                bool isLooseAmmo = includeLooseAmmo
+                    && (item.Template == BoobsConstants.AmmoBaseclassId
+                        || traversal.IsDescendantOf(item.Template, BoobsConstants.AmmoBaseclassId));
+
+                if (isAmmoBox || isLooseAmmo)
+                {
+                    if (!string.IsNullOrEmpty(idStr))
+                    {
+                        replacedRootIds.Add(idStr);
+                    }
+
+                    string joinKey = !string.IsNullOrEmpty(item.ComposedKey) ? item.ComposedKey : idStr;
+                    if (!string.IsNullOrEmpty(joinKey))
+                    {
+                        replacedComposedKeys.Add(joinKey);
+                    }
+                }
+            }
+        }
+
+        // Preserve every non-ammo root item AND all of its multi-hop child attachments (cycle-guarded).
+        foreach (SptLootItem item in originalItems)
+        {
+            if (item == null)
+            {
+                continue;
+            }
+
+            string rootId = ResolveTopmostRootId(item, itemById);
+            if (!replacedRootIds.Contains(rootId))
+            {
+                preservedItems.Add(item);
+            }
+        }
+
+        if (entry.OriginalItemDistribution == null)
+        {
+            return;
+        }
+
+        foreach (LooseLootItemDistribution dist in entry.OriginalItemDistribution)
+        {
+            if (dist == null)
+            {
+                continue;
+            }
+
+            double rel = dist.RelativeProbability ?? 0.0;
+            if (!double.IsFinite(rel) || rel <= 0.0)
+            {
+                continue;
+            }
+
+            string key = dist.ComposedKey?.Key ?? string.Empty;
+            if (replacedComposedKeys.Contains(key))
+            {
+                wAmmo += rel;
+            }
+            else
+            {
+                wOther += rel;
+                preservedDists.Add(dist);
+            }
+        }
+    }
+
+    private static string ResolveTopmostRootId(SptLootItem item, Dictionary<string, SptLootItem> itemById)
+    {
+        SptLootItem current = item;
+        HashSet<string>? visited = null;
+
+        for (int depth = 0; depth < BoobsConstants.MaxTemplateParentTraversalDepth; depth++)
+        {
+            if (string.IsNullOrEmpty(current.ParentId))
+            {
+                return current.Id.ToString();
+            }
+
+            visited ??= new HashSet<string>(StringComparer.Ordinal) { current.Id.ToString() };
+            if (!visited.Add(current.ParentId) || !itemById.TryGetValue(current.ParentId, out SptLootItem? parent))
+            {
+                return current.Id.ToString();
+            }
+
+            current = parent;
+        }
+
+        return current.Id.ToString();
+    }
+
+    private static string? ResolvePreservedOrFallbackRoot(string? originalRoot, List<SptLootItem> pointItems)
+    {
+        if (!string.IsNullOrEmpty(originalRoot))
+        {
+            foreach (SptLootItem item in pointItems)
+            {
+                if (string.Equals(item.Id.ToString(), originalRoot, StringComparison.Ordinal))
+                {
+                    return originalRoot;
+                }
+            }
+        }
+
+        foreach (SptLootItem item in pointItems)
+        {
+            if (string.IsNullOrEmpty(item.ParentId))
+            {
+                return item.Id.ToString();
+            }
+        }
+
+        return originalRoot;
+    }
+
     private static void BuildPoolItemsForSpawnpoint(
         WeightedLootPool pool,
         out List<SptLootItem> pointItems,
@@ -417,7 +638,15 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
         int itemCapacity = (pool.AmmoBoxes.Length * 2) + pool.LooseItems.Length;
         pointItems = new List<SptLootItem>(itemCapacity);
         itemDistribution = new List<LooseLootItemDistribution>(pool.TotalCount);
+        AppendPoolItemsForSpawnpoint(pool, weightScaleFactor: 1.0, pointItems, itemDistribution);
+    }
 
+    private static void AppendPoolItemsForSpawnpoint(
+        WeightedLootPool pool,
+        double weightScaleFactor,
+        List<SptLootItem> pointItems,
+        List<LooseLootItemDistribution> itemDistribution)
+    {
         foreach (WeightedAmmoBoxEntry entry in pool.AmmoBoxes)
         {
             MongoId pointId = new();
@@ -452,7 +681,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
                 {
                     Key = pointId
                 },
-                RelativeProbability = entry.Weight
+                RelativeProbability = entry.Weight * weightScaleFactor
             });
         }
 
@@ -477,7 +706,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
                 {
                     Key = pointId
                 },
-                RelativeProbability = entry.Weight
+                RelativeProbability = entry.Weight * weightScaleFactor
             });
         }
     }

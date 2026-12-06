@@ -324,6 +324,94 @@ public sealed class LooseLootTransformerTests
         Assert.Same(source, resEmptyPool);
     }
 
+    [Fact]
+    public void LooseLootTransformer_MixedSpots_PreservesNonAmmoShareAndMultiHopAttachmentsLosslessly()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ResolvedSettings baseSettings = ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Balanced) });
+        (LooseLootTransformer transformer, _) = CreateSyntheticTransformer(env, baseSettings);
+
+        // Mixed spot: P = 0.50, 90% multi-hop Weapon -> Magazine -> Cartridge + 10% vanilla AmmoBox -> Child Cartridge.
+        MongoId weaponId = new();
+        MongoId magId = new();
+        MongoId magAmmoId = new();
+        MongoId ammoBoxId = new();
+        MongoId boxAmmoId = new();
+
+        Spawnpoint mixedSpot = new()
+        {
+            LocationId = "sp_mixed_tree",
+            Probability = 0.50,
+            Template = new SpawnpointTemplate
+            {
+                Id = "sp_mixed_tree",
+                IsAlwaysSpawn = false,
+                Root = ammoBoxId.ToString(),
+                Items =
+                [
+                    new SptLootItem { Id = weaponId, ComposedKey = weaponId.ToString(), Template = new MongoId("5ac4cd105acfc40016339859") },
+                    new SptLootItem { Id = magId, ParentId = weaponId.ToString(), SlotId = "mod_magazine", Template = new MongoId("55d480c04bdc2d1d4e8b456a") },
+                    new SptLootItem { Id = magAmmoId, ParentId = magId.ToString(), SlotId = "cartridges", Template = new MongoId("56dff3afd2720bba668b4567") },
+                    new SptLootItem { Id = ammoBoxId, ComposedKey = ammoBoxId.ToString(), Template = ItemTpl.AMMOBOX_545X39_BP_30RND },
+                    new SptLootItem { Id = boxAmmoId, ParentId = ammoBoxId.ToString(), SlotId = "cartridges", Template = new MongoId("56dfef82d2720bbd668b4567") }
+                ]
+            },
+            ItemDistribution =
+            [
+                new LooseLootItemDistribution { ComposedKey = new ComposedKey { Key = weaponId.ToString() }, RelativeProbability = 90.0 },
+                new LooseLootItemDistribution { ComposedKey = new ComposedKey { Key = ammoBoxId.ToString() }, RelativeProbability = 10.0 }
+            ]
+        };
+
+        const double expectedNonAmmoProb = 0.50 * (90.0 / 100.0); // 0.45 exact invariant across ALL multipliers!
+
+        foreach (double mult in new[] { 0.0, 0.5, 1.0, 1.4, 25.0 })
+        {
+            ResolvedSettings cfg = ConfigLoader.Resolve(new BoobsConfig
+            {
+                Preset = nameof(PresetName.Balanced),
+                SpawnChanceMultiplier = mult
+            });
+            LooseLoot source = new() { Spawnpoints = [mixedSpot] };
+            LooseLoot transformed = transformer.Transform("bigmap", source, cfg, partyLevel: 24);
+
+            Spawnpoint outSpot = Assert.Single(transformed.Spawnpoints!);
+            SptLootItem[] outItems = outSpot.Template!.Items!.ToArray();
+            LooseLootItemDistribution[] outDists = outSpot.ItemDistribution!.ToArray();
+
+            // Multi-hop weapon -> magazine -> cartridge tree stays intact; old vanilla ammo box + its child cartridge are removed.
+            Assert.Contains(outItems, i => i.Id == weaponId);
+            Assert.Contains(outItems, i => i.Id == magId && i.ParentId == weaponId.ToString());
+            Assert.Contains(outItems, i => i.Id == magAmmoId && i.ParentId == magId.ToString());
+            Assert.DoesNotContain(outItems, i => i.Id == ammoBoxId || i.Id == boxAmmoId);
+
+            // Root was updated from replaced ammoBoxId to a valid remaining root item.
+            Assert.Contains(outItems, i => i.Id.ToString() == outSpot.Template.Root);
+
+            // Exact non-ammo lossless invariance: P_new * W_other / (W_other + W_boobs) == 0.45 even at M=0.0 and M=25.0!
+            double totalRel = outDists.Sum(static d => d.RelativeProbability ?? 0.0);
+            double weaponRel = outDists.Single(d => d.ComposedKey?.Key == weaponId.ToString()).RelativeProbability!.Value;
+            double actualNonAmmoProb = outSpot.Probability!.Value * (weaponRel / totalRel);
+            Assert.Equal(expectedNonAmmoProb, actualNonAmmoProb, precision: 9);
+
+            if (mult == 0.0)
+            {
+                Assert.Single(outDists);
+                Assert.Equal(0.45, outSpot.Probability!.Value, precision: 9);
+            }
+            else if (mult == 1.0)
+            {
+                Assert.Equal(0.50, outSpot.Probability!.Value, precision: 9);
+                Assert.Equal(10.0, totalRel - weaponRel, precision: 6);
+            }
+            else if (mult == 25.0)
+            {
+                // Lossless M_max cap prevents non-ammo dilution even when M=25 would exceed P=1.0.
+                Assert.Equal(1.0, outSpot.Probability!.Value, precision: 9);
+            }
+        }
+    }
+
     // =========================================================================
     // 5. REGISTER() DYNAMIC LEVEL TRACKING ACROSS RAIDS
     // =========================================================================
@@ -372,10 +460,14 @@ public sealed class LooseLootTransformerTests
 
         Assert.Equal(0.60, prob1, precision: 9); // 0.40 * 1.50
         Assert.Equal(0.60, prob2, precision: 9); // no probability compounding!
-        // 6_8x51 (FMJ PenMedium + HYBRID PenHigh): L1 = 0.05 / 0.425 * 8000 = 941.176... -> L42 = 0.27 / 0.77 * 8000 = 2805.195... (~2.98x)
-        Assert.Equal((0.20 * 0.25) / ((0.50 * 0.75) + (0.20 * 0.25)) * 8_000.0, hybridWeightL1, precision: 6);
-        Assert.Equal((0.20 * 1.35) / (0.50 + (0.20 * 1.35)) * 8_000.0, hybridWeightL42, precision: 6);
-        Assert.True(hybridWeightL42 > hybridWeightL1 * 2.5);
+        // 6_8x51 (2 boxes: FMJ PenMedium + HYBRID PenHigh) uses BalancedCaliberWeights (0.25), sqrt(2/6) small-pool damping,
+        // and the full 6-tier Default base sum floor (3.13) so Lv1 HYBRID stays properly rare and scales 5.4x by Lv42.
+        DefaultTierMultipliers d = BoobsConstants.BalancedPreset.TierMultipliers.Default;
+        double fullBaseSum = d.Crap + d.FleshMedium + d.FleshHigh + d.PenMedium + d.PenHigh + d.PenVeryHigh;
+        double damped68Pool = BoobsConstants.BalancedCaliberWeights["6_8x51"] * BoobsConstants.CaliberWeightScaleFactor * Math.Sqrt(2.0 / 6.0);
+        Assert.Equal((d.PenHigh * BoobsConstants.BalancedPreset.LevelCurve.PenHighAtMin / fullBaseSum) * damped68Pool, hybridWeightL1, precision: 6);
+        Assert.Equal((d.PenHigh * BoobsConstants.BalancedPreset.LevelCurve.HighTierAtMax / fullBaseSum) * damped68Pool, hybridWeightL42, precision: 6);
+        Assert.True(hybridWeightL42 > hybridWeightL1 * 5.0);
     }
 
     // =========================================================================
