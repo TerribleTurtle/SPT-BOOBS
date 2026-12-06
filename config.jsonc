@@ -1,0 +1,121 @@
+{
+  "$schema": "./schemas/config.schema.json",
+  "configVersion": 1,
+
+  // ===========================================================================
+  // 1. MASTER SWITCH & PRESET
+  //    Presets: "Classic" (v3.2.1 static parity) | "Hardcore" | "Balanced" | "Abundant" | "Custom"
+  //    Tip: Put personal tweaks in a sibling config.user.jsonc so updates never overwrite them.
+  // ===========================================================================
+  "enabled": true,
+  "preset": "Balanced",
+
+  // ===========================================================================
+  // 2. QUICK GLOBAL DIALS & CATEGORY TOGGLES (apply on every preset)
+  // ===========================================================================
+  "spawnChanceMultiplier": 1.0,
+  "enableGrenades": true,
+  "enableUglShells": true,
+  "enableFlares": true,
+  "enableAutoDiscovery": true,
+  "debugLogs": false,
+
+  // ===========================================================================
+  // 3. DYNAMIC & SCOPE RULES (null = inherit active preset default)
+  //    - enableLevelScaling: false on Classic; true on Hardcore/Balanced/Abundant
+  //    - includeLooseAmmoSpawnpoints: false by default (targets ammo-box spots;
+  //      set true to also replace loose single-round spawnpoints)
+  // ===========================================================================
+  "enableLevelScaling": null,
+  "includeLooseAmmoSpawnpoints": null,
+
+  // ===========================================================================
+  // 4. OPTIONAL OVERRIDES
+  //    Merged case-insensitively with config.user.jsonc (set a key to null there to clear it).
+  // ===========================================================================
+  "mapMultipliers": {},
+  "caliberMultipliers": {},
+  "itemMultipliers": {},
+  "excludedItems": [],
+  "includedItems": [],
+  "spawnpointItemBlacklist": [
+    "5c164d2286f774194c5e69fa", // Keycard
+    "5c99f98d86f7745c314214b3", // KeyMechanical
+    "5795f317245977243854e041", // SimpleContainer
+    "5671435f4bdc2d96058b4569"  // LockableContainer
+  ],
+
+  // ===========================================================================
+  // 5. CUSTOM PRESET BLOCK (used only when "preset": "Custom")
+  //    Keep Section 3 set to null so it does not override matching fields here.
+  // ===========================================================================
+  "custom": {
+    "baseSpawnChanceMultiplier": 1.0,
+    "enableLevelScaling": true,
+    "includeLooseAmmoSpawnpoints": false,
+    "levelCurve": {
+      "minLevel": 1,
+      "fullLevel": 24,
+      "maxLevel": 42,
+      "penMediumAtMin": 0.75,
+      "penHighAtMin": 0.25,
+      "penVeryHighAtMin": 0.08,
+      "highLooseAtMin": 0.25,
+      "highTierAtMax": 1.35
+    },
+    "defaultModdedCaliberWeight": 0.70,
+    "caliberWeights": {
+      "Grenades": 0.4,
+      "UGL": 0.1,
+      "Flares": 0.2,
+      "7_62x25": 0.7,
+      "7_62x39": 1.0,
+      "7_62x51": 0.8,
+      "7_62x54R": 0.8,
+      "6_8x51": 0.8,
+      "9x18": 0.7,
+      "9x19": 1.0,
+      "9x21": 1.0,
+      "9x39": 1.0,
+      "357": 0.8,
+      "45": 1.0,
+      "4_6x30": 1.0,
+      "5_7x28": 1.0,
+      "5_45x39": 1.0,
+      "5_56x45": 1.0,
+      "300blk": 1.0,
+      "338lapua": 0.3,
+      "366tkm": 1.0,
+      "12_7x55": 0.6,
+      "12x70": 1.0,
+      "20x70": 0.7,
+      "23x75": 1.0,
+      "50ae": 0.8,
+      "50bmg": 0.2,
+      "Disk": 0.05
+    },
+    "tierMultipliers": {
+      "default": {
+        "Crap": 1.0,
+        "FleshMedium": 0.80,
+        "FleshHigh": 0.55,
+        "PenMedium": 0.50,
+        "PenHigh": 0.20,
+        "PenVeryHigh": 0.08
+      },
+      "shell": {
+        "Crap": 1.0,
+        "PenMedium": 0.80,
+        "FleshMedium": 0.60,
+        "FleshHigh": 0.30,
+        "PenHigh": 0.30,
+        "Util": 0.10
+      },
+      "looseItem": {
+        "Low": 1.0,
+        "Medium": 0.60,
+        "High": 0.20
+      }
+    }
+  }
+}

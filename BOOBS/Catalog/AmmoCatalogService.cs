@@ -1,0 +1,795 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using System.Text;
+using BOOBS.Core;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.DI.Annotations;
+using SPTarkov.Server.Core.Models.Common;
+using SPTarkov.Server.Core.Models.Eft.Common.Tables;
+using SPTarkov.Server.Core.Models.Spt.Tables;
+
+namespace BOOBS.Catalog;
+
+public sealed record ResolvedAmmoBox(
+    string Key,
+    MongoId BoxMongoId,
+    MongoId BulletId,
+    string Caliber,
+    string BoxType,
+    int BulletCount,
+    AmmoTier Tier,
+    bool IsCurated)
+{
+    public AmmoCategoryType CategoryType =>
+        string.Equals(BoxType, "Shell", StringComparison.OrdinalIgnoreCase)
+            ? AmmoCategoryType.Shell
+            : AmmoCategoryType.Default;
+}
+
+public sealed record ResolvedLooseItem(
+    string Key,
+    MongoId ItemId,
+    LooseItemCategory Category,
+    LooseItemTier Tier,
+    bool IsCurated);
+
+public sealed record CatalogHydrationDelta(
+    int NewAmmoBoxesAdded,
+    int NewLooseItemsAdded,
+    int TotalAmmoBoxes,
+    int TotalLooseItems);
+
+public interface IAmmoCatalogService
+{
+    CuratedCatalog CuratedCatalog { get; }
+    IReadOnlyList<ResolvedAmmoBox> AmmoBoxes { get; }
+    IReadOnlyList<ResolvedLooseItem> LooseItems { get; }
+    FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId { get; }
+    FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId { get; }
+    FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId { get; }
+    IReadOnlySet<MongoId> PlayableAmmoIds { get; }
+    IReadOnlySet<MongoId> RejectedAmmoIds { get; }
+    CatalogHydrationDelta HydrateOrCatchUp();
+    int RefreshStatsAtPostLoad();
+}
+
+/// <summary>
+/// Consolidates the 173 curated Classic ammo boxes and 31 curated loose items with
+/// playable EFT 4.1+ / modded auto-discovery, delta catch-up before <c>SaveCallbacks</c>,
+/// and post-load stat tier refreshes.
+/// </summary>
+[Injectable(InjectionType.Singleton)]
+public sealed class AmmoCatalogService : IAmmoCatalogService
+{
+    private static readonly MongoId LauncherModBaseclassId = new("55818b014bdc2ddc698b456b");
+    private static readonly MongoId AirsoftBbItemId = new("6241c316234b593b5676b637");
+
+    private static readonly FrozenSet<string> StationaryCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Caliber127x108",
+        "Caliber30x29"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly FrozenSet<string> ExcludedAmmoCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Caliber127x108",
+        "Caliber30x29",
+        "Caliber725",
+        "Caliber6mm"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record CatalogStateSnapshot(
+        ImmutableArray<ResolvedAmmoBox> AmmoBoxes,
+        ImmutableArray<ResolvedLooseItem> LooseItems,
+        FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId,
+        FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId,
+        FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId,
+        FrozenSet<MongoId> PlayableAmmoIds,
+        FrozenSet<MongoId> RejectedAmmoIds);
+
+    private static readonly CatalogStateSnapshot EmptyState = new(
+        [],
+        [],
+        FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty,
+        FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty,
+        FrozenDictionary<MongoId, ResolvedLooseItem>.Empty,
+        FrozenSet<MongoId>.Empty,
+        FrozenSet<MongoId>.Empty);
+
+    private readonly Lock _sync = new();
+    private readonly IConfigProvider _configProvider;
+    private readonly TemplateTable _templateTable;
+    private readonly ISptLogger<AmmoCatalogService> _logger;
+    private readonly DeterministicIdGenerator _idGenerator;
+    private readonly FrozenDictionary<string, string> _caliberDefaultBoxTypes;
+    private readonly FrozenDictionary<string, int> _caliberSiblingMedianCapacities;
+
+    private readonly List<ResolvedAmmoBox> _orderedBoxes = [];
+    private readonly List<ResolvedLooseItem> _orderedLooseItems = [];
+    private readonly Dictionary<MongoId, int> _boxIndexByBulletId = [];
+    private readonly Dictionary<MongoId, int> _looseIndexByItemId = [];
+    private readonly HashSet<string> _usedBoxKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _usedLooseKeys = new(StringComparer.OrdinalIgnoreCase);
+
+    private CatalogStateSnapshot _snapshot = EmptyState;
+
+    public CuratedCatalog CuratedCatalog { get; }
+    public IReadOnlyList<ResolvedAmmoBox> AmmoBoxes => Volatile.Read(ref _snapshot).AmmoBoxes;
+    public IReadOnlyList<ResolvedLooseItem> LooseItems => Volatile.Read(ref _snapshot).LooseItems;
+    public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId => Volatile.Read(ref _snapshot).AmmoBoxesByBoxId;
+    public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId => Volatile.Read(ref _snapshot).AmmoBoxesByBulletId;
+    public FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId => Volatile.Read(ref _snapshot).LooseItemsByItemId;
+    public IReadOnlySet<MongoId> PlayableAmmoIds => Volatile.Read(ref _snapshot).PlayableAmmoIds;
+    public IReadOnlySet<MongoId> RejectedAmmoIds => Volatile.Read(ref _snapshot).RejectedAmmoIds;
+
+    public AmmoCatalogService(
+        IConfigProvider configProvider,
+        TemplateTable templateTable,
+        ISptLogger<AmmoCatalogService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(configProvider);
+        ArgumentNullException.ThrowIfNull(templateTable);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _configProvider = configProvider;
+        _templateTable = templateTable;
+        _logger = logger;
+
+        CuratedCatalog = CuratedCatalogLoader.Load(
+            configProvider.ModDirectory,
+            msg => _logger.Warning(msg));
+        _idGenerator = new DeterministicIdGenerator(CuratedCatalog);
+        (_caliberDefaultBoxTypes, _caliberSiblingMedianCapacities) = PrecomputeCaliberSiblingDefaults(CuratedCatalog);
+    }
+
+    public CatalogHydrationDelta HydrateOrCatchUp()
+    {
+        lock (_sync)
+        {
+            ResolvedSettings settings = _configProvider.Settings;
+            Dictionary<MongoId, TemplateItem> items = _templateTable.Items;
+            TemplateTraversal traversal = new(items);
+            Dictionary<MongoId, double> handbookPrices = BuildHandbookPriceLookup(_templateTable.Handbook);
+
+            var (standardGunAmmo, launcherAmmo) = BuildPlayableAmmoReferenceSets(items, traversal);
+
+            int newBoxes = 0;
+            int newLoose = 0;
+
+            // 1. Always register curated Classic ammo boxes present in TemplateTable.Items (100% save-file safety).
+            foreach (CuratedAmmoBox curated in CuratedCatalog.AmmoBoxes)
+            {
+                if (_boxIndexByBulletId.ContainsKey(curated.BulletId))
+                {
+                    continue;
+                }
+
+                if (!items.ContainsKey(curated.BulletId))
+                {
+                    _logger.Warning(
+                        $"[{BoobsConstants.ModName}] Curated bullet '{curated.Key}' ({curated.BulletId}) was not found in TemplateTable.Items.");
+                    continue;
+                }
+
+                MongoId boxId = _idGenerator.GetOrAssignBoxId(curated.BulletId, items);
+                AddBoxLocked(new ResolvedAmmoBox(
+                    Key: curated.Key,
+                    BoxMongoId: boxId,
+                    BulletId: curated.BulletId,
+                    Caliber: curated.Caliber,
+                    BoxType: curated.BoxType,
+                    BulletCount: curated.BulletCount,
+                    Tier: curated.Tier,
+                    IsCurated: true));
+                newBoxes++;
+            }
+
+            // 2. Register curated loose items present in TemplateTable.Items.
+            foreach (CuratedLooseItem curatedLoose in CuratedCatalog.LooseItems)
+            {
+                if (_looseIndexByItemId.ContainsKey(curatedLoose.ItemId))
+                {
+                    continue;
+                }
+
+                if (!items.ContainsKey(curatedLoose.ItemId))
+                {
+                    _logger.Warning(
+                        $"[{BoobsConstants.ModName}] Curated loose item '{curatedLoose.Key}' ({curatedLoose.ItemId}) was not found in TemplateTable.Items.");
+                    continue;
+                }
+
+                AddLooseItemLocked(new ResolvedLooseItem(
+                    Key: curatedLoose.Key,
+                    ItemId: curatedLoose.ItemId,
+                    Category: curatedLoose.Category,
+                    Tier: curatedLoose.Tier,
+                    IsCurated: true));
+                newLoose++;
+            }
+
+            // 3. Evaluate all concrete AMMO templates in deterministic MongoId order.
+            HashSet<MongoId> playableAmmoIds = [];
+            HashSet<MongoId> rejectedAmmoIds = [];
+            List<(MongoId Id, TemplateItem Tpl)> uncuratedPlayableAmmo = [];
+
+            foreach (var (id, tpl) in items.OrderBy(static kv => kv.Key))
+            {
+                if (!traversal.IsConcreteItemDescendantOf(id, tpl, BoobsConstants.AmmoBaseclassId))
+                {
+                    continue;
+                }
+
+                bool explicitlyIncluded = settings.IncludedItems.Contains(id);
+                bool eligible = explicitlyIncluded
+                    || IsAutoEligiblePlayableAmmo(id, tpl, handbookPrices, standardGunAmmo, launcherAmmo);
+
+                if (!eligible)
+                {
+                    rejectedAmmoIds.Add(id);
+                    continue;
+                }
+
+                playableAmmoIds.Add(id);
+
+                if (_boxIndexByBulletId.ContainsKey(id) || _looseIndexByItemId.ContainsKey(id))
+                {
+                    continue;
+                }
+
+                if (settings.EnableAutoDiscovery || explicitlyIncluded)
+                {
+                    uncuratedPlayableAmmo.Add((id, tpl));
+                }
+            }
+
+            // 4. Route newly discovered playable AMMO to Flares, UGL, or boxed calibers.
+            foreach (var (bulletId, bulletTpl) in uncuratedPlayableAmmo)
+            {
+                string rawCaliber = bulletTpl.Properties?.Caliber?.Trim() ?? string.Empty;
+                if (string.Equals(rawCaliber, "Caliber26x75", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.Flares));
+                    newLoose++;
+                    continue;
+                }
+
+                bool isLauncherOnlyShell = launcherAmmo.Contains(bulletId) && !standardGunAmmo.Contains(bulletId);
+                if (string.Equals(rawCaliber, "Caliber40x46", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(rawCaliber, "Caliber40mmRU", StringComparison.OrdinalIgnoreCase)
+                    || isLauncherOnlyShell)
+                {
+                    AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.UGL));
+                    newLoose++;
+                    continue;
+                }
+
+                string canonicalCaliber = ResolveCanonicalCaliber(rawCaliber);
+                string boxType = AmmoTierClassifier.ResolveBoxType(canonicalCaliber, bulletTpl, _caliberDefaultBoxTypes);
+                AmmoCategoryType categoryType = string.Equals(boxType, "Shell", StringComparison.OrdinalIgnoreCase)
+                    ? AmmoCategoryType.Shell
+                    : AmmoCategoryType.Default;
+                AmmoTier tier = AmmoTierClassifier.ClassifyAmmoTier(bulletTpl, categoryType);
+                int? siblingMedian = _caliberSiblingMedianCapacities.TryGetValue(canonicalCaliber, out int med)
+                    ? med
+                    : null;
+                int bulletCount = AmmoTierClassifier.ComputeAutoBulletCount(bulletTpl, tier, siblingMedian);
+                MongoId boxMongoId = _idGenerator.GetOrAssignBoxId(bulletId, items);
+                string uniqueKey = AllocateUniqueKey(
+                    $"AUTO_{canonicalCaliber}_{SanitizeIdentifier(bulletTpl.Name, bulletId)}",
+                    bulletId,
+                    _usedBoxKeys);
+
+                AddBoxLocked(new ResolvedAmmoBox(
+                    Key: uniqueKey,
+                    BoxMongoId: boxMongoId,
+                    BulletId: bulletId,
+                    Caliber: canonicalCaliber,
+                    BoxType: boxType,
+                    BulletCount: bulletCount,
+                    Tier: tier,
+                    IsCurated: false));
+                newBoxes++;
+            }
+
+            // 5. Evaluate uncurated ThrowWeap grenades & GrenadeLauncher handheld flares.
+            foreach (var (id, tpl) in items.OrderBy(static kv => kv.Key))
+            {
+                if (_looseIndexByItemId.ContainsKey(id) || _boxIndexByBulletId.ContainsKey(id))
+                {
+                    continue;
+                }
+
+                bool explicitlyIncluded = settings.IncludedItems.Contains(id);
+                if (!settings.EnableAutoDiscovery && !explicitlyIncluded)
+                {
+                    continue;
+                }
+
+                if (traversal.IsConcreteItemDescendantOf(id, tpl, BoobsConstants.ThrowWeapBaseclassId))
+                {
+                    if (explicitlyIncluded || IsAutoEligibleThrowWeap(id, tpl, handbookPrices))
+                    {
+                        AddLooseItemLocked(BuildAutoLooseItem(id, tpl, LooseItemCategory.Grenades));
+                        newLoose++;
+                    }
+
+                    continue;
+                }
+
+                if (traversal.IsConcreteItemDescendantOf(id, tpl, BoobsConstants.GrenadeLauncherBaseclassId)
+                    && tpl.Properties?.Unlootable != true
+                    && tpl.Properties?.QuestItem != true
+                    && !HasReloadableWeaponSlots(tpl.Properties)
+                    && (explicitlyIncluded || IsAutoEligibleHandheldFlare(id, tpl, handbookPrices)))
+                {
+                    AddLooseItemLocked(BuildAutoLooseItem(id, tpl, LooseItemCategory.Flares));
+                    newLoose++;
+                }
+            }
+
+            PublishSnapshotLocked(playableAmmoIds, rejectedAmmoIds);
+
+            return new CatalogHydrationDelta(
+                NewAmmoBoxesAdded: newBoxes,
+                NewLooseItemsAdded: newLoose,
+                TotalAmmoBoxes: _orderedBoxes.Count,
+                TotalLooseItems: _orderedLooseItems.Count);
+        }
+    }
+
+    public int RefreshStatsAtPostLoad()
+    {
+        lock (_sync)
+        {
+            Dictionary<MongoId, TemplateItem> items = _templateTable.Items;
+            int updatedCount = 0;
+
+            for (int i = 0; i < _orderedBoxes.Count; i++)
+            {
+                ResolvedAmmoBox current = _orderedBoxes[i];
+                if (current.IsCurated || !items.TryGetValue(current.BulletId, out TemplateItem? tpl))
+                {
+                    continue;
+                }
+
+                AmmoTier refreshedTier = AmmoTierClassifier.ClassifyAmmoTier(tpl, current.CategoryType);
+                if (refreshedTier != current.Tier)
+                {
+                    _orderedBoxes[i] = current with { Tier = refreshedTier };
+                    updatedCount++;
+                }
+            }
+
+            for (int i = 0; i < _orderedLooseItems.Count; i++)
+            {
+                ResolvedLooseItem current = _orderedLooseItems[i];
+                if (current.IsCurated || !items.TryGetValue(current.ItemId, out TemplateItem? tpl))
+                {
+                    continue;
+                }
+
+                LooseItemTier refreshedTier = AmmoTierClassifier.ClassifyLooseItemTier(tpl, current.Category);
+                if (refreshedTier != current.Tier)
+                {
+                    _orderedLooseItems[i] = current with { Tier = refreshedTier };
+                    updatedCount++;
+                }
+            }
+
+            if (updatedCount > 0)
+            {
+                CatalogStateSnapshot prev = _snapshot;
+                PublishSnapshotLocked(prev.PlayableAmmoIds, prev.RejectedAmmoIds);
+            }
+
+            return updatedCount;
+        }
+    }
+
+    private void AddBoxLocked(ResolvedAmmoBox box)
+    {
+        _usedBoxKeys.Add(box.Key);
+        _boxIndexByBulletId[box.BulletId] = _orderedBoxes.Count;
+        _orderedBoxes.Add(box);
+    }
+
+    private void AddLooseItemLocked(ResolvedLooseItem item)
+    {
+        _usedLooseKeys.Add(item.Key);
+        _looseIndexByItemId[item.ItemId] = _orderedLooseItems.Count;
+        _orderedLooseItems.Add(item);
+    }
+
+    private ResolvedLooseItem BuildAutoLooseItem(
+        MongoId itemId,
+        TemplateItem tpl,
+        LooseItemCategory category)
+    {
+        LooseItemTier tier = AmmoTierClassifier.ClassifyLooseItemTier(tpl, category);
+        string key = AllocateUniqueKey(
+            $"AUTO_{category}_{SanitizeIdentifier(tpl.Name, itemId)}",
+            itemId,
+            _usedLooseKeys);
+        return new ResolvedLooseItem(key, itemId, category, tier, IsCurated: false);
+    }
+
+    private void PublishSnapshotLocked(
+        IEnumerable<MongoId> playableAmmoIds,
+        IEnumerable<MongoId> rejectedAmmoIds)
+    {
+        Dictionary<MongoId, ResolvedAmmoBox> byBoxId = new(_orderedBoxes.Count);
+        Dictionary<MongoId, ResolvedAmmoBox> byBulletId = new(_orderedBoxes.Count);
+        foreach (ResolvedAmmoBox box in _orderedBoxes)
+        {
+            byBoxId[box.BoxMongoId] = box;
+            byBulletId[box.BulletId] = box;
+        }
+
+        Dictionary<MongoId, ResolvedLooseItem> byLooseId = new(_orderedLooseItems.Count);
+        foreach (ResolvedLooseItem item in _orderedLooseItems)
+        {
+            byLooseId[item.ItemId] = item;
+        }
+
+        CatalogStateSnapshot next = new(
+            AmmoBoxes: [.. _orderedBoxes],
+            LooseItems: [.. _orderedLooseItems],
+            AmmoBoxesByBoxId: byBoxId.ToFrozenDictionary(),
+            AmmoBoxesByBulletId: byBulletId.ToFrozenDictionary(),
+            LooseItemsByItemId: byLooseId.ToFrozenDictionary(),
+            PlayableAmmoIds: playableAmmoIds.ToFrozenSet(),
+            RejectedAmmoIds: rejectedAmmoIds.ToFrozenSet());
+
+        Volatile.Write(ref _snapshot, next);
+    }
+
+    private static (HashSet<MongoId> StandardGunAmmo, HashSet<MongoId> LauncherAmmo) BuildPlayableAmmoReferenceSets(
+        Dictionary<MongoId, TemplateItem> items,
+        TemplateTraversal traversal)
+    {
+        HashSet<MongoId> standardGunAmmo = [];
+        HashSet<MongoId> launcherAmmo = [];
+        Dictionary<MongoId, bool> compatibleMagazines = [];
+        HashSet<MongoId> compatibleLauncherMods = [];
+
+        foreach (var (weaponId, weaponTpl) in items)
+        {
+            if (!traversal.IsConcreteItemDescendantOf(weaponId, weaponTpl, BoobsConstants.WeaponBaseclassId))
+            {
+                continue;
+            }
+
+            TemplateItemProperties? props = weaponTpl.Properties;
+            if (props?.Unlootable == true || props?.IsStationaryWeapon == true)
+            {
+                continue;
+            }
+
+            if (IsStationaryCaliber(props?.AmmoCaliber) || IsStationaryCaliber(props?.Caliber))
+            {
+                continue;
+            }
+
+            bool isLauncherWeapon = traversal.IsDescendantOf(weaponId, BoobsConstants.GrenadeLauncherBaseclassId)
+                || string.Equals(props?.WeapClass, "grenadeLauncher", StringComparison.OrdinalIgnoreCase);
+
+            HashSet<MongoId> targetAmmoSet = isLauncherWeapon ? launcherAmmo : standardGunAmmo;
+
+            CollectSlotFilterAmmo(props?.Chambers, items, traversal, targetAmmoSet);
+            CollectSlotFilterAmmo(props?.Cartridges, items, traversal, targetAmmoSet);
+
+            if (props?.Slots == null)
+            {
+                continue;
+            }
+
+            foreach (Slot slot in props.Slots)
+            {
+                if (slot?.Properties?.Filters == null)
+                {
+                    continue;
+                }
+
+                foreach (SlotFilter filter in slot.Properties.Filters)
+                {
+                    if (filter?.Filter == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (MongoId candidateId in filter.Filter)
+                    {
+                        if (!items.TryGetValue(candidateId, out TemplateItem? candidateTpl))
+                        {
+                            continue;
+                        }
+
+                        if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.MagazineBaseclassId))
+                        {
+                            if (compatibleMagazines.TryGetValue(candidateId, out bool existingLauncherOnly))
+                            {
+                                compatibleMagazines[candidateId] = existingLauncherOnly && isLauncherWeapon;
+                            }
+                            else
+                            {
+                                compatibleMagazines[candidateId] = isLauncherWeapon;
+                            }
+                        }
+                        else if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, LauncherModBaseclassId))
+                        {
+                            compatibleLauncherMods.Add(candidateId);
+                        }
+                        else if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
+                        {
+                            targetAmmoSet.Add(candidateId);
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach (var (magId, isLauncherOnlyMag) in compatibleMagazines)
+        {
+            if (!items.TryGetValue(magId, out TemplateItem? magTpl))
+            {
+                continue;
+            }
+
+            TemplateItemProperties? magProps = magTpl.Properties;
+            if (magProps?.Unlootable == true || magProps?.IsMagazineForStationaryWeapon == true)
+            {
+                continue;
+            }
+
+            HashSet<MongoId> targetAmmoSet = isLauncherOnlyMag ? launcherAmmo : standardGunAmmo;
+            CollectSlotFilterAmmo(magProps?.Cartridges, items, traversal, targetAmmoSet);
+            CollectSlotFilterAmmo(magProps?.Chambers, items, traversal, targetAmmoSet);
+        }
+
+        foreach (MongoId launcherModId in compatibleLauncherMods)
+        {
+            if (!items.TryGetValue(launcherModId, out TemplateItem? modTpl) || modTpl.Properties?.Unlootable == true)
+            {
+                continue;
+            }
+
+            CollectSlotFilterAmmo(modTpl.Properties?.Chambers, items, traversal, launcherAmmo);
+            CollectSlotFilterAmmo(modTpl.Properties?.Cartridges, items, traversal, launcherAmmo);
+        }
+
+        return (standardGunAmmo, launcherAmmo);
+    }
+
+    private static void CollectSlotFilterAmmo(
+        IEnumerable<Slot>? slots,
+        Dictionary<MongoId, TemplateItem> items,
+        TemplateTraversal traversal,
+        HashSet<MongoId> targetAmmoSet)
+    {
+        if (slots == null)
+        {
+            return;
+        }
+
+        foreach (Slot slot in slots)
+        {
+            if (slot?.Properties?.Filters == null)
+            {
+                continue;
+            }
+
+            foreach (SlotFilter filter in slot.Properties.Filters)
+            {
+                if (filter?.Filter == null)
+                {
+                    continue;
+                }
+
+                foreach (MongoId candidateId in filter.Filter)
+                {
+                    if (items.TryGetValue(candidateId, out TemplateItem? candidateTpl)
+                        && traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
+                    {
+                        targetAmmoSet.Add(candidateId);
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool IsAutoEligiblePlayableAmmo(
+        MongoId id,
+        TemplateItem tpl,
+        Dictionary<MongoId, double> handbookPrices,
+        HashSet<MongoId> standardGunAmmo,
+        HashSet<MongoId> launcherAmmo)
+    {
+        TemplateItemProperties? props = tpl.Properties;
+        if (props?.Unlootable == true || props?.QuestItem == true)
+        {
+            return false;
+        }
+
+        string name = tpl.Name ?? string.Empty;
+        if (name.StartsWith("shrapnel", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (id == AirsoftBbItemId || IsExcludedAmmoCaliber(props?.Caliber))
+        {
+            return false;
+        }
+
+        if (!handbookPrices.TryGetValue(id, out double price) || price <= 0.0)
+        {
+            return false;
+        }
+
+        return standardGunAmmo.Contains(id) || launcherAmmo.Contains(id);
+    }
+
+    private static bool IsAutoEligibleThrowWeap(
+        MongoId id,
+        TemplateItem tpl,
+        Dictionary<MongoId, double> handbookPrices)
+    {
+        TemplateItemProperties? props = tpl.Properties;
+        if (props?.Unlootable == true || props?.QuestItem == true)
+        {
+            return false;
+        }
+
+        string name = tpl.Name ?? string.Empty;
+        if (name.EndsWith("_event", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return handbookPrices.TryGetValue(id, out double price) && price > 0.0;
+    }
+
+    private static bool IsAutoEligibleHandheldFlare(
+        MongoId id,
+        TemplateItem tpl,
+        Dictionary<MongoId, double> handbookPrices)
+    {
+        string name = tpl.Name ?? string.Empty;
+        if (!name.StartsWith("weapon_rsp30_", StringComparison.OrdinalIgnoreCase)
+            && !name.StartsWith("weapon_rop30_", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return handbookPrices.TryGetValue(id, out double price) && price > 0.0;
+    }
+
+    private static bool HasReloadableWeaponSlots(TemplateItemProperties? props) =>
+        props?.Chambers?.Any() == true
+        || props?.Slots?.Any() == true
+        || props?.Cartridges?.Any() == true;
+
+    private string ResolveCanonicalCaliber(string rawCaliber)
+    {
+        if (string.IsNullOrWhiteSpace(rawCaliber))
+        {
+            return "ModdedAmmo";
+        }
+
+        return CuratedCatalog.CaliberAliases.TryGetValue(rawCaliber, out string? mapped)
+            ? mapped
+            : rawCaliber;
+    }
+
+    private static bool IsStationaryCaliber(string? caliber) =>
+        !string.IsNullOrWhiteSpace(caliber) && StationaryCalibers.Contains(caliber.Trim());
+
+    private static bool IsExcludedAmmoCaliber(string? caliber) =>
+        !string.IsNullOrWhiteSpace(caliber) && ExcludedAmmoCalibers.Contains(caliber.Trim());
+
+    private static Dictionary<MongoId, double> BuildHandbookPriceLookup(HandbookBase? handbook)
+    {
+        Dictionary<MongoId, double> prices = [];
+        if (handbook?.Items == null)
+        {
+            return prices;
+        }
+
+        foreach (HandbookItem entry in handbook.Items)
+        {
+            if (entry?.Price is > 0.0)
+            {
+                prices[entry.Id] = entry.Price.Value;
+            }
+        }
+
+        return prices;
+    }
+
+    private static (FrozenDictionary<string, string> DefaultBoxTypes, FrozenDictionary<string, int> MedianCapacities)
+        PrecomputeCaliberSiblingDefaults(CuratedCatalog catalog)
+    {
+        Dictionary<string, List<CuratedAmmoBox>> byCaliber = new(StringComparer.OrdinalIgnoreCase);
+        foreach (CuratedAmmoBox box in catalog.AmmoBoxes)
+        {
+            if (!byCaliber.TryGetValue(box.Caliber, out List<CuratedAmmoBox>? list))
+            {
+                list = [];
+                byCaliber[box.Caliber] = list;
+            }
+
+            list.Add(box);
+        }
+
+        Dictionary<string, string> boxTypes = new(byCaliber.Count, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> medians = new(byCaliber.Count, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (caliber, boxes) in byCaliber)
+        {
+            string dominantBoxType = boxes
+                .GroupBy(static b => b.BoxType, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(static g => g.Count())
+                .ThenBy(static g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .First()
+                .Key;
+
+            List<int> sortedCounts = boxes
+                .Select(static b => b.BulletCount)
+                .OrderBy(static c => c)
+                .ToList();
+
+            int mid = sortedCounts.Count / 2;
+            int median = sortedCounts.Count % 2 == 1
+                ? sortedCounts[mid]
+                : (int)Math.Round((sortedCounts[mid - 1] + sortedCounts[mid]) / 2.0, MidpointRounding.AwayFromZero);
+
+            boxTypes[caliber] = dominantBoxType;
+            medians[caliber] = median;
+        }
+
+        return (
+            boxTypes.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
+            medians.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static string SanitizeIdentifier(string? rawName, MongoId fallbackId)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return fallbackId.ToString()[..8];
+        }
+
+        StringBuilder sb = new(rawName.Length);
+        foreach (char ch in rawName.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')
+            {
+                sb.Append(ch);
+            }
+            else if (sb.Length > 0 && sb[^1] != '_')
+            {
+                sb.Append('_');
+            }
+        }
+
+        string cleaned = sb.ToString().Trim('_');
+        return cleaned.Length > 0 ? cleaned : fallbackId.ToString()[..8];
+    }
+
+    private static string AllocateUniqueKey(string baseKey, MongoId id, HashSet<string> usedKeys)
+    {
+        if (!usedKeys.Contains(baseKey))
+        {
+            return baseKey;
+        }
+
+        string withSuffix = $"{baseKey}_{id.ToString()[..6]}";
+        if (!usedKeys.Contains(withSuffix))
+        {
+            return withSuffix;
+        }
+
+        return $"{baseKey}_{id}";
+    }
+}

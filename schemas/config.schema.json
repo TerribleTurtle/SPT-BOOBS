@@ -1,0 +1,466 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/feat/spt-4.1-rewrite/schemas/config.schema.json",
+  "title": "BOOBS Configuration Schema (v1)",
+  "description": "Configuration schema for BOOBS (Balanced Overhaul Of Bullet Spawns) v4.0.0+ (configVersion 1).",
+  "type": "object",
+  "required": [
+    "configVersion",
+    "enabled",
+    "preset"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Relative or URI reference to this JSON Schema."
+    },
+    "configVersion": {
+      "const": 1,
+      "description": "Configuration schema version (must be 1)."
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Master switch. When false, BOOBS skips LooseLoot modification while still registering custom ammo boxes so existing profiles remain save-safe."
+    },
+    "preset": {
+      "type": "string",
+      "enum": [
+        "Classic",
+        "Hardcore",
+        "Balanced",
+        "Abundant",
+        "Custom"
+      ],
+      "default": "Balanced",
+      "description": "Built-in balance preset ('Classic' for 3.2.1 static parity, 'Hardcore', 'Balanced', 'Abundant') or 'Custom' for full manual control."
+    },
+    "spawnChanceMultiplier": {
+      "type": "number",
+      "minimum": 0.0,
+      "default": 1.0,
+      "description": "Global multiplier applied to loose ammo spawnpoint probabilities on top of the active preset (1.0 = preset default)."
+    },
+    "enableGrenades": {
+      "type": "boolean",
+      "default": true,
+      "description": "Include throwable grenades in the BOOBS ammo-spawn pool."
+    },
+    "enableUglShells": {
+      "type": "boolean",
+      "default": true,
+      "description": "Include 40mm underbarrel/launcher shells in the BOOBS ammo-spawn pool."
+    },
+    "enableFlares": {
+      "type": "boolean",
+      "default": true,
+      "description": "Include 26x75mm flare cartridges and handheld RSP-30/ROP-30 signal flares in the BOOBS ammo-spawn pool."
+    },
+    "enableAutoDiscovery": {
+      "type": "boolean",
+      "default": true,
+      "description": "Automatically discover new playable EFT 4.1+ and third-party modded rounds, grenades, UGL shells, and flares at startup."
+    },
+    "debugLogs": {
+      "type": "boolean",
+      "default": false,
+      "description": "Emit verbose catalog, box registration, and raid weight diagnostics to the SPT server log."
+    },
+    "enableLevelScaling": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null,
+      "description": "Scales higher-penetration ammo and top-tier explosives with solo/FIKA PMC level (null = inherit preset: false Classic, true Hardcore/Balanced/Abundant)."
+    },
+    "includeLooseAmmoSpawnpoints": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null,
+      "description": "When true, also replaces loose single-round spawnpoints in addition to ammo-box spawnpoints (null = inherit preset: false by default)."
+    },
+    "mapMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": {},
+      "description": "Case-insensitive per-map spawn probability multipliers (friendly slugs like customs/streets/reserve or internal map IDs; set value to null in config.user.jsonc to clear).",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(.*\\S)?$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.0
+      }
+    },
+    "caliberMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": {},
+      "description": "Case-insensitive per-caliber or loose-category ('Grenades', 'UGL', 'Flares', '5_56x45', etc.) weight multipliers (0.0 disables the caliber; null in config.user.jsonc clears a base entry).",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(.*\\S)?$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.0
+      }
+    },
+    "itemMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": {},
+      "description": "Optional per-item weight multipliers keyed by 24-character hex template MongoId (bullet, loose item, or custom box ID; 0.0 excludes, null in config.user.jsonc clears a base entry).",
+      "propertyNames": {
+        "$ref": "#/$defs/mongoId"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.0,
+        "maximum": 1000.0
+      }
+    },
+    "excludedItems": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": [],
+      "uniqueItems": true,
+      "description": "24-character hex template MongoIds (bullet, loose item, or custom box ID) excluded from BOOBS loot pools across all presets.",
+      "items": {
+        "$ref": "#/$defs/mongoId"
+      }
+    },
+    "includedItems": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": [],
+      "uniqueItems": true,
+      "description": "24-character hex template MongoIds force-included during auto-discovery (for example, opt-in event grenades or custom rounds).",
+      "items": {
+        "$ref": "#/$defs/mongoId"
+      }
+    },
+    "spawnpointItemBlacklist": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "uniqueItems": true,
+      "description": "Baseclass or item template MongoIds that protect a loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when null/omitted).",
+      "items": {
+        "$ref": "#/$defs/mongoId"
+      }
+    },
+    "custom": {
+      "$ref": "#/$defs/customPresetSettings",
+      "description": "Full manual preset block used only when preset is 'Custom'. Keep top-level Section 3 toggles set to null so they do not override matching fields here."
+    }
+  },
+  "$defs": {
+    "mongoId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{24}$"
+    },
+    "levelCurve": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "minLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "fullLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "maxLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "penMediumAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "penHighAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "penVeryHighAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "highLooseAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "highTierAtMax": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        }
+      }
+    },
+    "defaultTierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "Crap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "FleshMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "FleshHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "PenMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "PenHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "PenVeryHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        }
+      }
+    },
+    "shellTierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "Crap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "PenMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "FleshMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "FleshHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "PenHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "Util": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        }
+      }
+    },
+    "looseItemTierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "Low": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "Medium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "High": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        }
+      }
+    },
+    "tierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/defaultTierMultipliers"
+        },
+        "shell": {
+          "$ref": "#/$defs/shellTierMultipliers"
+        },
+        "looseItem": {
+          "$ref": "#/$defs/looseItemTierMultipliers"
+        }
+      }
+    },
+    "customPresetSettings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "baseSpawnChanceMultiplier": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "enableLevelScaling": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "includeLooseAmmoSpawnpoints": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "levelCurve": {
+          "$ref": "#/$defs/levelCurve"
+        },
+        "defaultModdedCaliberWeight": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "caliberWeights": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Relative weights for canonical calibers and loose categories merged over Balanced defaults (null clears an override back to preset default).",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$"
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.0
+          }
+        },
+        "tierMultipliers": {
+          "$ref": "#/$defs/tierMultipliers"
+        }
+      }
+    }
+  }
+}

@@ -1,16 +1,81 @@
-1. Click the green **Use this template** > **Create a new repository** button at the top right of this page
-2. Use something like GitBash to clone your new repo into a folder on your computer (https://git-scm.com/downloads) or download it manually with **Code > Download ZIP**
-   * Make sure you are cloning **YOUR** new repo, not the example repo itself
-3. Rename the following from _ModName_ to your new mod name:
-    * Folder the project is in
-    * **.csproj** file
-    * **.sln** file
-4. Open the **.sln** file with a text editor, CTRL+F for _ModName_ and replace it with your new mod name
-5. Open the **.csproj** file with a text editor, CTRL+F for _ModName_ and replace it with your new mod name
-6. Open your solution by double clicking your **.sln** file, double click **Plugin.cs**
-7. Press CTRL + Shift + F, click Replace in Files
-    * make sure **Look in** is set to **Entire solution**
-    * in Find field, enter: _ModName_
-    * in Replace field, enter your new mod name
-    * click Replace All in bottom right, click yes if prompted
-8. Update Metdata.cs file with correct metadata for your mod
+# BOOBS (Balanced Overhaul Of Bullet Spawns)
+
+BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the same handful of vanilla boxes every raid, ammo box spots pull from balanced-capacity custom boxes covering every playable caliber, plus grenades, UGL shells, and handheld flares.
+
+Originally created by **Jehree** for SPT 3.11 and 4.0, and rewritten for SPT 4.1 (`.NET 10`) with contributions by **TerribleTurtle**.
+
+## What it does
+
+- Save-file safe from v3.2.1 onward: all 173 classic BOOBS box IDs stay intact, and custom box templates stay registered even when `"enabled": false`. Any BOOBS boxes sitting in your stash won't break a profile if you disable the mod later.
+- Vanilla 3D models and icons: 168 of the 173 classic boxes inherit their matching vanilla EFT ammo box models and icons without altering vanilla templates.
+- Automatic support for new and modded ammo: playable calibers, grenades, UGL shells, and flares added by SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, stationary emplacements, airsoft BBs, and unfireable rounds are filtered out.
+- Solo and FIKA level progression: on level-scaled presets, higher-penetration ammo and rare explosives ramp up as your PMC (or active FIKA squad) levels up. For the flat v3.2.1 feel, switch `"preset"` to `"Classic"`.
+- Marked rooms and gun racks stay safe: key, keycard, and container spawnpoints are protected by `spawnpointItemBlacklist`, and BOOBS only touches standalone ammo spots so weapons and magazines on gun racks stay put.
+- Clean trader and Flea behavior: unpacked rounds remain tradeable on the Flea Market as usual, while the 173+ custom cardboard boxes sell to traders without cluttering Flea listings.
+
+## Install
+
+1. Stop your SPT server.
+2. Extract `BOOBS-4.0.0.zip` into your SPT root folder (the folder containing `EscapeFromTarkov.exe` and `SPT_Runtime/`) so the mod lands at `SPT_Runtime/user/mods/BOOBS/`.
+3. Confirm `BOOBS.dll`, `LICENSE.txt`, `config.jsonc`, `data/ammo_catalog.jsonc`, and `schemas/` are inside that folder.
+4. Start the server and look for `[BOOBS] Ready v4.0.0 (...)` in the server console.
+
+> [!NOTE]
+> FIKA Co-op: Install on the SPT server host only. Clients and Headless machines don't need BOOBS.
+
+## Pick a preset
+
+`Balanced` is active out of the box and works well for a normal wipe. Change `"preset"` in `config.jsonc` (or `config.user.jsonc`) and restart the server to switch:
+
+| Preset | Base Spawn Mult | Level Scaling | Curve (min / full / max) | Feel |
+| :--- | :---: | :---: | :---: | :--- |
+| `Classic` | 1.0x | Off | Static | Exact v3.2.1 flat tier weights with no level scaling |
+| `Hardcore` | 0.75x | On | 1 / 30 / 48 | Scarcer boxes, stricter early-wipe AP suppression, slower late-wipe ramp |
+| **`Balanced`** *(default)* | 1.0x | On | 1 / 24 / 42 | Early-wipe flesh and mid-tier ammo that opens up into late-wipe AP |
+| `Abundant` | 1.4x | On | 1 / 18 / 36 | More frequent box spawns and richer AP and explosive odds |
+| `Custom` | Custom | Custom | Configurable | Full control over `custom.*` curve, caliber weights, and tier multipliers |
+
+## Tweaking config (`config.user.jsonc`)
+
+Extracting a future update overwrites `config.jsonc`. If you want your settings to survive updates, create a sibling `config.user.jsonc` file next to `config.jsonc` with just the keys you want to change:
+
+```jsonc
+{
+  "preset": "Balanced",
+  "spawnChanceMultiplier": 1.15,
+
+  // Optional: also replace loose single-round spawnpoints (default: false)
+  "includeLooseAmmoSpawnpoints": false,
+
+  // Optional per-map multipliers (supports friendly slugs: customs, streets, reserve, ground_zero, labs, etc.)
+  "mapMultipliers": {
+    "reserve": 1.25,
+    "streets": 0.9
+  },
+
+  // Optional caliber or category multipliers (set a key to null in config.user.jsonc to clear a base entry)
+  "caliberMultipliers": {
+    "5_45x39": 1.2,
+    "Grenades": 0.75
+  },
+
+  // Optional per-item multipliers or exclusions (accepts either bullet template ID or BOOBS box MongoID)
+  "itemMultipliers": {},
+  "excludedItems": []
+}
+```
+
+Quick toggles like `enabled`, `enableGrenades`, `enableUglShells`, `enableFlares`, `enableAutoDiscovery`, and `debugLogs` live near the top of `config.jsonc` and work on every preset. If `config.user.jsonc` has a syntax error, BOOBS logs a warning, leaves both files untouched, and falls back to `config.jsonc`.
+
+Both `config.jsonc` and `data/ammo_catalog.jsonc` ship with JSON Schemas under `schemas/` for autocomplete and validation in editors like VS Code.
+
+## Mod compatibility
+
+- Custom weapon and ammo mods: BOOBS picks up custom ammo added by other mods before profiles load and generates save-safe boxes for it automatically.
+- Ballistics and realism mods: after other mods finish loading, BOOBS re-checks penetration and damage stats on auto-discovered rounds so rebalanced ammo lands in the right tiers.
+- FIKA Co-op: tracks active human PMC squadmates (ignoring Headless hosts) and uses their average level for raid loot scaling.
+- Disabling mid-wipe: set `"enabled": false` to stop all loot changes while keeping existing BOOBS boxes in your stash working.
+
+## License
+
+MIT. See [LICENSE.txt](LICENSE.txt).

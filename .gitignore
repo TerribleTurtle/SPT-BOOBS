@@ -366,3 +366,6 @@ MigrationBackup/
 FodyWeavers.xsd
 
 KeyDump.txt
+
+# Mod build output
+dist/

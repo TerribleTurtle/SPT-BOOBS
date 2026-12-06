@@ -1,0 +1,309 @@
+{
+  "$schema": "../schemas/ammo_catalog.schema.json",
+  "catalogVersion": 1,
+
+  // Fallback box bundle paths & grid dimensions (used when no vanilla AMMO_BOX donor exists).
+  "boxTypes": {
+    "Default": { "bundlePath": "assets/content/items/ammo/boxes/item_ammo_box_545x39_30.bundle", "width": 1, "height": 1 },
+    "Small": { "bundlePath": "assets/content/items/ammo/boxes/item_ammo_box_9x18pm_16.bundle", "width": 1, "height": 1 },
+    "Medium": { "bundlePath": "assets/content/items/ammo/boxes/item_ammo_box_545x39_30.bundle", "width": 1, "height": 1 },
+    "Large": { "bundlePath": "assets/content/items/ammo/boxes/item_ammo_box_545x39_120_prs.bundle", "width": 2, "height": 1 },
+    "Shell": { "bundlePath": "assets/content/items/ammo/boxes/item_ammo_box_12g_rip_5.bundle", "width": 1, "height": 1 },
+    "Lapua": { "bundlePath": "assets/content/items/ammo/boxes/item_ammo_box_545x39_120_prs.bundle", "width": 3, "height": 1 }
+  },
+
+  // Maps EFT template _props.Caliber values to canonical BOOBS caliber pools for auto-discovery.
+  "caliberAliases": {
+    "Caliber1143x23ACP": "45",
+    "Caliber127x33": "50ae",
+    "Caliber127x55": "12_7x55",
+    "Caliber127x99": "50bmg",
+    "Caliber12g": "12x70",
+    "Caliber20g": "20x70",
+    "Caliber20x1mm": "Disk",
+    "Caliber23x75": "23x75",
+    "Caliber366TKM": "366tkm",
+    "Caliber46x30": "4_6x30",
+    "Caliber545x39": "5_45x39",
+    "Caliber556x45NATO": "5_56x45",
+    "Caliber57x28": "5_7x28",
+    "Caliber68x51": "6_8x51",
+    "Caliber762x25TT": "7_62x25",
+    "Caliber762x35": "300blk",
+    "Caliber762x39": "7_62x39",
+    "Caliber762x51": "7_62x51",
+    "Caliber762x54R": "7_62x54R",
+    "Caliber86x70": "338lapua",
+    "Caliber9x18PM": "9x18",
+    "Caliber9x19PARA": "9x19",
+    "Caliber9x21": "9x21",
+    "Caliber9x33R": "357",
+    "Caliber9x39": "9x39"
+  },
+
+  // All 173 curated Classic BOOBS ammo boxes with preserved v3.2.1 save-safe 24-hex MongoIDs.
+  "ammoBoxes": [
+    // --- 45 ---
+    { "key": "45_MATCHFMJ", "boxMongoId": "6761ec4be75d0da748000001", "bulletId": "5e81f423763d9f754677bf2e", "caliber": "45", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "45_AP", "boxMongoId": "6761ec4be75d0da748000002", "bulletId": "5efb0cabfb3e451d70735af5", "caliber": "45", "boxType": "Small", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "45_HYDRASHOK", "boxMongoId": "6761ec4be75d0da748000003", "bulletId": "5efb0fc6aeb21837e749c801", "caliber": "45", "boxType": "Small", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "45_LASERMATCHFMJ", "boxMongoId": "6761ec4be75d0da748000004", "bulletId": "5efb0d4f4bc50b58e81710f3", "caliber": "45", "boxType": "Small", "bulletCount": 30, "tier": "Crap" },
+    { "key": "45_RIP", "boxMongoId": "6761ec4be75d0da748000005", "bulletId": "5ea2a8e200685063ec28c05a", "caliber": "45", "boxType": "Small", "bulletCount": 30, "tier": "FleshHigh" },
+
+    // --- 357 ---
+    { "key": "357_FMJ", "boxMongoId": "6761ec4be75d0da748000006", "bulletId": "62330b3ed4dc74626d570b95", "caliber": "357", "boxType": "Small", "bulletCount": 20, "tier": "PenHigh" },
+    { "key": "357_HP", "boxMongoId": "6761ec4be75d0da748000007", "bulletId": "62330bfadc5883093563729b", "caliber": "357", "boxType": "Small", "bulletCount": 20, "tier": "FleshMedium" },
+    { "key": "357_JHP", "boxMongoId": "6761ec4be75d0da748000008", "bulletId": "62330c18744e5e31df12f516", "caliber": "357", "boxType": "Small", "bulletCount": 20, "tier": "PenMedium" },
+    { "key": "357_SP", "boxMongoId": "6761ec4be75d0da748000009", "bulletId": "62330c40bdd19b369e1e53d1", "caliber": "357", "boxType": "Small", "bulletCount": 20, "tier": "FleshHigh" },
+
+    // --- 7_62x25 ---
+    { "key": "7_62x25_FMJ43", "boxMongoId": "6761ec4be75d0da74800000a", "bulletId": "5735ff5c245977640e39ba7e", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "7_62x25_LRN", "boxMongoId": "6761ec4be75d0da74800000b", "bulletId": "573601b42459776410737435", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "FleshMedium" },
+    { "key": "7_62x25_LRNPC", "boxMongoId": "6761ec4be75d0da74800000c", "bulletId": "573602322459776445391df1", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "FleshMedium" },
+    { "key": "7_62x25_P", "boxMongoId": "6761ec4be75d0da74800000d", "bulletId": "5736026a245977644601dc61", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "PenMedium" },
+    { "key": "7_62x25_PST", "boxMongoId": "6761ec4be75d0da74800000e", "bulletId": "573603562459776430731618", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "PenHigh" },
+    { "key": "7_62x25_PT", "boxMongoId": "6761ec4be75d0da74800000f", "bulletId": "573603c924597764442bd9cb", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "PenMedium" },
+    { "key": "7_62x25_AKBS", "boxMongoId": "6761ec4be75d0da748000010", "bulletId": "5735fdcd2459776445391d61", "caliber": "7_62x25", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+
+    // --- 9x18 ---
+    { "key": "9x18_BZHT", "boxMongoId": "6761ec4be75d0da748000011", "bulletId": "573718ba2459775a75491131", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "PenMedium" },
+    { "key": "9x18_P", "boxMongoId": "6761ec4be75d0da748000012", "bulletId": "573719762459775a626ccbc1", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x18_PSTM", "boxMongoId": "6761ec4be75d0da748000013", "bulletId": "57371aab2459775a77142f22", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "PenHigh" },
+    { "key": "9x18_RG028", "boxMongoId": "6761ec4be75d0da748000014", "bulletId": "573720e02459776143012541", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "FleshMedium" },
+    { "key": "9x18_SP7", "boxMongoId": "6761ec4be75d0da748000015", "bulletId": "57372140245977611f70ee91", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "FleshHigh" },
+    { "key": "9x18_PRSGS", "boxMongoId": "6761ec4be75d0da748000016", "bulletId": "57371eb62459776125652ac1", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x18_SP8", "boxMongoId": "6761ec4be75d0da748000017", "bulletId": "5737218f245977612125ba51", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "FleshHigh" },
+    { "key": "9x18_PBM", "boxMongoId": "6761ec4be75d0da748000018", "bulletId": "573719df2459775a626ccbc2", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "PenHigh" },
+    { "key": "9x18_PPE", "boxMongoId": "6761ec4be75d0da748000019", "bulletId": "57371b192459775a9f58a5e0", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x18_PPT", "boxMongoId": "6761ec4be75d0da74800001a", "bulletId": "57371e4124597760ff7b25f1", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x18_PSO", "boxMongoId": "6761ec4be75d0da74800001b", "bulletId": "57371f8d24597761006c6a81", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x18_PST", "boxMongoId": "6761ec4be75d0da74800001c", "bulletId": "5737201124597760fc4431f1", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x18_PSV", "boxMongoId": "6761ec4be75d0da74800001d", "bulletId": "5737207f24597760ff7b25f2", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "FleshMedium" },
+    { "key": "9x18_PSGSPPO", "boxMongoId": "6761ec4be75d0da74800001e", "bulletId": "57371f2b24597761224311f1", "caliber": "9x18", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+
+    // --- 9x19 ---
+    { "key": "9x19_PST", "boxMongoId": "6761ec4be75d0da74800001f", "bulletId": "56d59d3ad2720bdb418b4577", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "PenMedium" },
+    { "key": "9x19_RIP", "boxMongoId": "6761ec4be75d0da748000020", "bulletId": "5c0d56a986f774449d5de529", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "FleshHigh" },
+    { "key": "9x19_GT", "boxMongoId": "6761ec4be75d0da748000021", "bulletId": "5c3df7d588a4501f290594e5", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x19_PBP", "boxMongoId": "6761ec4be75d0da748000022", "bulletId": "5efb0da7a29a85116f6ea05f", "caliber": "9x19", "boxType": "Small", "bulletCount": 30, "tier": "PenVeryHigh" },
+    { "key": "9x19_CCI", "boxMongoId": "6761ec4be75d0da748000023", "bulletId": "5a3c16fe86f77452b62de32a", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "FleshMedium" },
+    { "key": "9x19_QUAKEMAKER", "boxMongoId": "6761ec4be75d0da748000024", "bulletId": "5efb0e16aeb21837e749c7ff", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "FleshHigh" },
+    { "key": "9x19_PSO", "boxMongoId": "6761ec4be75d0da748000025", "bulletId": "58864a4f2459770fcc257101", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+    { "key": "9x19_AP63", "boxMongoId": "6761ec4be75d0da748000026", "bulletId": "5c925fa22e221601da359b7b", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "PenHigh" },
+    { "key": "9x19_M882", "boxMongoId": "6761ec4be75d0da748000027", "bulletId": "64b7bbb74b75259c590fa897", "caliber": "9x19", "boxType": "Small", "bulletCount": 40, "tier": "Crap" },
+
+    // --- 9x21 ---
+    { "key": "9x21_P", "boxMongoId": "6761ec4be75d0da748000028", "bulletId": "5a26abfac4a28232980eabff", "caliber": "9x21", "boxType": "Small", "bulletCount": 30, "tier": "Crap" },
+    { "key": "9x21_PE", "boxMongoId": "6761ec4be75d0da748000029", "bulletId": "5a26ac06c4a282000c5a90a8", "caliber": "9x21", "boxType": "Small", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "9x21_BT", "boxMongoId": "6761ec4be75d0da74800002a", "bulletId": "5a26ac0ec4a28200741e1e18", "caliber": "9x21", "boxType": "Small", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "9x21_PS", "boxMongoId": "6761ec4be75d0da74800002b", "bulletId": "5a269f97c4a282000b151807", "caliber": "9x21", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "9x21_7N42", "boxMongoId": "6761ec4be75d0da74800002c", "bulletId": "6576f4708ca9c4381d16cd9d", "caliber": "9x21", "boxType": "Small", "bulletCount": 30, "tier": "PenVeryHigh" },
+    { "key": "9x21_7U4", "boxMongoId": "6761ec4be75d0da74800002d", "bulletId": "6576f93989f0062e741ba952", "caliber": "9x21", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
+
+    // --- 4_6x30 ---
+    { "key": "4_6x30_ACTION", "boxMongoId": "6761ec4be75d0da74800002e", "bulletId": "5ba26812d4351e003201fef1", "caliber": "4_6x30", "boxType": "Small", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "4_6x30_AP", "boxMongoId": "6761ec4be75d0da74800002f", "bulletId": "5ba26835d4351e0035628ff5", "caliber": "4_6x30", "boxType": "Small", "bulletCount": 30, "tier": "PenVeryHigh" },
+    { "key": "4_6x30_FMJ", "boxMongoId": "6761ec4be75d0da748000030", "bulletId": "5ba2678ad4351e44f824b344", "caliber": "4_6x30", "boxType": "Small", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "4_6x30_SUBSONIC", "boxMongoId": "6761ec4be75d0da748000031", "bulletId": "5ba26844d4351e00334c9475", "caliber": "4_6x30", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "4_6x30_JSP", "boxMongoId": "6761ec4be75d0da748000032", "bulletId": "64b6979341772715af0f9c39", "caliber": "4_6x30", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
+
+    // --- 5_7x28 ---
+    { "key": "5_7x28_L191", "boxMongoId": "6761ec4be75d0da748000033", "bulletId": "5cc80f53e4a949000e1ea4f8", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "5_7x28_R37F", "boxMongoId": "6761ec4be75d0da748000034", "bulletId": "5cc86832d7f00c000d3a6e6c", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "FleshHigh" },
+    { "key": "5_7x28_R37X", "boxMongoId": "6761ec4be75d0da748000035", "bulletId": "5cc86840d7f00c002412c56c", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "5_7x28_SB193", "boxMongoId": "6761ec4be75d0da748000036", "bulletId": "5cc80f67e4a949035e43bbba", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "5_7x28_SS190", "boxMongoId": "6761ec4be75d0da748000037", "bulletId": "5cc80f38e4a949001152b560", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "PenVeryHigh" },
+    { "key": "5_7x28_SS197SR", "boxMongoId": "6761ec4be75d0da748000038", "bulletId": "5cc80f8fe4a949033b0224a2", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "5_7x28_SS198LF", "boxMongoId": "6761ec4be75d0da748000039", "bulletId": "5cc80f79e4a949033c7343b2", "caliber": "5_7x28", "boxType": "Small", "bulletCount": 30, "tier": "Crap" },
+
+    // --- 5_45x39 ---
+    { "key": "5_45x39_PS", "boxMongoId": "6761ec4be75d0da74800003a", "bulletId": "56dff3afd2720bba668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "5_45x39_BS", "boxMongoId": "6761ec4be75d0da74800003b", "bulletId": "56dff026d2720bb8668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenVeryHigh" },
+    { "key": "5_45x39_FMJ", "boxMongoId": "6761ec4be75d0da74800003c", "bulletId": "56dff0bed2720bb0668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "5_45x39_PP", "boxMongoId": "6761ec4be75d0da74800003d", "bulletId": "56dff2ced2720bb4668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "5_45x39_PRS", "boxMongoId": "6761ec4be75d0da74800003e", "bulletId": "56dff338d2720bbd668b4569", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "5_45x39_BP", "boxMongoId": "6761ec4be75d0da74800003f", "bulletId": "56dfef82d2720bbd668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "5_45x39_T", "boxMongoId": "6761ec4be75d0da748000040", "bulletId": "56dff4a2d2720bbd668b456a", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "5_45x39_US", "boxMongoId": "6761ec4be75d0da748000041", "bulletId": "56dff4ecd2720b5f5a8b4568", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "FleshMedium" },
+    { "key": "5_45x39_SP", "boxMongoId": "6761ec4be75d0da748000042", "bulletId": "56dff421d2720b5f5a8b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "FleshMedium" },
+    { "key": "5_45x39_BT", "boxMongoId": "6761ec4be75d0da748000043", "bulletId": "56dff061d2720bb5668b4567", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenHigh" },
+    { "key": "5_45x39_HP", "boxMongoId": "6761ec4be75d0da748000044", "bulletId": "56dff216d2720bbd668b4568", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "FleshHigh" },
+    { "key": "5_45x39_IGOLNIK", "boxMongoId": "6761ec4be75d0da748000045", "bulletId": "5c0d5e4486f77478390952fe", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenVeryHigh" },
+    { "key": "5_45x39_7N40", "boxMongoId": "6761ec4be75d0da748000046", "bulletId": "61962b617c6c7b169525f168", "caliber": "5_45x39", "boxType": "Medium", "bulletCount": 60, "tier": "PenHigh" },
+
+    // --- 5_56x45 ---
+    { "key": "5_56x45_M855", "boxMongoId": "6761ec4be75d0da748000047", "bulletId": "54527a984bdc2d4e668b4567", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "5_56x45_SSAAP", "boxMongoId": "6761ec4be75d0da748000048", "bulletId": "601949593ae8f707c4608daa", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 45, "tier": "PenVeryHigh" },
+    { "key": "5_56x45_WARMAGEDDON", "boxMongoId": "6761ec4be75d0da748000049", "bulletId": "5c0d5ae286f7741e46554302", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "FleshHigh" },
+    { "key": "5_56x45_FMJ", "boxMongoId": "6761ec4be75d0da74800004a", "bulletId": "59e6920f86f77411d82aa167", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "5_56x45_HP", "boxMongoId": "6761ec4be75d0da74800004b", "bulletId": "59e6927d86f77411da468256", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "FleshMedium" },
+    { "key": "5_56x45_M855A1", "boxMongoId": "6761ec4be75d0da74800004c", "bulletId": "54527ac44bdc2d36668b4567", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 45, "tier": "PenHigh" },
+    { "key": "5_56x45_M856", "boxMongoId": "6761ec4be75d0da74800004d", "bulletId": "59e68f6f86f7746c9f75e846", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "5_56x45_M856A1", "boxMongoId": "6761ec4be75d0da74800004e", "bulletId": "59e6906286f7746c9f75e847", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "5_56x45_M995", "boxMongoId": "6761ec4be75d0da74800004f", "bulletId": "59e690b686f7746c9f75e848", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 45, "tier": "PenVeryHigh" },
+    { "key": "5_56x45_MK255MOD0", "boxMongoId": "6761ec4be75d0da748000050", "bulletId": "59e6918f86f7746c9f75e849", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "5_56x45_MK318MOD0", "boxMongoId": "6761ec4be75d0da748000051", "bulletId": "60194943740c5d77f6705eea", "caliber": "5_56x45", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+
+    // --- 300blk ---
+    { "key": "300blk_AP", "boxMongoId": "6761ec4be75d0da748000052", "bulletId": "5fd20ff893a8961fc660a954", "caliber": "300blk", "boxType": "Medium", "bulletCount": 60, "tier": "PenVeryHigh" },
+    { "key": "300blk_FMJ", "boxMongoId": "6761ec4be75d0da748000053", "bulletId": "5fbe3ffdf8b6a877a729ea82", "caliber": "300blk", "boxType": "Medium", "bulletCount": 60, "tier": "PenMedium" },
+    { "key": "300blk_M62", "boxMongoId": "6761ec4be75d0da748000054", "bulletId": "619636be6db0f2477964e710", "caliber": "300blk", "boxType": "Medium", "bulletCount": 60, "tier": "PenHigh" },
+    { "key": "300blk_VMAX", "boxMongoId": "6761ec4be75d0da748000055", "bulletId": "6196364158ef8c428c287d9f", "caliber": "300blk", "boxType": "Medium", "bulletCount": 60, "tier": "Crap" },
+    { "key": "300blk_WHISPER", "boxMongoId": "6761ec4be75d0da748000056", "bulletId": "6196365d58ef8c428c287da1", "caliber": "300blk", "boxType": "Medium", "bulletCount": 60, "tier": "FleshHigh" },
+    { "key": "300blk_CBJ", "boxMongoId": "6761ec4be75d0da748000057", "bulletId": "64b8725c4b75259c590fa899", "caliber": "300blk", "boxType": "Medium", "bulletCount": 60, "tier": "PenVeryHigh" },
+
+    // --- 7_62x39 ---
+    { "key": "7_62x39_PS", "boxMongoId": "6761ec4be75d0da748000058", "bulletId": "5656d7c34bdc2d9d198b4587", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "PenHigh" },
+    { "key": "7_62x39_MAIAP", "boxMongoId": "6761ec4be75d0da748000059", "bulletId": "601aa3d2b2bcb34913271e6d", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 40, "tier": "PenVeryHigh" },
+    { "key": "7_62x39_T45M", "boxMongoId": "6761ec4be75d0da74800005a", "bulletId": "59e4cf5286f7741778269d8a", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "PenMedium" },
+    { "key": "7_62x39_US", "boxMongoId": "6761ec4be75d0da74800005b", "bulletId": "59e4d24686f7741776641ac7", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "PenMedium" },
+    { "key": "7_62x39_BP", "boxMongoId": "6761ec4be75d0da74800005c", "bulletId": "59e0d99486f7744a32234762", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "PenVeryHigh" },
+    { "key": "7_62x39_FMJ", "boxMongoId": "6761ec4be75d0da74800005d", "bulletId": "64b7af5a8532cf95ee0a0dbd", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "PenMedium" },
+    { "key": "7_62x39_SP", "boxMongoId": "6761ec4be75d0da74800005e", "bulletId": "64b7af734b75259c590fa895", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "Crap" },
+    { "key": "7_62x39_PP", "boxMongoId": "6761ec4be75d0da74800005f", "bulletId": "64b7af434b75259c590fa893", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "PenVeryHigh" },
+    { "key": "7_62x39_HP", "boxMongoId": "6761ec4be75d0da748000060", "bulletId": "59e4d3d286f774176a36250a", "caliber": "7_62x39", "boxType": "Medium", "bulletCount": 50, "tier": "FleshMedium" },
+
+    // --- 7_62x51 ---
+    { "key": "7_62x51_M993", "boxMongoId": "6761ec4be75d0da748000061", "bulletId": "5efb0c1bd79ff02a1f5e68d9", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 25, "tier": "PenVeryHigh" },
+    { "key": "7_62x51_M61", "boxMongoId": "6761ec4be75d0da748000062", "bulletId": "5a6086ea4f39f99cd479502f", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 25, "tier": "PenVeryHigh" },
+    { "key": "7_62x51_M80", "boxMongoId": "6761ec4be75d0da748000063", "bulletId": "58dd3ad986f77403051cba8f", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "7_62x51_ULTRANOSLER", "boxMongoId": "6761ec4be75d0da748000064", "bulletId": "5e023e88277cce2b522ff2b1", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 30, "tier": "FleshHigh" },
+    { "key": "7_62x51_TCWSP", "boxMongoId": "6761ec4be75d0da748000065", "bulletId": "5e023e6e34d52a55c3304f71", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "7_62x51_M62", "boxMongoId": "6761ec4be75d0da748000066", "bulletId": "5a608bf24f39f98ffc77720e", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "7_62x51_BCPFMJ", "boxMongoId": "6761ec4be75d0da748000067", "bulletId": "5e023e53d4353e3302577c4c", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "7_62x51_M80A1", "boxMongoId": "69462630837d3e9c8afa7d92", "bulletId": "6768c25aa7b238f14a08d3f6", "caliber": "7_62x51", "boxType": "Medium", "bulletCount": 25, "tier": "PenVeryHigh" },
+
+    // --- 7_62x54R ---
+    { "key": "7_62x54R_SNB", "boxMongoId": "6761ec4be75d0da748000068", "bulletId": "560d61e84bdc2da74d8b4571", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "PenVeryHigh" },
+    { "key": "7_62x54R_BSGS", "boxMongoId": "6761ec4be75d0da748000069", "bulletId": "5e023d48186a883be655e551", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "PenVeryHigh" },
+    { "key": "7_62x54R_BT", "boxMongoId": "6761ec4be75d0da74800006a", "bulletId": "5e023d34e8a400319a28ed44", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "PenHigh" },
+    { "key": "7_62x54R_T46M", "boxMongoId": "6761ec4be75d0da74800006b", "bulletId": "5e023cf8186a883be655e54f", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "PenMedium" },
+    { "key": "7_62x54R_LPS", "boxMongoId": "6761ec4be75d0da74800006c", "bulletId": "5887431f2459777e1612938f", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "PenMedium" },
+    { "key": "7_62x54R_PS", "boxMongoId": "6761ec4be75d0da74800006d", "bulletId": "59e77a2386f7742ee578960a", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "PenHigh" },
+    { "key": "7_62x54R_FMJ", "boxMongoId": "6761ec4be75d0da74800006e", "bulletId": "64b8f7968532cf95ee0a0dbf", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "Crap" },
+    { "key": "7_62x54R_HPBT", "boxMongoId": "6761ec4be75d0da74800006f", "bulletId": "64b8f7c241772715af0f9c3d", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "FleshHigh" },
+    { "key": "7_62x54R_SPBT", "boxMongoId": "6761ec4be75d0da748000070", "bulletId": "64b8f7b5389d7ffd620ccba2", "caliber": "7_62x54R", "boxType": "Large", "bulletCount": 20, "tier": "FleshMedium" },
+
+    // --- 338lapua ---
+    { "key": "338lapua_AP", "boxMongoId": "6761ec4be75d0da748000071", "bulletId": "5fc382a9d724d907e2077dab", "caliber": "338lapua", "boxType": "Lapua", "bulletCount": 15, "tier": "PenVeryHigh" },
+    { "key": "338lapua_UCW", "boxMongoId": "6761ec4be75d0da748000072", "bulletId": "5fc382c1016cce60e8341b20", "caliber": "338lapua", "boxType": "Lapua", "bulletCount": 20, "tier": "PenMedium" },
+    { "key": "338lapua_TACX", "boxMongoId": "6761ec4be75d0da748000073", "bulletId": "5fc382b6d6fa9c00c571bbc3", "caliber": "338lapua", "boxType": "Lapua", "bulletCount": 20, "tier": "FleshHigh" },
+    { "key": "338lapua_FMJ", "boxMongoId": "6761ec4be75d0da748000074", "bulletId": "5fc275cf85fd526b824a571a", "caliber": "338lapua", "boxType": "Lapua", "bulletCount": 20, "tier": "PenHigh" },
+
+    // --- 9x39 ---
+    { "key": "9x39_BP", "boxMongoId": "6761ec4be75d0da748000075", "bulletId": "5c0d688c86f77413ae3407b2", "caliber": "9x39", "boxType": "Medium", "bulletCount": 45, "tier": "PenVeryHigh" },
+    { "key": "9x39_SPP", "boxMongoId": "6761ec4be75d0da748000076", "bulletId": "5c0d668f86f7747ccb7f13b2", "caliber": "9x39", "boxType": "Medium", "bulletCount": 45, "tier": "PenMedium" },
+    { "key": "9x39_SP5", "boxMongoId": "6761ec4be75d0da748000077", "bulletId": "57a0dfb82459774d3078b56c", "caliber": "9x39", "boxType": "Medium", "bulletCount": 45, "tier": "Crap" },
+    { "key": "9x39_PAB9", "boxMongoId": "6761ec4be75d0da748000078", "bulletId": "61962d879bb3d20b0946d385", "caliber": "9x39", "boxType": "Medium", "bulletCount": 45, "tier": "PenHigh" },
+    { "key": "9x39_SP6", "boxMongoId": "6761ec4be75d0da748000079", "bulletId": "57a0e5022459774d1673f889", "caliber": "9x39", "boxType": "Medium", "bulletCount": 45, "tier": "PenHigh" },
+    { "key": "9x39_FMJ", "boxMongoId": "6761ec4be75d0da74800007a", "bulletId": "6576f96220d53a5b8f3e395e", "caliber": "9x39", "boxType": "Medium", "bulletCount": 45, "tier": "Crap" },
+
+    // --- 366tkm ---
+    { "key": "366tkm_EKO", "boxMongoId": "6761ec4be75d0da74800007b", "bulletId": "59e655cb86f77411dc52a77b", "caliber": "366tkm", "boxType": "Medium", "bulletCount": 50, "tier": "PenMedium" },
+    { "key": "366tkm_FMJ", "boxMongoId": "6761ec4be75d0da74800007c", "bulletId": "59e6542b86f77411dc52a77a", "caliber": "366tkm", "boxType": "Medium", "bulletCount": 50, "tier": "Crap" },
+    { "key": "366tkm_GEKSA", "boxMongoId": "6761ec4be75d0da74800007d", "bulletId": "59e6658b86f77411d949b250", "caliber": "366tkm", "boxType": "Medium", "bulletCount": 50, "tier": "FleshHigh" },
+    { "key": "366tkm_AP", "boxMongoId": "6761ec4be75d0da74800007e", "bulletId": "5f0596629e22f464da6bbdd9", "caliber": "366tkm", "boxType": "Medium", "bulletCount": 40, "tier": "PenHigh" },
+
+    // --- 12_7x55 ---
+    { "key": "12_7x55_PS12B", "boxMongoId": "6761ec4be75d0da74800007f", "bulletId": "5cadf6eeae921500134b2799", "caliber": "12_7x55", "boxType": "Large", "bulletCount": 18, "tier": "PenHigh" },
+    { "key": "12_7x55_PS12", "boxMongoId": "6761ec4be75d0da748000080", "bulletId": "5cadf6ddae9215051e1c23b2", "caliber": "12_7x55", "boxType": "Large", "bulletCount": 18, "tier": "PenMedium" },
+    { "key": "12_7x55_PS12A", "boxMongoId": "6761ec4be75d0da748000081", "bulletId": "5cadf6e5ae921500113bb973", "caliber": "12_7x55", "boxType": "Large", "bulletCount": 18, "tier": "FleshHigh" },
+
+    // --- 12x70 ---
+    { "key": "12x70_RIPSLUG", "boxMongoId": "6761ec4be75d0da748000082", "bulletId": "5c0d591486f7744c505b416f", "caliber": "12x70", "boxType": "Shell", "bulletCount": 15, "tier": "FleshHigh" },
+    { "key": "12x70_AP20SLUG", "boxMongoId": "6761ec4be75d0da748000083", "bulletId": "5d6e68a8a4b9360b6c0d54e2", "caliber": "12x70", "boxType": "Shell", "bulletCount": 15, "tier": "PenHigh" },
+    { "key": "12x70_7BUCK", "boxMongoId": "6761ec4be75d0da748000084", "bulletId": "560d5e524bdc2d25448b4571", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_525BUCK", "boxMongoId": "6761ec4be75d0da748000085", "bulletId": "5d6e6772a4b936088465b17c", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_65BUCK", "boxMongoId": "6761ec4be75d0da748000086", "bulletId": "5d6e67fba4b9361bc73bc779", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "FleshMedium" },
+    { "key": "12x70_MAGNUMBUCK", "boxMongoId": "6761ec4be75d0da748000087", "bulletId": "5d6e6806a4b936088465b17e", "caliber": "12x70", "boxType": "Shell", "bulletCount": 20, "tier": "FleshHigh" },
+    { "key": "12x70_SABOTSLUG", "boxMongoId": "6761ec4be75d0da748000088", "bulletId": "5d6e68dea4b9361bcc29e659", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_FLECHETTE", "boxMongoId": "6761ec4be75d0da748000089", "bulletId": "5d6e6911a4b9361bd5780d52", "caliber": "12x70", "boxType": "Shell", "bulletCount": 20, "tier": "PenHigh" },
+    { "key": "12x70_LEADSLUG", "boxMongoId": "6761ec4be75d0da74800008a", "bulletId": "58820d1224597753c90aeb13", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_50BMGSLUG", "boxMongoId": "6761ec4be75d0da74800008b", "bulletId": "5d6e68c4a4b9361b93413f79", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "PenMedium" },
+    { "key": "12x70_FTXSLUG", "boxMongoId": "6761ec4be75d0da74800008c", "bulletId": "5d6e68e6a4b9361c140bcfe0", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "PenMedium" },
+    { "key": "12x70_GRIZZLYSLUG", "boxMongoId": "6761ec4be75d0da74800008d", "bulletId": "5d6e6869a4b9361c140bcfde", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_COPPERSLUG", "boxMongoId": "6761ec4be75d0da74800008e", "bulletId": "5d6e68b3a4b9361bca7e50b5", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_POLEVA3SLUG", "boxMongoId": "6761ec4be75d0da74800008f", "bulletId": "5d6e6891a4b9361bd473feea", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_POLEVA6SLUG", "boxMongoId": "6761ec4be75d0da748000090", "bulletId": "5d6e689ca4b9361bc8618956", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "PenMedium" },
+    { "key": "12x70_SUPERFORMANCESLUG", "boxMongoId": "6761ec4be75d0da748000091", "bulletId": "5d6e68d1a4b93622fe60e845", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "Crap" },
+    { "key": "12x70_PIRANHA", "boxMongoId": "6761ec4be75d0da748000092", "bulletId": "64b8ee384b75259c590fa89b", "caliber": "12x70", "boxType": "Shell", "bulletCount": 25, "tier": "PenHigh" },
+
+    // --- 20x70 ---
+    { "key": "20x70_75BUCK", "boxMongoId": "6761ec4be75d0da748000093", "bulletId": "5a38ebd9c4a282000d722a5b", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "Crap" },
+    { "key": "20x70_56BUCK", "boxMongoId": "6761ec4be75d0da748000094", "bulletId": "5d6e695fa4b936359b35d852", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "Crap" },
+    { "key": "20x70_62BUCK", "boxMongoId": "6761ec4be75d0da748000095", "bulletId": "5d6e69b9a4b9361bc8618958", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "Crap" },
+    { "key": "20x70_73BUCK", "boxMongoId": "6761ec4be75d0da748000096", "bulletId": "5d6e69c7a4b9360b6c0d54e4", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "20x70_DEVASTATORSLUG", "boxMongoId": "6761ec4be75d0da748000097", "bulletId": "5d6e6a5fa4b93614ec501745", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "FleshHigh" },
+    { "key": "20x70_POLEVA3SLUG", "boxMongoId": "6761ec4be75d0da748000098", "bulletId": "5d6e6a53a4b9361bd473feec", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "20x70_POLEVA6SLUG", "boxMongoId": "6761ec4be75d0da748000099", "bulletId": "5d6e6a42a4b9364f07165f52", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "FleshMedium" },
+    { "key": "20x70_STAR", "boxMongoId": "6761ec4be75d0da74800009a", "bulletId": "5d6e6a05a4b93618084f58d0", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "Util" },
+    { "key": "20x70_TSSSLUG", "boxMongoId": "694626467539394f35062421", "bulletId": "660137d8481cc6907a0c5cda", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "20x70_DANGEROUSGAMESLUG", "boxMongoId": "69462628a8d437ea83c35cfb", "bulletId": "660137ef76c1b56143052be8", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "20x70_FLECHETTE", "boxMongoId": "6946262c070b3a819b2d987e", "bulletId": "6601380580e77cfd080e3418", "caliber": "20x70", "boxType": "Shell", "bulletCount": 30, "tier": "PenMedium" },
+
+    // --- 23x75 ---
+    { "key": "23x75_BARRIKADASLUG", "boxMongoId": "6761ec4be75d0da74800009b", "bulletId": "5e85aa1a988a8701445df1f5", "caliber": "23x75", "boxType": "Shell", "bulletCount": 10, "tier": "PenHigh" },
+    { "key": "23x75_SHRAP10", "boxMongoId": "6761ec4be75d0da74800009c", "bulletId": "5e85a9a6eacf8c039e4e2ac1", "caliber": "23x75", "boxType": "Shell", "bulletCount": 8, "tier": "FleshHigh" },
+    { "key": "23x75_SHRAP25", "boxMongoId": "6761ec4be75d0da74800009d", "bulletId": "5f647f31b6238e5dd066e196", "caliber": "23x75", "boxType": "Shell", "bulletCount": 8, "tier": "FleshMedium" },
+    { "key": "23x75_FLASH", "boxMongoId": "6761ec4be75d0da74800009e", "bulletId": "5e85a9f4add9fe03027d9bf1", "caliber": "23x75", "boxType": "Shell", "bulletCount": 10, "tier": "Util" },
+
+    // --- 6_8x51 ---
+    { "key": "6_8x51_HYBRID", "boxMongoId": "6761ec4be75d0da74800009f", "bulletId": "6529243824cbe3c74a05e5c1", "caliber": "6_8x51", "boxType": "Medium", "bulletCount": 50, "tier": "PenHigh" },
+    { "key": "6_8x51_FMJ", "boxMongoId": "6761ec4be75d0da7480000a0", "bulletId": "6529302b8c26af6326029fb7", "caliber": "6_8x51", "boxType": "Medium", "bulletCount": 50, "tier": "PenMedium" },
+
+    // --- 50ae ---
+    { "key": "50ae_FMJ", "boxMongoId": "6761ec4be75d0da7480000a1", "bulletId": "668fe62ac62660a5d8071446", "caliber": "50ae", "boxType": "Medium", "bulletCount": 30, "tier": "PenHigh" },
+    { "key": "50ae_JHP", "boxMongoId": "6761ec4be75d0da7480000a2", "bulletId": "66a0d1c87d0d369e270bb9de", "caliber": "50ae", "boxType": "Medium", "bulletCount": 30, "tier": "FleshHigh" },
+    { "key": "50ae_COPPERSOLID", "boxMongoId": "6761ec4be75d0da7480000a3", "bulletId": "66a0d1e0ed648d72fe064d06", "caliber": "50ae", "boxType": "Medium", "bulletCount": 30, "tier": "PenMedium" },
+    { "key": "50ae_HAWK", "boxMongoId": "6761ec4be75d0da7480000a4", "bulletId": "66a0d1f88486c69fce00fdf6", "caliber": "50ae", "boxType": "Medium", "bulletCount": 30, "tier": "FleshHigh" },
+
+    // --- 50bmg ---
+    { "key": "50bmg_HP", "boxMongoId": "694626368a889df3d91ba74e", "bulletId": "67d41936f378a36c4706eeb9", "caliber": "50bmg", "boxType": "Lapua", "bulletCount": 25, "tier": "FleshHigh" },
+    { "key": "50bmg_M21", "boxMongoId": "694626392184ea851ff16c50", "bulletId": "67dc212493ce32834b0fa446", "caliber": "50bmg", "boxType": "Lapua", "bulletCount": 20, "tier": "PenMedium" },
+    { "key": "50bmg_M33", "boxMongoId": "6946263c742dc9efbe2cbc73", "bulletId": "67dc255ee3028a8b120efc48", "caliber": "50bmg", "boxType": "Lapua", "bulletCount": 15, "tier": "PenHigh" },
+    { "key": "50bmg_M903", "boxMongoId": "69462640cec431c8446c08e9", "bulletId": "67dc2648ba5b79876906a166", "caliber": "50bmg", "boxType": "Lapua", "bulletCount": 10, "tier": "PenVeryHigh" },
+
+    // --- Disk ---
+    { "key": "Disk", "boxMongoId": "6761ec4be75d0da7480000a5", "bulletId": "6601546f86889319850bd566", "caliber": "Disk", "boxType": "Large", "bulletCount": 100, "tier": "Crap" }
+  ],
+
+  // 31 curated loose explosives & flares (fixes 3 unfireable patron_rsp_* IDs to weapon_rsp30_* and adds V40 + ROP-30_WHITE).
+  "looseItems": [
+    // --- Grenades ---
+    { "key": "F1", "itemId": "5710c24ad2720bc3458b45a3", "category": "Grenades", "tier": "Medium" },
+    { "key": "M67", "itemId": "58d3db5386f77426186285a0", "category": "Grenades", "tier": "Medium" },
+    { "key": "RGD-5", "itemId": "5448be9a4bdc2dfd2f8b456a", "category": "Grenades", "tier": "Medium" },
+    { "key": "RGN", "itemId": "617fd91e5539a84ec44ce155", "category": "Grenades", "tier": "High" },
+    { "key": "RGO", "itemId": "618a431df1eb8e24b8741deb", "category": "Grenades", "tier": "High" },
+    { "key": "VOG17", "itemId": "5e32f56fcb6d5863cc5e5ee4", "category": "Grenades", "tier": "High" },
+    { "key": "VOG25", "itemId": "5e340dcdcb6d5863cc5e5efb", "category": "Grenades", "tier": "High" },
+    { "key": "M18", "itemId": "617aa4dd8166f034d57de9c5", "category": "Grenades", "tier": "Low" },
+    { "key": "RDG-2B", "itemId": "5a2a57cfc4a2826c6e06d44a", "category": "Grenades", "tier": "Low" },
+    { "key": "M7290", "itemId": "619256e5f8af2c1a4e1f5d92", "category": "Grenades", "tier": "Low" },
+    { "key": "ZARYA", "itemId": "5a0c27731526d80618476ac4", "category": "Grenades", "tier": "Low" },
+    { "key": "V40", "itemId": "66dae7cbeb28f0f96809f325", "category": "Grenades", "tier": "Medium" },
+
+    // --- UGL ---
+    { "key": "40x46_M381-HE", "itemId": "5ede474b0c226a66f5402622", "category": "UGL", "tier": "High" },
+    { "key": "40x46_M386-HE", "itemId": "5ede475b549eed7c6d5c18fb", "category": "UGL", "tier": "Medium" },
+    { "key": "40x46_M406-HE", "itemId": "5ede4739e0350d05467f73e8", "category": "UGL", "tier": "Medium" },
+    { "key": "40x46_M433-HEDP", "itemId": "5f0c892565703e5c461894e9", "category": "UGL", "tier": "Medium" },
+    { "key": "40x46_M441-HE", "itemId": "5ede47405b097655935d7d16", "category": "UGL", "tier": "High" },
+    { "key": "40x46_M576-SHOT", "itemId": "5ede475339ee016e8c534742", "category": "UGL", "tier": "Low" },
+    { "key": "40x53_VOG25", "itemId": "5656eb674bdc2d35148b457c", "category": "UGL", "tier": "High" },
+
+    // --- Flares ---
+    { "key": "26x75_POISONGREEN", "itemId": "635267f063651329f75a4ee8", "category": "Flares", "tier": "High" },
+    { "key": "26x75_GREEN", "itemId": "62389aaba63f32501b1b444f", "category": "Flares", "tier": "Medium" },
+    { "key": "26x75_RED", "itemId": "62389ba9a63f32501b1b4451", "category": "Flares", "tier": "High" },
+    { "key": "26x75_WHITE", "itemId": "62389bc9423ed1685422dc57", "category": "Flares", "tier": "Low" },
+    { "key": "26x75_YELLOW", "itemId": "62389be94d5d474bf712e709", "category": "Flares", "tier": "Low" },
+    { "key": "RSP-30_GREEN", "itemId": "6217726288ed9f0845317459", "category": "Flares", "tier": "Medium" },
+    { "key": "RSP-30_RED", "itemId": "62178c4d4ecf221597654e3d", "category": "Flares", "tier": "High" },
+    { "key": "RSP-30_YELLOW", "itemId": "624c0b3340357b5f566e8766", "category": "Flares", "tier": "Low" },
+    { "key": "RSP-30_BLUE", "itemId": "66d98233302686954b0c6f81", "category": "Flares", "tier": "High" },
+    { "key": "RSP-30_YELLOW_SPECIAL", "itemId": "66d9f1abb16d9aacf5068468", "category": "Flares", "tier": "Medium" },
+    { "key": "RSP-30_FIREWORK", "itemId": "675ea3d6312c0a5c4e04e317", "category": "Flares", "tier": "Low" },
+    { "key": "ROP-30_WHITE", "itemId": "62178be9d0050232da3485d9", "category": "Flares", "tier": "Low" }
+  ]
+}

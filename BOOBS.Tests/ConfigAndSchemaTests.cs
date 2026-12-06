@@ -1,0 +1,954 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using BOOBS.Core;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.Server.Core.DI;
+using SPTarkov.Server.Core.Models.Common;
+
+namespace BOOBS.Tests;
+
+public sealed partial class ConfigAndSchemaTests
+{
+    private const string LegacyBaselineCommit = "0c60c75";
+
+    private static string RepoRoot =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+
+    // =========================================================================
+    // 1. 173/173 LEGACY PARITY & BIJECTION AGAINST 0c60c75 + LIVE SPT_DATA
+    // =========================================================================
+
+    [Fact]
+    public void CuratedCatalog_Preserves173LegacyAmmoBoxBijectionAgainst0c60c75()
+    {
+        CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
+        CuratedCatalog diskCatalog = CuratedCatalogLoader.Load(RepoRoot);
+
+        Assert.Equal(BoobsConstants.CurrentCatalogVersion, catalog.CatalogVersion);
+        Assert.Equal(173, catalog.AmmoBoxes.Length);
+        Assert.Equal(173, diskCatalog.AmmoBoxes.Length);
+
+        Dictionary<string, string> legacyMongoMap = JsonSerializer.Deserialize<Dictionary<string, string>>(
+            GitShow(LegacyBaselineCommit, "db/mongo_mappings.json"))!;
+        Dictionary<string, List<LegacyAmmoBoxRecord>> legacyBoxesByCal = JsonSerializer.Deserialize<Dictionary<string, List<LegacyAmmoBoxRecord>>>(
+            GitShow(LegacyBaselineCommit, "db/ammo_boxes.json"))!;
+        LegacyTiersRoot legacyAmmoTiers = JsonSerializer.Deserialize<LegacyTiersRoot>(
+            GitShow(LegacyBaselineCommit, "db/tiers_ammo_boxes.json"))!;
+        LegacyBoxTypesRoot legacyBoxTypes = JsonSerializer.Deserialize<LegacyBoxTypesRoot>(
+            GitShow(LegacyBaselineCommit, "db/box_type_info.json"))!;
+
+        Assert.Equal(173, legacyMongoMap.Count);
+
+        // Verify boxTypes match 0c60c75:db/box_type_info.json 1:1
+        Assert.Equal(legacyBoxTypes.Types.Count, catalog.BoxTypes.Count);
+        foreach (LegacyBoxTypeRecord legacyBt in legacyBoxTypes.Types)
+        {
+            Assert.True(catalog.BoxTypes.TryGetValue(legacyBt.Type, out BoxTypeDefinition? actual), $"Missing boxType '{legacyBt.Type}'");
+            Assert.Equal(legacyBt.BundlePath, actual.BundlePath);
+            Assert.Equal(legacyBt.SizeH, actual.Width);
+            Assert.Equal(legacyBt.SizeV, actual.Height);
+        }
+
+        // Verify legacy tier mapping (handling the legacy duplicate 5_56x45_M856 cleanly)
+        Dictionary<string, (string Caliber, string CategoryType, string Tier)> legacyTierLookup = new(StringComparer.Ordinal);
+        foreach (LegacyTierCategory cat in legacyAmmoTiers.Categories)
+        {
+            foreach (var (tierName, keys) in cat.Tiers)
+            {
+                if (cat.Type == "Shell" && tierName == "PenVeryHigh")
+                {
+                    Assert.Empty(keys);
+                    continue;
+                }
+
+                foreach (string key in keys)
+                {
+                    legacyTierLookup[key] = (cat.Name, cat.Type, tierName);
+                }
+            }
+        }
+
+        List<(string Caliber, LegacyAmmoBoxRecord Entry)> legacyBoxes = [];
+        foreach (var (caliber, entries) in legacyBoxesByCal)
+        {
+            foreach (LegacyAmmoBoxRecord entry in entries)
+            {
+                legacyBoxes.Add((caliber, entry));
+            }
+        }
+
+        Assert.Equal(173, legacyBoxes.Count);
+
+        // Bijection: every legacy triple (BoxId, BulletId, MongoId) matches curated catalog 1:1
+        HashSet<string> seenKeys = new(StringComparer.Ordinal);
+        HashSet<MongoId> seenBoxIds = [];
+        HashSet<MongoId> seenBulletIds = [];
+
+        foreach (var (caliber, legacy) in legacyBoxes)
+        {
+            Assert.True(legacyMongoMap.TryGetValue(legacy.BoxId, out string? expectedMongoId));
+            Assert.True(catalog.AmmoBoxesByKey.TryGetValue(legacy.BoxId, out CuratedAmmoBox? curated), $"Missing curated box '{legacy.BoxId}'");
+            Assert.True(diskCatalog.AmmoBoxesByKey.TryGetValue(legacy.BoxId, out CuratedAmmoBox? diskCurated));
+
+            Assert.Equal(legacy.BoxId, curated.Key);
+            Assert.Equal(new MongoId(expectedMongoId!), curated.BoxMongoId);
+            Assert.Equal(new MongoId(legacy.BulletId), curated.BulletId);
+            Assert.Equal(caliber, curated.Caliber);
+            Assert.Equal(legacy.BoxType, curated.BoxType);
+            Assert.Equal(legacy.BulletCount, curated.BulletCount);
+
+            var (tierCaliber, tierCatType, tierName) = legacyTierLookup[legacy.BoxId];
+            Assert.Equal(caliber, tierCaliber);
+            Assert.Equal(tierName, curated.Tier.ToString());
+            Assert.Equal(tierCatType == "Shell" ? AmmoCategoryType.Shell : AmmoCategoryType.Default, curated.CategoryType);
+
+            // Reverse lookups & disk == embedded parity
+            Assert.Equal(curated, catalog.AmmoBoxesByBoxId[curated.BoxMongoId]);
+            Assert.Equal(curated, catalog.AmmoBoxesByBulletId[curated.BulletId]);
+            Assert.Equal(curated, diskCurated);
+
+            Assert.True(seenKeys.Add(curated.Key));
+            Assert.True(seenBoxIds.Add(curated.BoxMongoId));
+            Assert.True(seenBulletIds.Add(curated.BulletId));
+        }
+
+        Assert.Equal(173, seenKeys.Count);
+        Assert.Equal(173, seenBoxIds.Count);
+        Assert.Equal(173, seenBulletIds.Count);
+    }
+
+    [Fact]
+    public void ClassicPreset_Matches0c60c75ConfigWeightsAndMultipliers1To1()
+    {
+        LegacyConfigRoot legacy = JsonSerializer.Deserialize<LegacyConfigRoot>(
+            GitShow(LegacyBaselineCommit, "config.json"))!;
+
+        PresetDefinition classic = BoobsConstants.ClassicPreset;
+        Assert.False(classic.EnableLevelScaling);
+        Assert.False(classic.IncludeLooseAmmoSpawnpoints);
+        Assert.Equal(legacy.GlobalSpawnChanceMultiplier, classic.BaseSpawnChanceMultiplier);
+
+        Assert.Equal(legacy.CaliberWeightMultipliers.Count, classic.CaliberWeights.Count);
+        foreach (var (caliber, weight) in legacy.CaliberWeightMultipliers)
+        {
+            Assert.True(classic.CaliberWeights.TryGetValue(caliber, out double actual), $"Missing caliber '{caliber}' in ClassicPreset");
+            Assert.Equal(weight, actual, precision: 12);
+        }
+
+        Dictionary<string, Dictionary<string, double>> legacyCatMults = legacy.CategoryWeightMultipliers
+            .ToDictionary(static c => c.Type, static c => c.Multipliers, StringComparer.Ordinal);
+
+        Assert.Equal(legacyCatMults["Default"]["Crap"], classic.TierMultipliers.Default.Crap);
+        Assert.Equal(legacyCatMults["Default"]["FleshMedium"], classic.TierMultipliers.Default.FleshMedium);
+        Assert.Equal(legacyCatMults["Default"]["FleshHigh"], classic.TierMultipliers.Default.FleshHigh);
+        Assert.Equal(legacyCatMults["Default"]["PenMedium"], classic.TierMultipliers.Default.PenMedium);
+        Assert.Equal(legacyCatMults["Default"]["PenHigh"], classic.TierMultipliers.Default.PenHigh);
+        Assert.Equal(legacyCatMults["Default"]["PenVeryHigh"], classic.TierMultipliers.Default.PenVeryHigh);
+
+        Assert.Equal(legacyCatMults["Shell"]["Crap"], classic.TierMultipliers.Shell.Crap);
+        Assert.Equal(legacyCatMults["Shell"]["PenMedium"], classic.TierMultipliers.Shell.PenMedium);
+        Assert.Equal(legacyCatMults["Shell"]["FleshMedium"], classic.TierMultipliers.Shell.FleshMedium);
+        Assert.Equal(legacyCatMults["Shell"]["FleshHigh"], classic.TierMultipliers.Shell.FleshHigh);
+        Assert.Equal(legacyCatMults["Shell"]["PenHigh"], classic.TierMultipliers.Shell.PenHigh);
+        Assert.Equal(legacyCatMults["Shell"]["Util"], classic.TierMultipliers.Shell.Util);
+
+        Assert.Equal(legacyCatMults["LooseItem"]["Low"], classic.TierMultipliers.LooseItem.Low);
+        Assert.Equal(legacyCatMults["LooseItem"]["Medium"], classic.TierMultipliers.LooseItem.Medium);
+        Assert.Equal(legacyCatMults["LooseItem"]["High"], classic.TierMultipliers.LooseItem.High);
+
+        // Default blacklist matches 0c60c75:config.json
+        Assert.Equal(legacy.SpawnpointItemBlacklist.Count, BoobsConstants.DefaultSpawnpointItemBlacklist.Count);
+        IReadOnlySet<MongoId> blacklist = BoobsConstants.DefaultSpawnpointItemBlacklist;
+        foreach (string id in legacy.SpawnpointItemBlacklist)
+        {
+            Assert.Contains(new MongoId(id), blacklist);
+        }
+    }
+
+    [Fact]
+    public void CuratedCatalog_Includes31LooseItemsWithFixedFlaresV40AndRop30White()
+    {
+        CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
+
+        Assert.Equal(31, catalog.LooseItems.Length);
+        Assert.Equal(12, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.Grenades));
+        Assert.Equal(7, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.UGL));
+        Assert.Equal(12, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.Flares));
+
+        Dictionary<string, CuratedLooseItem> byKey = catalog.LooseItems.ToDictionary(static x => x.Key, StringComparer.Ordinal);
+
+        // New SPT 4.1 additions
+        Assert.Equal(new MongoId("66dae7cbeb28f0f96809f325"), byKey["V40"].ItemId);
+        Assert.Equal(LooseItemCategory.Grenades, byKey["V40"].Category);
+        Assert.Equal(new MongoId("62178be9d0050232da3485d9"), byKey["ROP-30_WHITE"].ItemId);
+        Assert.Equal(LooseItemCategory.Flares, byKey["ROP-30_WHITE"].Category);
+
+        // 3 fixed playable weapon_rsp30_* IDs replacing unfireable patron_rsp_* IDs
+        Assert.Equal(new MongoId("66d98233302686954b0c6f81"), byKey["RSP-30_BLUE"].ItemId);
+        Assert.Equal(new MongoId("66d9f1abb16d9aacf5068468"), byKey["RSP-30_YELLOW_SPECIAL"].ItemId);
+        Assert.Equal(new MongoId("675ea3d6312c0a5c4e04e317"), byKey["RSP-30_FIREWORK"].ItemId);
+
+        // Confirm none of the 3 unfireable patron_rsp_* IDs remain
+        string[] unfireableIds =
+        [
+            "66d97834d2985e11480d5c1e",
+            "66d9f3047b82b9a9aa055d81",
+            "675ea4891b2579e8fe0250aa"
+        ];
+        foreach (string badId in unfireableIds)
+        {
+            Assert.False(catalog.LooseItemsByItemId.ContainsKey(new MongoId(badId)));
+        }
+
+        // All 25 boxed EFT caliber aliases present
+        Assert.Equal(25, catalog.CaliberAliases.Count);
+        Assert.Equal("5_45x39", catalog.CaliberAliases["Caliber545x39"]);
+        Assert.Equal("45", catalog.CaliberAliases["Caliber1143x23ACP"]);
+        Assert.Equal("338lapua", catalog.CaliberAliases["Caliber86x70"]);
+        Assert.Equal("50bmg", catalog.CaliberAliases["Caliber127x99"]);
+        Assert.Equal("Disk", catalog.CaliberAliases["Caliber20x1mm"]);
+        Assert.Equal("357", catalog.CaliberAliases["Caliber9x33R"]);
+        Assert.Equal("50ae", catalog.CaliberAliases["Caliber127x33"]);
+        Assert.Equal("300blk", catalog.CaliberAliases["Caliber762x35"]);
+    }
+
+    [Fact]
+    public void LiveSptData_ContainsAll173BulletIdsAnd31CuratedLooseItemIds()
+    {
+        string? sptDataPath = Environment.GetEnvironmentVariable("SPT_DATA_PATH");
+        if (string.IsNullOrWhiteSpace(sptDataPath))
+        {
+            return;
+        }
+
+        string itemsPath = Path.Combine(sptDataPath, "database", "templates", "items.json");
+        Assert.True(File.Exists(itemsPath), $"SPT_DATA_PATH was set but '{itemsPath}' does not exist.");
+
+        using JsonDocument itemsDoc = JsonDocument.Parse(File.ReadAllText(itemsPath, Encoding.UTF8));
+        JsonElement root = itemsDoc.RootElement;
+        CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
+
+        foreach (CuratedAmmoBox box in catalog.AmmoBoxes)
+        {
+            Assert.True(
+                root.TryGetProperty(box.BulletId.ToString(), out JsonElement bullet),
+                $"Curated bullet '{box.Key}' ({box.BulletId}) missing from live SPT 4.1.6 items.json");
+            Assert.Equal(BoobsConstants.AmmoBaseclassId.ToString(), bullet.GetProperty("_parent").GetString());
+        }
+
+        foreach (CuratedLooseItem item in catalog.LooseItems)
+        {
+            Assert.True(
+                root.TryGetProperty(item.ItemId.ToString(), out JsonElement looseEl),
+                $"Curated loose item '{item.Key}' ({item.ItemId}) missing from live SPT 4.1.6 items.json");
+            string itemName = looseEl.GetProperty("_name").GetString() ?? string.Empty;
+            Assert.False(
+                itemName.StartsWith("patron_rsp_", StringComparison.OrdinalIgnoreCase),
+                $"Loose item '{item.Key}' must not point to unfireable '{itemName}'");
+        }
+    }
+
+    // =========================================================================
+    // 2. DRAFT 2020-12 & ECMA-262 SCHEMA STRICTNESS (VIA PWSH TEST-JSON)
+    // =========================================================================
+
+    [Fact]
+    public void Schemas_ValidateRepoConfigAndCatalogWithPwshTestJson()
+    {
+        string configSchema = Path.Combine(RepoRoot, "schemas", "config.schema.json");
+        string catalogSchema = Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json");
+        string configJson = StripJsoncToJson(File.ReadAllText(Path.Combine(RepoRoot, "config.jsonc"), Encoding.UTF8));
+        string catalogJson = StripJsoncToJson(File.ReadAllText(Path.Combine(RepoRoot, "data", "ammo_catalog.jsonc"), Encoding.UTF8));
+
+        Assert.True(RunPwshTestJson(configJson, configSchema), "config.jsonc failed Draft 2020-12 schema validation.");
+        Assert.True(RunPwshTestJson(catalogJson, catalogSchema), "data/ammo_catalog.jsonc failed Draft 2020-12 schema validation.");
+    }
+
+    [Fact]
+    public void Schemas_EnforceStrictAdditionalPropertiesAndDomainConstraints()
+    {
+        string configSchema = Path.Combine(RepoRoot, "schemas", "config.schema.json");
+        string catalogSchema = Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json");
+
+        // Negative config cases
+        Assert.False(RunPwshTestJson("""{"configVersion":1,"enabled":true,"preset":"Balanced","typoKey":123}""", configSchema));
+        Assert.False(RunPwshTestJson("""{"configVersion":2,"enabled":true,"preset":"Balanced"}""", configSchema));
+        Assert.False(RunPwshTestJson("""{"configVersion":1,"enabled":true,"preset":"UltraHard"}""", configSchema));
+        Assert.False(RunPwshTestJson("""{"configVersion":1,"enabled":true,"preset":"Balanced","spawnChanceMultiplier":-0.1}""", configSchema));
+        Assert.False(RunPwshTestJson("""{"configVersion":1,"enabled":true,"preset":"Balanced","excludedItems":["not-a-mongoid"]}""", configSchema));
+        Assert.False(RunPwshTestJson("""{"configVersion":1,"enabled":true,"preset":"Balanced","mapMultipliers":{"   ":1.0}}""", configSchema));
+        Assert.False(RunPwshTestJson("""{"configVersion":1,"enabled":true,"preset":"Custom","custom":{"tierMultipliers":{"shell":{"PenVeryHigh":0.1}}}}""", configSchema));
+
+        // Positive user-style null clearing passes schema when required fields present
+        Assert.True(RunPwshTestJson(
+            """{"configVersion":1,"enabled":true,"preset":"Balanced","mapMultipliers":{"customs":null},"caliberMultipliers":{"5_56x45":null},"itemMultipliers":{"56dff3afd2720bba668b4567":null}}""",
+            configSchema));
+
+        // Negative catalog cases: Shell + PenVeryHigh and Medium + Util must be rejected
+        JsonObject validCat = JsonNode.Parse(
+            StripJsoncToJson(File.ReadAllText(Path.Combine(RepoRoot, "data", "ammo_catalog.jsonc"), Encoding.UTF8)))!.AsObject();
+
+        JsonObject badShell = validCat.DeepClone().AsObject();
+        badShell["ammoBoxes"]!.AsArray()[0] = JsonNode.Parse(
+            """{"key":"bad_shell","boxMongoId":"6761ec4be75d0da748000001","bulletId":"5c0d591486f7744c505b416f","caliber":"12x70","boxType":"Shell","bulletCount":10,"tier":"PenVeryHigh"}""");
+        Assert.False(RunPwshTestJson(badShell.ToJsonString(), catalogSchema));
+
+        JsonObject badDefault = validCat.DeepClone().AsObject();
+        badDefault["ammoBoxes"]!.AsArray()[0] = JsonNode.Parse(
+            """{"key":"bad_def","boxMongoId":"6761ec4be75d0da748000001","bulletId":"5e81f423763d9f754677bf2e","caliber":"45","boxType":"Small","bulletCount":10,"tier":"Util"}""");
+        Assert.False(RunPwshTestJson(badDefault.ToJsonString(), catalogSchema));
+
+        JsonObject extraProp = validCat.DeepClone().AsObject();
+        extraProp["unexpectedField"] = true;
+        Assert.False(RunPwshTestJson(extraProp.ToJsonString(), catalogSchema));
+    }
+
+    [Fact]
+    public void Schemas_UseOnlyEcma262PortableRegexPatternsAndDraft202012()
+    {
+        string[] schemaPaths =
+        [
+            Path.Combine(RepoRoot, "schemas", "config.schema.json"),
+            Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json")
+        ];
+
+        string[] nonEcmaTokens = ["(?i)", "(?m)", "(?s)", "(?x)", "(?P<", "\\A", "\\Z", "\\z", "++", "*+"];
+
+        foreach (string path in schemaPaths)
+        {
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
+            Assert.Equal("https://json-schema.org/draft/2020-12/schema", doc.RootElement.GetProperty("$schema").GetString());
+
+            List<string> patterns = [];
+            CollectPatterns(doc.RootElement, patterns);
+            Assert.NotEmpty(patterns);
+
+            foreach (string pattern in patterns)
+            {
+                foreach (string forbidden in nonEcmaTokens)
+                {
+                    Assert.DoesNotContain(forbidden, pattern, StringComparison.Ordinal);
+                }
+
+                // Confirm valid regex compilation
+                Regex compiled = new(pattern, RegexOptions.ECMAScript);
+                Assert.NotNull(compiled);
+            }
+        }
+    }
+
+    // =========================================================================
+    // 3. EMBEDDED RESOURCES, CONSTANTS & LIFECYCLE PRIORITIES
+    // =========================================================================
+
+    [Fact]
+    public void ConstantsAndEmbeddedResources_MatchWave1Contract()
+    {
+        Assert.Equal(499_950, BoobsConstants.EarlyLoadPriority);
+        Assert.Equal(599_990, BoobsConstants.PreSaveCatchupPriority);
+        Assert.Equal(1_000_000, BoobsConstants.LateLoadPriority);
+        Assert.Equal(0, BoobsConstants.SessionRouterPriority);
+        Assert.Equal("com.jehree.boobs:ammobox:v1:", BoobsConstants.DeterministicIdNamespace);
+        Assert.Equal(OnLoadOrder.HandbookCallbacks - 50, BoobsConstants.EarlyLoadPriority);
+        Assert.Equal(OnLoadOrder.SaveCallbacks - 10, BoobsConstants.PreSaveCatchupPriority);
+        Assert.Equal(OnLoadOrder.PostLoad, BoobsConstants.LateLoadPriority);
+
+        string embeddedConfig = ConfigLoader.ReadEmbeddedDefaultConfig();
+        string repoConfig = File.ReadAllText(Path.Combine(RepoRoot, "config.jsonc"), Encoding.UTF8);
+        Assert.Equal(NormalizeLineEndings(repoConfig), NormalizeLineEndings(embeddedConfig));
+
+        string embeddedCatalog = ConfigLoader.ReadEmbeddedText(BoobsConstants.EmbeddedDefaultCatalogResourceName);
+        string repoCatalog = File.ReadAllText(Path.Combine(RepoRoot, "data", "ammo_catalog.jsonc"), Encoding.UTF8);
+        Assert.Equal(NormalizeLineEndings(repoCatalog), NormalizeLineEndings(embeddedCatalog));
+    }
+
+    // =========================================================================
+    // 4. CONFIGLOADER: WRITE-ONCE NO-BOM, FAULT TOLERANCE, DOM MERGE & NULL CLEARING
+    // =========================================================================
+
+    [Fact]
+    public void ConfigLoader_WritesUtf8NoBomWhenMissingAndLeavesExistingUntouched()
+    {
+        using TempDir dir = new();
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+
+        ResolvedSettings resolved = ConfigLoader.Load(dir.Path, logger);
+
+        string configPath = Path.Combine(dir.Path, "config.jsonc");
+        Assert.True(File.Exists(configPath));
+        byte[] rawBytes = File.ReadAllBytes(configPath);
+        Assert.False(rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF, "config.jsonc must be UTF-8 without BOM.");
+
+        Assert.True(resolved.Enabled);
+        Assert.Equal(PresetName.Balanced, resolved.Preset);
+        Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+    }
+
+    [Fact]
+    public void ConfigLoader_MalformedOrWrongVersionBaseConfig_LeavesFileUntouchedAndFallsBack()
+    {
+        using TempDir dir1 = new();
+        string badJsonPath = Path.Combine(dir1.Path, "config.jsonc");
+        const string malformed = "{ \"configVersion\": 1, \"enabled\": tru ";
+        File.WriteAllText(badJsonPath, malformed, new UTF8Encoding(false));
+
+        var (logger1, rec1) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings s1 = ConfigLoader.Load(dir1.Path, logger1);
+
+        Assert.Equal(malformed, File.ReadAllText(badJsonPath, Encoding.UTF8));
+        Assert.Equal(PresetName.Balanced, s1.Preset);
+        Assert.Contains(rec1.Entries, static e => e.Level == "Warning" && e.Message.Contains("Malformed", StringComparison.OrdinalIgnoreCase));
+
+        using TempDir dir2 = new();
+        string wrongVerPath = Path.Combine(dir2.Path, "config.jsonc");
+        const string wrongVer = """{ "configVersion": 99, "enabled": false, "preset": "Hardcore" }""";
+        File.WriteAllText(wrongVerPath, wrongVer, new UTF8Encoding(false));
+
+        var (logger2, rec2) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings s2 = ConfigLoader.Load(dir2.Path, logger2);
+
+        Assert.Equal(wrongVer, File.ReadAllText(wrongVerPath, Encoding.UTF8));
+        Assert.True(s2.Enabled);
+        Assert.Equal(PresetName.Balanced, s2.Preset);
+        Assert.Contains(rec2.Entries, static e => e.Level == "Warning" && e.Message.Contains("configVersion", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ConfigLoader_UserOverrides_DeepMergeCaseInsensitiveAndNullClearing()
+    {
+        using TempDir dir = new();
+        string bulletA = "56dff3afd2720bba668b4567";
+        string bulletB = "54527a984bdc2d4e668b4567";
+
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.jsonc"),
+            $$"""
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Custom",
+              "spawnChanceMultiplier": 1.0,
+              "mapMultipliers": {
+                "customs": 1.5,
+                "streets": 2.0,
+                "reserve": 1.25
+              },
+              "caliberMultipliers": {
+                "5_56x45": 1.4,
+                "9x19": 0.8
+              },
+              "itemMultipliers": {
+                "{{bulletA}}": 3.0,
+                "{{bulletB}}": 2.0
+              },
+              "custom": {
+                "baseSpawnChanceMultiplier": 1.1,
+                "levelCurve": {
+                  "minLevel": 1,
+                  "fullLevel": 24,
+                  "maxLevel": 42,
+                  "highTierAtMax": 1.35
+                },
+                "caliberWeights": {
+                  "5_56x45": 2.5,
+                  "customModCal": 0.9
+                },
+                "tierMultipliers": {
+                  "default": {
+                    "Crap": 1.0,
+                    "PenVeryHigh": 0.15
+                  }
+                }
+              }
+            }
+            """,
+            new UTF8Encoding(false));
+
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.user.jsonc"),
+            $$"""
+            {
+              // Case-insensitive override + null clearing + partial nested object merge
+              "spawnChanceMultiplier": 1.75,
+              "mapMultipliers": {
+                "CUSTOMS": 2.25,
+                " streets ": null,
+                "labs": 1.8
+              },
+              "caliberMultipliers": {
+                "5_56X45": null,
+                "9X19": 1.2
+              },
+              "itemMultipliers": {
+                "{{bulletA.ToUpperInvariant()}}": null,
+                "{{bulletB.ToUpperInvariant()}}": 4.5
+              },
+              "custom": {
+                "levelCurve": {
+                  "maxLevel": 50
+                },
+                "caliberWeights": {
+                  "5_56X45": null,
+                  "CUSTOMMODCAL": null,
+                  "7_62X51": 1.6
+                },
+                "tierMultipliers": {
+                  "default": {
+                    "PenVeryHigh": 0.25
+                  }
+                }
+              }
+            }
+            """,
+            new UTF8Encoding(false));
+
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings resolved = ConfigLoader.Load(dir.Path, logger);
+
+        Assert.Equal(PresetName.Custom, resolved.Preset);
+        Assert.Equal(1.75, resolved.SpawnChanceMultiplier);
+
+        // mapMultipliers: CUSTOMS updated, streets cleared via null, reserve preserved, labs added
+        Assert.Equal(2.25, resolved.MapMultipliers["customs"]);
+        Assert.False(resolved.MapMultipliers.ContainsKey("streets"));
+        Assert.Equal(1.25, resolved.MapMultipliers["reserve"]);
+        Assert.Equal(1.8, resolved.MapMultipliers["labs"]);
+
+        // caliberMultipliers: 5_56x45 cleared, 9x19 updated
+        Assert.False(resolved.CaliberMultipliers.ContainsKey("5_56x45"));
+        Assert.Equal(1.2, resolved.CaliberMultipliers["9x19"]);
+
+        // itemMultipliers: bulletA cleared, bulletB updated case-insensitively
+        Assert.False(resolved.ItemMultipliers.ContainsKey(new MongoId(bulletA)));
+        Assert.Equal(4.5, resolved.ItemMultipliers[new MongoId(bulletB)]);
+
+        // Nested custom merge preserved sibling fields while updating targeted ones
+        Assert.Equal(1.1, resolved.BaseSpawnChanceMultiplier);
+        Assert.Equal(1, resolved.LevelCurve.MinLevel);
+        Assert.Equal(24, resolved.LevelCurve.FullLevel);
+        Assert.Equal(50, resolved.LevelCurve.MaxLevel);
+        Assert.Equal(1.35, resolved.LevelCurve.HighTierAtMax);
+        Assert.Equal(1.0, resolved.TierMultipliers.Default.Crap);
+        Assert.Equal(0.25, resolved.TierMultipliers.Default.PenVeryHigh);
+
+        // caliberWeights null-clearing reverted 5_56x45 to Balanced default (1.0), removed customModCal, and set 7_62x51
+        Assert.Equal(1.0, resolved.CaliberWeights["5_56x45"]);
+        Assert.False(resolved.CaliberWeights.ContainsKey("customModCal"));
+        Assert.Equal(1.6, resolved.CaliberWeights["7_62x51"]);
+
+        Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+    }
+
+    [Fact]
+    public void ConfigLoader_UserOverrides_WholeDictionaryNullClearsAllBaseEntries()
+    {
+        using TempDir dir = new();
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.jsonc"),
+            """
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Balanced",
+              "mapMultipliers": { "customs": 2.0, "woods": 1.5 }
+            }
+            """,
+            new UTF8Encoding(false));
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.user.jsonc"),
+            """{ "mapMultipliers": null }""",
+            new UTF8Encoding(false));
+
+        ResolvedSettings resolved = ConfigLoader.Load(dir.Path);
+        Assert.Empty(resolved.MapMultipliers);
+    }
+
+    [Theory]
+    [InlineData("{ broken json")]
+    [InlineData("[1, 2, 3]")]
+    [InlineData("""{"configVersion": 2, "preset": "Hardcore"}""")]
+    [InlineData("""{"configVersion": "1", "preset": "Hardcore"}""")]
+    [InlineData("""{"configVersion": null, "preset": "Hardcore"}""")]
+    [InlineData("""{"enabled": "not-a-bool"}""")]
+    [InlineData("""{"spawnChanceMultiplier": null}""")]
+    [InlineData("""{"preset": null}""")]
+    [InlineData("""{"preset": 123}""")]
+    public void ConfigLoader_InvalidUserConfig_LeavesBothFilesUntouchedAndFallsBackToBase(string badUserContent)
+    {
+        using TempDir dir = new();
+        string basePath = Path.Combine(dir.Path, "config.jsonc");
+        string userPath = Path.Combine(dir.Path, "config.user.jsonc");
+        const string baseContent = """{"configVersion": 1, "enabled": true, "preset": "Classic", "spawnChanceMultiplier": 1.5}""";
+
+        File.WriteAllText(basePath, baseContent, new UTF8Encoding(false));
+        File.WriteAllText(userPath, badUserContent, new UTF8Encoding(false));
+
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings resolved = ConfigLoader.Load(dir.Path, logger);
+
+        Assert.Equal(baseContent, File.ReadAllText(basePath, Encoding.UTF8));
+        Assert.Equal(badUserContent, File.ReadAllText(userPath, Encoding.UTF8));
+        Assert.Equal(PresetName.Classic, resolved.Preset);
+        Assert.Equal(1.5, resolved.SpawnChanceMultiplier);
+        Assert.Contains(recorder.Entries, static e => e.Level == "Warning");
+    }
+
+    [Fact]
+    public void ConfigLoader_UnknownExtensionKeys_LogsWarningsAtAllNestedLevels()
+    {
+        using TempDir dir = new();
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.jsonc"),
+            """
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Custom",
+              "rootTypo": 1,
+              "custom": {
+                "customTypo": 2,
+                "levelCurve": { "curveTypo": 3 },
+                "tierMultipliers": {
+                  "tierBlockTypo": 4,
+                  "default": { "defTypo": 5 },
+                  "shell": { "PenVeryHigh": 0.1 },
+                  "looseItem": { "looseTypo": 6 }
+                }
+              }
+            }
+            """,
+            new UTF8Encoding(false));
+
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        _ = ConfigLoader.Load(dir.Path, logger);
+
+        List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+        Assert.Contains(warnings, static m => m.Contains("rootTypo", StringComparison.Ordinal));
+        Assert.Contains(warnings, static m => m.Contains("customTypo", StringComparison.Ordinal));
+        Assert.Contains(warnings, static m => m.Contains("curveTypo", StringComparison.Ordinal));
+        Assert.Contains(warnings, static m => m.Contains("tierBlockTypo", StringComparison.Ordinal));
+        Assert.Contains(warnings, static m => m.Contains("defTypo", StringComparison.Ordinal));
+        Assert.Contains(warnings, static m => m.Contains("PenVeryHigh", StringComparison.Ordinal));
+        Assert.Contains(warnings, static m => m.Contains("looseTypo", StringComparison.Ordinal));
+    }
+
+    // =========================================================================
+    // 5. ALL 5 PRESETS, SECTION 3 PRECEDENCE & SANITIZATION / CONFLICTS
+    // =========================================================================
+
+    [Theory]
+    [InlineData("Classic", PresetName.Classic, 1.0, false, 0.10)]
+    [InlineData("hardcore", PresetName.Hardcore, 0.75, true, 0.04)]
+    [InlineData("BALANCED", PresetName.Balanced, 1.0, true, 0.08)]
+    [InlineData("Abundant", PresetName.Abundant, 1.40, true, 0.18)]
+    [InlineData("Custom", PresetName.Custom, 1.0, true, 0.08)]
+    public void ConfigLoader_ResolvesAllFivePresetsCorrectly(
+        string rawPreset,
+        PresetName expectedPreset,
+        double expectedBaseSpawn,
+        bool expectedLevelScaling,
+        double expectedPenVeryHigh)
+    {
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        BoobsConfig raw = new() { ConfigVersion = 1, Preset = rawPreset };
+
+        ResolvedSettings resolved = ConfigLoader.Resolve(raw, logger);
+
+        Assert.Equal(expectedPreset, resolved.Preset);
+        Assert.Equal(expectedBaseSpawn, resolved.BaseSpawnChanceMultiplier);
+        Assert.Equal(expectedLevelScaling, resolved.EnableLevelScaling);
+        Assert.Equal(expectedPenVeryHigh, resolved.TierMultipliers.Default.PenVeryHigh);
+        Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+    }
+
+    [Fact]
+    public void ConfigLoader_UnknownPresetFallsBackToBalancedAndLogsWarning()
+    {
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings resolved = ConfigLoader.Resolve(new BoobsConfig { ConfigVersion = 1, Preset = "NonExistent" }, logger);
+
+        Assert.Equal(PresetName.Balanced, resolved.Preset);
+        Assert.Contains(recorder.Entries, static e => e.Level == "Warning" && e.Message.Contains("Unknown preset", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ConfigLoader_Section3OverridesCustomAndLogsWarning()
+    {
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        BoobsConfig raw = new()
+        {
+            ConfigVersion = 1,
+            Preset = "Custom",
+            EnableLevelScaling = false,
+            IncludeLooseAmmoSpawnpoints = true,
+            Custom = new CustomPresetConfig
+            {
+                EnableLevelScaling = true,
+                IncludeLooseAmmoSpawnpoints = false
+            }
+        };
+
+        ResolvedSettings resolved = ConfigLoader.Resolve(raw, logger);
+
+        Assert.False(resolved.EnableLevelScaling);
+        Assert.True(resolved.IncludeLooseAmmoSpawnpoints);
+        Assert.Contains(recorder.Entries, static e => e.Level == "Warning" && e.Message.Contains("Section 3", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ConfigLoader_SanitizesClampsConflictsAndEmptyBlacklist()
+    {
+        string idExcl = "56dff3afd2720bba668b4567";
+        string idZero = "54527a984bdc2d4e668b4567";
+        string idHigh = "560d5e524bdc2d25448b4571";
+
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        BoobsConfig raw = new()
+        {
+            ConfigVersion = 1,
+            Preset = "Custom",
+            SpawnChanceMultiplier = -2.0,
+            ExcludedItems = [idExcl, "bad-id", null, idExcl],
+            IncludedItems = [idExcl, idZero],
+            ItemMultipliers = new Dictionary<string, double?>
+            {
+                [idExcl] = 5.0,
+                [idZero] = 0.0,
+                [idHigh] = 5000.0,
+                ["malformed"] = 2.0
+            },
+            SpawnpointItemBlacklist = [],
+            Custom = new CustomPresetConfig
+            {
+                LevelCurve = new LevelCurveDto
+                {
+                    MinLevel = 0,
+                    FullLevel = -5,
+                    MaxLevel = 0,
+                    PenHighAtMin = double.NaN
+                }
+            }
+        };
+
+        ResolvedSettings resolved = ConfigLoader.Resolve(raw, logger);
+
+        Assert.Equal(0.0, resolved.SpawnChanceMultiplier);
+        Assert.True(resolved.IsItemExcluded(new MongoId(idExcl)));
+        Assert.True(resolved.IsItemExcluded(new MongoId(idZero)));
+        Assert.Equal(0.0, resolved.GetItemMultiplier(new MongoId(idExcl)));
+        Assert.Equal(0.0, resolved.GetItemMultiplier(new MongoId(idZero)));
+        Assert.Equal(BoobsConstants.MaxPerItemMultiplier, resolved.GetItemMultiplier(new MongoId(idHigh)));
+        Assert.Empty(resolved.IncludedItems);
+        Assert.Empty(resolved.SpawnpointItemBlacklist);
+        Assert.Equal(1, resolved.LevelCurve.MinLevel);
+        Assert.Equal(1, resolved.LevelCurve.FullLevel);
+        Assert.Equal(1, resolved.LevelCurve.MaxLevel);
+        Assert.Equal(BoobsConstants.BalancedPreset.LevelCurve.PenHighAtMin, resolved.LevelCurve.PenHighAtMin);
+        Assert.True(recorder.Entries.Count(static e => e.Level == "Warning") >= 6);
+    }
+
+    [Fact]
+    public void CuratedCatalogLoader_MalformedDiskCatalogFallsBackToEmbeddedWithoutTouchingDisk()
+    {
+        using TempDir dir = new();
+        string dataDir = Path.Combine(dir.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string diskPath = Path.Combine(dataDir, "ammo_catalog.jsonc");
+        const string broken = """{"catalogVersion": 999, "ammoBoxes": []}""";
+        File.WriteAllText(diskPath, broken, new UTF8Encoding(false));
+
+        List<string> warnings = [];
+        CuratedCatalog loaded = CuratedCatalogLoader.Load(dir.Path, warnings.Add);
+
+        Assert.Equal(broken, File.ReadAllText(diskPath, Encoding.UTF8));
+        Assert.Equal(173, loaded.AmmoBoxes.Length);
+        Assert.Equal(31, loaded.LooseItems.Length);
+        Assert.Single(warnings);
+    }
+
+    [Theory]
+    [InlineData("ammoBoxes", "tier", "99")]
+    [InlineData("ammoBoxes", "tier", "0")]
+    [InlineData("ammoBoxes", "tier", "-1")]
+    [InlineData("looseItems", "category", "42")]
+    [InlineData("looseItems", "category", "0")]
+    [InlineData("looseItems", "tier", "99")]
+    [InlineData("looseItems", "tier", "0")]
+    public void CuratedCatalogLoader_RejectsNumericEnumStringsAndFallsBackToEmbedded(
+        string arrayName,
+        string propertyName,
+        string numericValue)
+    {
+        JsonObject doc = JsonNode.Parse(
+            StripJsoncToJson(ConfigLoader.ReadEmbeddedText(BoobsConstants.EmbeddedDefaultCatalogResourceName)))!.AsObject();
+        doc[arrayName]!.AsArray()[0]!.AsObject()[propertyName] = numericValue;
+        string tampered = doc.ToJsonString();
+
+        Assert.Throws<InvalidDataException>(() => CuratedCatalogLoader.ParseAndValidate(tampered, "tampered.jsonc"));
+
+        using TempDir dir = new();
+        string dataDir = Path.Combine(dir.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string diskPath = Path.Combine(dataDir, "ammo_catalog.jsonc");
+        File.WriteAllText(diskPath, tampered, new UTF8Encoding(false));
+
+        List<string> warnings = [];
+        CuratedCatalog loaded = CuratedCatalogLoader.Load(dir.Path, warnings.Add);
+
+        Assert.Equal(tampered, File.ReadAllText(diskPath, Encoding.UTF8));
+        Assert.Equal(173, loaded.AmmoBoxes.Length);
+        Assert.Single(warnings);
+    }
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+
+    private static string GitShow(string commit, string relativePath)
+    {
+        ProcessStartInfo psi = new("git", $"show {commit}:{relativePath}")
+        {
+            WorkingDirectory = RepoRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start git.");
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+
+        Assert.True(proc.ExitCode == 0, $"git show {commit}:{relativePath} failed ({proc.ExitCode}): {stderr}");
+        return stdout;
+    }
+
+    private static string StripJsoncToJson(string jsonc)
+    {
+        JsonDocumentOptions opts = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+        JsonNode node = JsonNode.Parse(jsonc, nodeOptions: null, opts)
+                        ?? throw new JsonException("JSONC parsed to null.");
+        return node.ToJsonString();
+    }
+
+    private static bool RunPwshTestJson(string json, string schemaFilePath)
+    {
+        string tempJsonPath = Path.Combine(Path.GetTempPath(), $"boobs_schema_test_{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(tempJsonPath, json, new UTF8Encoding(false));
+            string cmd = $"$ErrorActionPreference='SilentlyContinue'; $ok = Test-Json -Path '{tempJsonPath.Replace("'", "''", StringComparison.Ordinal)}' -SchemaFile '{schemaFilePath.Replace("'", "''", StringComparison.Ordinal)}'; if ($ok) {{ exit 0 }} else {{ exit 1 }}";
+            ProcessStartInfo psi = new("pwsh", $"-NoProfile -NonInteractive -Command \"{cmd}\"")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start pwsh.");
+            _ = proc.StandardOutput.ReadToEnd();
+            _ = proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            return proc.ExitCode == 0;
+        }
+        finally
+        {
+            if (File.Exists(tempJsonPath))
+            {
+                File.Delete(tempJsonPath);
+            }
+        }
+    }
+
+    private static void CollectPatterns(JsonElement element, List<string> patterns)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (JsonProperty prop in element.EnumerateObject())
+                {
+                    if (prop.Name == "pattern" && prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        patterns.Add(prop.Value.GetString()!);
+                    }
+                    else
+                    {
+                        CollectPatterns(prop.Value, patterns);
+                    }
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    CollectPatterns(item, patterns);
+                }
+                break;
+        }
+    }
+
+    private static string NormalizeLineEndings(string s) => s.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private sealed class TempDir : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"boobs_test_{Guid.NewGuid():N}");
+
+        public TempDir()
+        {
+            Directory.CreateDirectory(Path);
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path))
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+        }
+    }
+
+    private sealed record LegacyAmmoBoxRecord(string BoxId, string BoxType, string BulletId, int BulletCount);
+    private sealed record LegacyBoxTypesRoot(List<LegacyBoxTypeRecord> Types);
+    private sealed record LegacyBoxTypeRecord(string Type, string BundlePath, int SizeH, int SizeV);
+    private sealed record LegacyTiersRoot(List<LegacyTierCategory> Categories);
+    private sealed record LegacyTierCategory(string Name, string Type, Dictionary<string, List<string>> Tiers);
+    private sealed record LegacyConfigRoot(
+        List<string> SpawnpointItemBlacklist,
+        double GlobalSpawnChanceMultiplier,
+        Dictionary<string, double> CaliberWeightMultipliers,
+        List<LegacyCategoryWeight> CategoryWeightMultipliers);
+    private sealed record LegacyCategoryWeight(string Type, Dictionary<string, double> Multipliers);
+}
+
+public class TestLoggerProxy : DispatchProxy
+{
+    public List<(string Level, string Message)> Entries { get; } = [];
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        if (targetMethod != null && args is { Length: > 0 } && args[0] is string msg)
+        {
+            Entries.Add((targetMethod.Name, msg));
+        }
+
+        Type? ret = targetMethod?.ReturnType;
+        if (ret == null || ret == typeof(void))
+        {
+            return null;
+        }
+
+        return ret.IsValueType ? Activator.CreateInstance(ret) : null;
+    }
+
+    public static (ISptLogger<T> Logger, TestLoggerProxy Recorder) CreateRecording<T>()
+    {
+        ISptLogger<T> proxy = Create<ISptLogger<T>, TestLoggerProxy>();
+        return (proxy, (TestLoggerProxy)(object)proxy);
+    }
+}
