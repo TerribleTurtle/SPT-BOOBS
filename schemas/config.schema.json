@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/feat/spt-4.1-rewrite/schemas/config.schema.json",
+  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.schema.json",
   "title": "BOOBS Configuration Schema (v1)",
   "description": "Configuration schema for BOOBS (Balanced Overhaul Of Bullet Spawns) v4.0.0+ (configVersion 1).",
   "type": "object",
@@ -172,7 +172,7 @@
         "null"
       ],
       "uniqueItems": true,
-      "description": "Baseclass or item template MongoIds that protect a loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when null/omitted).",
+      "description": "Baseclass or item template MongoIds that protect a loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when omitted in config.jsonc; arrays in config.user.jsonc union-merge with base protections, while null in config.user.jsonc clears the blacklist).",
       "items": {
         "$ref": "#/$defs/mongoId"
       }

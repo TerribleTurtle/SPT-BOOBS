@@ -31,7 +31,8 @@
 
   // ===========================================================================
   // 4. OPTIONAL OVERRIDES
-  //    Merged case-insensitively with config.user.jsonc (set a key to null there to clear it).
+  //    - Multiplier maps merge case-insensitively with config.user.jsonc (set a key to null there to clear it).
+  //    - spawnpointItemBlacklist arrays in config.user.jsonc union-merge onto these 4 defaults (null clears it).
   // ===========================================================================
   "mapMultipliers": {},
   "caliberMultipliers": {},

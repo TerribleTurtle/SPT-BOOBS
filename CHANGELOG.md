@@ -15,12 +15,15 @@ SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip`
 ### Added
 - Ship five presets: `Balanced` (default), `Classic` (exact v3.2.1 static parity), `Hardcore`, `Abundant`, and `Custom`.
 - Add solo and FIKA co-op PMC level progression (averaging active human PMC levels while ignoring Headless hosts) with a convex AP ramp for `PenHigh`, `PenVeryHigh`, and rare explosives across a wipe.
-- Auto-discover playable vanilla and modded ammo, grenades, UGL shells, and handheld flares with deterministic 24-hex SHA-256 box IDs and post-load stat tiering, filtering out shrapnel, emplacements, airsoft BBs, and unfireable items.
-- Auto-generate a commented starter `config.user.jsonc` on first server start (never bundled in release zips so updates never wipe user tweaks), alongside per-map/per-caliber/per-item multipliers and optional loose single-round spawnpoint replacement (`includeLooseAmmoSpawnpoints: true`, off by default).
-- Add `release.ps1` for local schema, version, Forge metadata, and POSIX `.zip` verification.
+- Auto-discover playable vanilla and modded ammo (including nested underbarrel launchers/mag adapters up to 4 attachment hops and slug-only modded shotguns), grenades, UGL shells, and handheld flares with deterministic 24-hex SHA-256 box IDs and post-load stat tiering, filtering out shrapnel, emplacements, airsoft BBs, and unfireable items.
+- Populate localized custom box names and short names across every language in `LocaleTable.Global` with automatic English fallback.
+- Auto-generate a commented starter `config.user.jsonc` on first server start (never bundled in release zips so updates never wipe user tweaks), log a startup notice if a legacy v3.2.1 `config.json` is present, and attribute validation warnings directly to `config.user.jsonc` when overrides come from the user file.
+- Add `release.ps1` (schema `$id`, `CHANGELOG.md` version, Forge metadata, and POSIX `.zip` verification) and `mod.watch.jsonc` (`spt-data-diff` SPT upgrade watch profile).
 
 ### Changed
-- Inherit matching vanilla EFT `AMMO_BOX` 3D models and icons for 168 of the 173 classic boxes without mutating vanilla templates.
+- Inherit matching vanilla EFT `AMMO_BOX` 3D models, icons, and inventory grid dimensions for 168 of the 173 classic boxes (preferring matching-grid caliber siblings before mismatched bullet donors and adopting donor `Width`/`Height` on `ExactBulletAnyGrid` so icons never stretch, while preserving curated bullet capacities and leaving vanilla templates unmutated).
+- Automatically re-tier curated boxes at `PostLoad` on non-`Classic` presets when a ballistics/realism mod materially alters live `PenetrationPower` or `Damage`, while keeping `Classic` static weights and unchanged curated tiers untouched.
+- Union-merge `spawnpointItemBlacklist` arrays in `config.user.jsonc` onto the 4 built-in keycard, key, and container protections (`null` clears explicitly), and gate raid box pools strictly to registered box IDs so collided or failed templates never enter world spawns.
 - Preserve all 173 classic v3.2.1 box MongoIDs and keep custom box templates for all playable ammo registered even when `"enabled": false` or `"enableAutoDiscovery": false` (while gating uncurated loot-pool spawning on `enableAutoDiscovery` or `includedItems`) so existing stashes stay safe.
 - Skip unlootable, quest, or unexamined modded `AMMO_BOX` donors and explicitly enforce safe box properties (`ExaminedByDefault`, `Unlootable`, `QuestItem`) on generated boxes.
 - Keep custom boxes off the Flea Market while letting traders buy them and keeping unpacked rounds tradeable.
@@ -32,5 +35,5 @@ SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip`
 - Filter loose-loot matching to root items so weapons and magazines on gun racks are never overwritten.
 - Omit fully excluded tiers from weight denominators (preventing category budget loss when excluding a sole-tier item such as `40x46_M576-SHOT`) while keeping full sibling-count division inside non-empty tiers.
 - Retain active human PMC levels across multi-raid FIKA Headless sessions (6-hour active TTL across all raid lifecycle routes), accept `raidId`/`playerId` payloads, keep host squads intact on `/client/game/start` reconnect, and restore active FIKA servers when solo or secondary FIKA raids end.
-- Classify slugs and utility shells in modded buckshot calibers consistently as `Shell` boxes so modded shotguns never split across `Shell` and `Default` buckets.
+- Classify modded shotgun calibers—including buckshot+slug mixes, `WeapClass == "shotgun"` weapons, and gauge/bore/`.410` slug-only calibers—consistently as `Shell` boxes so modded shotguns never split across `Shell` and `Default` buckets.
 - Retier `5_45x39_BP` (45 pen) from `PenMedium` to `PenHigh`, classify zero-fuze impact grenades as `High`, deduplicate `5_56x45_M856`, add `V40` and `ROP-30_WHITE`, and remap the three unfireable `patron_rsp_*` flare IDs to playable `weapon_rsp30_*` IDs.

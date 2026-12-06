@@ -26,6 +26,7 @@ $testCsprojPath = [System.IO.Path]::Combine($repoRoot, "BOOBS.Tests", "BOOBS.Tes
 $constantsPath = [System.IO.Path]::Combine($repoRoot, "BOOBS", "Core", "BoobsConstants.cs")
 $pluginPath = [System.IO.Path]::Combine($repoRoot, "BOOBS", "BoobsPlugin.cs")
 $readmePath = [System.IO.Path]::Combine($repoRoot, "README.md")
+$changelogPath = [System.IO.Path]::Combine($repoRoot, "CHANGELOG.md")
 $distRootPath = [System.IO.Path]::Combine($repoRoot, "dist")
 $distModPath = [System.IO.Path]::Combine($distRootPath, "SPT_Runtime", "user", "mods", "BOOBS")
 $configJsoncPath = [System.IO.Path]::Combine($repoRoot, "config.jsonc")
@@ -75,6 +76,22 @@ foreach ($pair in @(
     $schemaRaw = [System.IO.File]::ReadAllText($pair.Schema, [System.Text.Encoding]::UTF8)
     if ($schemaRaw -match '\(\?[imsx-]+\)') {
         throw "Non-ECMA-262 inline regex flag found in '$($pair.Schema)'; use standard ECMA-262 character classes."
+    }
+    $schemaDoc = [System.Text.Json.JsonDocument]::Parse($schemaRaw)
+    try {
+        $idProp = [System.Text.Json.JsonElement]::new()
+        $schemaId = if ($schemaDoc.RootElement.TryGetProperty('$id', [ref]$idProp) -and $idProp.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+            $idProp.GetString()
+        } else {
+            ""
+        }
+        $expectedSchemaLeaf = [System.IO.Path]::GetFileName($pair.Schema)
+        $expectedIdPattern = "^https://raw\.githubusercontent\.com/[^/]+/[^/]+/main/schemas/$([regex]::Escape($expectedSchemaLeaf))$"
+        if ($schemaId -notmatch $expectedIdPattern) {
+            throw "Schema '$($pair.Schema)' `$id '$schemaId' must target the 'main' branch ('.../main/schemas/$expectedSchemaLeaf') with zero temporary feature-branch URLs."
+        }
+    } finally {
+        $schemaDoc.Dispose()
     }
     $pureJson = ConvertFrom-JsoncToPureJson -FilePath $pair.Jsonc
     if (-not (Test-Json -Json $pureJson -SchemaFile $pair.Schema)) {
@@ -133,6 +150,14 @@ foreach ($m in $bannerMatches) {
     if ($m.Groups[1].Value -ne $version) {
         throw "README.md references stale startup banner '$($m.Value)' (expected '[BOOBS] Ready v$version')."
     }
+}
+
+if (-not (Test-Path -LiteralPath $changelogPath)) {
+    throw "Required CHANGELOG.md not found at '$changelogPath'."
+}
+$changelogText = [System.IO.File]::ReadAllText($changelogPath, [System.Text.Encoding]::UTF8)
+if ($changelogText -notmatch "(?m)^## \[$([regex]::Escape($version))\](?:\s|$)") {
+    throw "CHANGELOG.md does not contain a matching '## [$version]' release heading."
 }
 
 if (-not $SkipTests) {

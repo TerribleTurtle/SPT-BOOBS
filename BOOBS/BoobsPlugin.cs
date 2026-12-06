@@ -153,7 +153,7 @@ public sealed class BoobsPreSavePlugin : IOnLoad
 
 /// <summary>
 /// Late post-load phase (<c>1,000,000</c> = <see cref="OnLoadOrder.PostLoad"/>):
-/// refreshes auto-discovered bullet tiers after late rebalance mods, attaches
+/// refreshes auto-discovered and modified curated bullet tiers after late rebalance mods, attaches
 /// <see cref="ILooseLootTransformer"/> across all loaded locations, logs config override diagnostics,
 /// and prints a single readiness line. Skipped when <c>enabled: false</c>.
 /// </summary>
@@ -281,8 +281,9 @@ public sealed class BoobsLatePlugin : IOnLoad
             {
                 if (!loadedMapSlugs.Contains(configuredMapKey))
                 {
+                    string mapSource = ConfigLoader.GetMapMultiplierSourceFile(settings, configuredMapKey);
                     logger.Warning(
-                        $"[{BoobsConstants.ModName}] mapMultipliers entry '{configuredMapKey}' in config did not match any loaded location in LocationTable (check spelling or use a valid slug like 'customs', 'streets', 'reserve', 'ground_zero', or a loaded modded map ID).");
+                        $"[{BoobsConstants.ModName}] mapMultipliers entry '{configuredMapKey}' in {mapSource} did not match any loaded location in LocationTable (check spelling or use a valid slug like 'customs', 'streets', 'reserve', 'ground_zero', or a loaded modded map ID).");
                 }
             }
         }
@@ -303,10 +304,11 @@ public sealed class BoobsLatePlugin : IOnLoad
 
             foreach (KeyValuePair<string, double> kv in settings.CaliberMultipliers.OrderBy(static e => e.Key, StringComparer.OrdinalIgnoreCase))
             {
+                string calSource = ConfigLoader.GetCaliberMultiplierSourceFile(settings, kv.Key);
                 if (!knownCalibers.Contains(kv.Key))
                 {
                     logger.Warning(
-                        $"[{BoobsConstants.ModName}] caliberMultipliers entry '{kv.Key}' did not match any hydrated caliber or loose category (check spelling or confirm the modded caliber is loaded).");
+                        $"[{BoobsConstants.ModName}] caliberMultipliers entry '{kv.Key}' in {calSource} did not match any hydrated caliber or loose category (check spelling or confirm the modded caliber is loaded).");
                     continue;
                 }
 
@@ -315,7 +317,7 @@ public sealed class BoobsLatePlugin : IOnLoad
                     logger.Warning(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"[{BoobsConstants.ModName}] caliberMultipliers sets '{kv.Key}' = {kv.Value:0.0###}x, but that category is currently disabled in config."));
+                            $"[{BoobsConstants.ModName}] caliberMultipliers in {calSource} sets '{kv.Key}' = {kv.Value:0.0###}x, but that category is currently disabled in config."));
                 }
             }
         }
@@ -328,15 +330,20 @@ public sealed class BoobsLatePlugin : IOnLoad
         }
 
         List<string> unresolvedIds = [];
+        HashSet<MongoId> activeRequiredIds = [.. settings.IncludedItems, .. settings.ItemMultipliers.Keys];
         foreach (MongoId id in settings.ExcludedItems
                      .Concat(settings.IncludedItems)
                      .Concat(settings.ItemMultipliers.Keys)
                      .Distinct()
                      .OrderBy(static id => id.ToString(), StringComparer.Ordinal))
         {
-            bool known = ammoCatalog.AmmoBoxesByBoxId.ContainsKey(id)
-                || ammoCatalog.AmmoBoxesByBulletId.ContainsKey(id)
-                || ammoCatalog.LooseItemsByItemId.ContainsKey(id);
+            bool known = activeRequiredIds.Contains(id)
+                ? (ammoCatalog.AmmoBoxesByBoxId.ContainsKey(id)
+                    || ammoCatalog.AmmoBoxesByBulletId.ContainsKey(id)
+                    || ammoCatalog.LooseItemsByItemId.ContainsKey(id))
+                : (ammoCatalog.AllTemplateAmmoBoxesByBoxId.ContainsKey(id)
+                    || ammoCatalog.AllTemplateAmmoBoxesByBulletId.ContainsKey(id)
+                    || ammoCatalog.LooseItemsByItemId.ContainsKey(id));
 
             if (!known)
             {

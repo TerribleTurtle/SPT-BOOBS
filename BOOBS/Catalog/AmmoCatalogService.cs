@@ -64,8 +64,17 @@ public interface IAmmoCatalogService
 [Injectable(InjectionType.Singleton)]
 public sealed class AmmoCatalogService : IAmmoCatalogService
 {
+    private const int MaxWeaponSlotTraversalDepth = 4;
+
+    private static readonly MongoId ShotgunBaseclassId = new("5447b6094bdc2dc3278b4567");
     private static readonly MongoId LauncherModBaseclassId = new("55818b014bdc2ddc698b456b");
     private static readonly MongoId AirsoftBbItemId = new("6241c316234b593b5676b637");
+
+    private readonly record struct CuratedBulletBaseline(
+        int PenetrationPower,
+        double TotalDamage,
+        bool IsLightAndSoundShot,
+        AmmoTier BaselineAutoTier);
 
     private static readonly FrozenSet<string> StationaryCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -118,6 +127,7 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
     private readonly List<ResolvedLooseItem> _orderedLooseItems = [];
     private readonly Dictionary<MongoId, int> _boxIndexByBulletId = [];
     private readonly Dictionary<MongoId, int> _allTemplateBoxIndexByBulletId = [];
+    private readonly Dictionary<MongoId, CuratedBulletBaseline> _curatedBulletBaselines = [];
     private readonly Dictionary<MongoId, int> _looseIndexByItemId = [];
     private readonly HashSet<string> _usedBoxKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _usedLooseKeys = new(StringComparer.OrdinalIgnoreCase);
@@ -165,7 +175,8 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             TemplateTraversal traversal = new(items);
             Dictionary<MongoId, double> handbookPrices = BuildHandbookPriceLookup(_templateTable.Handbook);
 
-            var (standardGunAmmo, launcherAmmo) = BuildPlayableAmmoReferenceSets(items, traversal);
+            var (standardGunAmmo, launcherAmmo, rawShotgunWeaponCalibers, shotgunOnlyGunAmmo) =
+                BuildPlayableAmmoReferenceSets(items, traversal);
 
             int newBoxes = 0;
             int newLoose = 0;
@@ -178,7 +189,7 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     continue;
                 }
 
-                if (!items.ContainsKey(curated.BulletId))
+                if (!items.TryGetValue(curated.BulletId, out TemplateItem? curatedBulletTpl))
                 {
                     _logger.Warning(
                         $"[{BoobsConstants.ModName}] Curated bullet '{curated.Key}' ({curated.BulletId}) was not found in TemplateTable.Items.");
@@ -186,17 +197,19 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                 }
 
                 MongoId boxId = _idGenerator.GetOrAssignBoxId(curated.BulletId, items);
-                AddBoxLocked(
-                    new ResolvedAmmoBox(
-                        Key: curated.Key,
-                        BoxMongoId: boxId,
-                        BulletId: curated.BulletId,
-                        Caliber: curated.Caliber,
-                        BoxType: curated.BoxType,
-                        BulletCount: curated.BulletCount,
-                        Tier: curated.Tier,
-                        IsCurated: true),
-                    includeInActiveLootPool: true);
+                ResolvedAmmoBox curatedResolved = new(
+                    Key: curated.Key,
+                    BoxMongoId: boxId,
+                    BulletId: curated.BulletId,
+                    Caliber: curated.Caliber,
+                    BoxType: curated.BoxType,
+                    BulletCount: curated.BulletCount,
+                    Tier: curated.Tier,
+                    IsCurated: true);
+                _curatedBulletBaselines[curated.BulletId] = CaptureCuratedBulletBaseline(
+                    curatedBulletTpl,
+                    curatedResolved.CategoryType);
+                AddBoxLocked(curatedResolved, includeInActiveLootPool: true);
                 newBoxes++;
             }
 
@@ -230,6 +243,11 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             HashSet<MongoId> playableAmmoIds = [];
             HashSet<MongoId> rejectedAmmoIds = [];
             HashSet<string> shotgunCalibers = new(StringComparer.OrdinalIgnoreCase);
+            foreach (string rawShotgunCal in rawShotgunWeaponCalibers)
+            {
+                shotgunCalibers.Add(ResolveCanonicalCaliber(rawShotgunCal));
+            }
+
             List<(MongoId Id, TemplateItem Tpl, bool ExplicitlyIncluded)> uncuratedPlayableAmmo = [];
 
             foreach (var (id, tpl) in items.OrderBy(static kv => kv.Key))
@@ -251,10 +269,13 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
                 playableAmmoIds.Add(id);
 
-                if (string.Equals(tpl.Properties?.AmmoType, "buckshot", StringComparison.OrdinalIgnoreCase))
+                string rawCal = tpl.Properties?.Caliber?.Trim() ?? string.Empty;
+                string canonicalCal = ResolveCanonicalCaliber(rawCal);
+                if (string.Equals(tpl.Properties?.AmmoType, "buckshot", StringComparison.OrdinalIgnoreCase)
+                    || shotgunOnlyGunAmmo.Contains(id)
+                    || HasShotgunCaliberHint(rawCal, canonicalCal))
                 {
-                    string rawCal = tpl.Properties?.Caliber?.Trim() ?? string.Empty;
-                    shotgunCalibers.Add(ResolveCanonicalCaliber(rawCal));
+                    shotgunCalibers.Add(canonicalCal);
                 }
 
                 if (_allTemplateBoxIndexByBulletId.ContainsKey(id) || _looseIndexByItemId.ContainsKey(id))
@@ -385,6 +406,8 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
     {
         lock (_sync)
         {
+            ResolvedSettings settings = _configProvider.Settings;
+            bool allowCuratedRetier = settings.Preset != PresetName.Classic;
             Dictionary<MongoId, TemplateItem> items = _templateTable.Items;
             int updatedCount = 0;
             bool snapshotDirty = false;
@@ -392,9 +415,19 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             for (int i = 0; i < _allTemplateBoxes.Count; i++)
             {
                 ResolvedAmmoBox current = _allTemplateBoxes[i];
-                if (current.IsCurated || !items.TryGetValue(current.BulletId, out TemplateItem? tpl))
+                if (!items.TryGetValue(current.BulletId, out TemplateItem? tpl))
                 {
                     continue;
+                }
+
+                if (current.IsCurated)
+                {
+                    if (!allowCuratedRetier
+                        || !_curatedBulletBaselines.TryGetValue(current.BulletId, out CuratedBulletBaseline baseline)
+                        || !HasMaterialBallisticsChange(baseline, tpl, current.CategoryType))
+                    {
+                        continue;
+                    }
                 }
 
                 AmmoTier refreshedTier = AmmoTierClassifier.ClassifyAmmoTier(tpl, current.CategoryType);
@@ -512,14 +545,25 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
         Volatile.Write(ref _snapshot, next);
     }
 
-    private static (HashSet<MongoId> StandardGunAmmo, HashSet<MongoId> LauncherAmmo) BuildPlayableAmmoReferenceSets(
-        Dictionary<MongoId, TemplateItem> items,
-        TemplateTraversal traversal)
+    private static (
+        HashSet<MongoId> StandardGunAmmo,
+        HashSet<MongoId> LauncherAmmo,
+        HashSet<string> ShotgunWeaponCalibers,
+        HashSet<MongoId> ShotgunOnlyGunAmmo)
+        BuildPlayableAmmoReferenceSets(
+            Dictionary<MongoId, TemplateItem> items,
+            TemplateTraversal traversal)
     {
         HashSet<MongoId> standardGunAmmo = [];
         HashSet<MongoId> launcherAmmo = [];
+        HashSet<string> shotgunWeaponCalibers = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<MongoId> shotgunGunAmmo = [];
+        HashSet<MongoId> nonShotgunGunAmmo = [];
         Dictionary<MongoId, bool> compatibleMagazines = [];
+        HashSet<MongoId> shotgunMagazines = [];
+        HashSet<MongoId> nonShotgunMagazines = [];
         HashSet<MongoId> compatibleLauncherMods = [];
+        Dictionary<(MongoId ModId, bool IsLauncher, bool IsShotgun), int> visitedModMinDepth = [];
 
         foreach (var (weaponId, weaponTpl) in items)
         {
@@ -541,60 +585,47 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
             bool isLauncherWeapon = traversal.IsDescendantOf(weaponId, BoobsConstants.GrenadeLauncherBaseclassId)
                 || string.Equals(props?.WeapClass, "grenadeLauncher", StringComparison.OrdinalIgnoreCase);
+            bool isShotgunWeapon = !isLauncherWeapon
+                && (traversal.IsDescendantOf(weaponId, ShotgunBaseclassId)
+                    || string.Equals(props?.WeapClass, "shotgun", StringComparison.OrdinalIgnoreCase));
+
+            if (isShotgunWeapon)
+            {
+                if (!string.IsNullOrWhiteSpace(props?.AmmoCaliber))
+                {
+                    shotgunWeaponCalibers.Add(props.AmmoCaliber.Trim());
+                }
+
+                if (!string.IsNullOrWhiteSpace(props?.Caliber))
+                {
+                    shotgunWeaponCalibers.Add(props.Caliber.Trim());
+                }
+            }
 
             HashSet<MongoId> targetAmmoSet = isLauncherWeapon ? launcherAmmo : standardGunAmmo;
+            HashSet<MongoId>? classAmmoSet = isLauncherWeapon
+                ? null
+                : (isShotgunWeapon ? shotgunGunAmmo : nonShotgunGunAmmo);
 
-            CollectSlotFilterAmmo(props?.Chambers, items, traversal, targetAmmoSet);
-            CollectSlotFilterAmmo(props?.Cartridges, items, traversal, targetAmmoSet);
+            CollectSlotFilterAmmo(props?.Chambers, items, traversal, targetAmmoSet, classAmmoSet);
+            CollectSlotFilterAmmo(props?.Cartridges, items, traversal, targetAmmoSet, classAmmoSet);
 
-            if (props?.Slots == null)
-            {
-                continue;
-            }
-
-            foreach (Slot slot in props.Slots)
-            {
-                if (slot?.Properties?.Filters == null)
-                {
-                    continue;
-                }
-
-                foreach (SlotFilter filter in slot.Properties.Filters)
-                {
-                    if (filter?.Filter == null)
-                    {
-                        continue;
-                    }
-
-                    foreach (MongoId candidateId in filter.Filter)
-                    {
-                        if (!items.TryGetValue(candidateId, out TemplateItem? candidateTpl))
-                        {
-                            continue;
-                        }
-
-                        if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.MagazineBaseclassId))
-                        {
-                            if (compatibleMagazines.TryGetValue(candidateId, out bool existingLauncherOnly))
-                            {
-                                compatibleMagazines[candidateId] = existingLauncherOnly && isLauncherWeapon;
-                            }
-                            else
-                            {
-                                compatibleMagazines[candidateId] = isLauncherWeapon;
-                            }
-                        }
-                        else if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, LauncherModBaseclassId))
-                        {
-                            compatibleLauncherMods.Add(candidateId);
-                        }
-                        else if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
-                        {
-                            targetAmmoSet.Add(candidateId);
-                        }
-                    }
-                }
-            }
+            WalkWeaponAttachmentSlots(
+                props?.Slots,
+                items,
+                traversal,
+                isLauncherWeapon,
+                isShotgunWeapon,
+                depth: 1,
+                visitedModMinDepth,
+                compatibleMagazines,
+                shotgunMagazines,
+                nonShotgunMagazines,
+                compatibleLauncherMods,
+                standardGunAmmo,
+                launcherAmmo,
+                shotgunGunAmmo,
+                nonShotgunGunAmmo);
         }
 
         foreach (var (magId, isLauncherOnlyMag) in compatibleMagazines)
@@ -613,6 +644,21 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             HashSet<MongoId> targetAmmoSet = isLauncherOnlyMag ? launcherAmmo : standardGunAmmo;
             CollectSlotFilterAmmo(magProps?.Cartridges, items, traversal, targetAmmoSet);
             CollectSlotFilterAmmo(magProps?.Chambers, items, traversal, targetAmmoSet);
+
+            if (!isLauncherOnlyMag)
+            {
+                if (shotgunMagazines.Contains(magId))
+                {
+                    CollectSlotFilterAmmo(magProps?.Cartridges, items, traversal, shotgunGunAmmo);
+                    CollectSlotFilterAmmo(magProps?.Chambers, items, traversal, shotgunGunAmmo);
+                }
+
+                if (nonShotgunMagazines.Contains(magId))
+                {
+                    CollectSlotFilterAmmo(magProps?.Cartridges, items, traversal, nonShotgunGunAmmo);
+                    CollectSlotFilterAmmo(magProps?.Chambers, items, traversal, nonShotgunGunAmmo);
+                }
+            }
         }
 
         foreach (MongoId launcherModId in compatibleLauncherMods)
@@ -626,14 +672,169 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             CollectSlotFilterAmmo(modTpl.Properties?.Cartridges, items, traversal, launcherAmmo);
         }
 
-        return (standardGunAmmo, launcherAmmo);
+        shotgunGunAmmo.ExceptWith(nonShotgunGunAmmo);
+        return (standardGunAmmo, launcherAmmo, shotgunWeaponCalibers, shotgunGunAmmo);
+    }
+
+    private static void WalkWeaponAttachmentSlots(
+        IEnumerable<Slot>? slots,
+        Dictionary<MongoId, TemplateItem> items,
+        TemplateTraversal traversal,
+        bool isLauncherWeapon,
+        bool isShotgunWeapon,
+        int depth,
+        Dictionary<(MongoId ModId, bool IsLauncher, bool IsShotgun), int> visitedModMinDepth,
+        Dictionary<MongoId, bool> compatibleMagazines,
+        HashSet<MongoId> shotgunMagazines,
+        HashSet<MongoId> nonShotgunMagazines,
+        HashSet<MongoId> compatibleLauncherMods,
+        HashSet<MongoId> standardGunAmmo,
+        HashSet<MongoId> launcherAmmo,
+        HashSet<MongoId> shotgunGunAmmo,
+        HashSet<MongoId> nonShotgunGunAmmo)
+    {
+        if (slots == null || depth > MaxWeaponSlotTraversalDepth)
+        {
+            return;
+        }
+
+        HashSet<MongoId> targetAmmoSet = isLauncherWeapon ? launcherAmmo : standardGunAmmo;
+        HashSet<MongoId>? classAmmoSet = isLauncherWeapon
+            ? null
+            : (isShotgunWeapon ? shotgunGunAmmo : nonShotgunGunAmmo);
+
+        foreach (Slot slot in slots)
+        {
+            if (slot?.Properties?.Filters == null)
+            {
+                continue;
+            }
+
+            foreach (SlotFilter filter in slot.Properties.Filters)
+            {
+                if (filter?.Filter == null)
+                {
+                    continue;
+                }
+
+                foreach (MongoId candidateId in filter.Filter)
+                {
+                    if (!items.TryGetValue(candidateId, out TemplateItem? candidateTpl))
+                    {
+                        continue;
+                    }
+
+                    TemplateItemProperties? candProps = candidateTpl.Properties;
+                    if (candProps?.Unlootable == true)
+                    {
+                        continue;
+                    }
+
+                    if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.MagazineBaseclassId))
+                    {
+                        if (compatibleMagazines.TryGetValue(candidateId, out bool existingLauncherOnly))
+                        {
+                            compatibleMagazines[candidateId] = existingLauncherOnly && isLauncherWeapon;
+                        }
+                        else
+                        {
+                            compatibleMagazines[candidateId] = isLauncherWeapon;
+                        }
+
+                        if (!isLauncherWeapon)
+                        {
+                            if (isShotgunWeapon)
+                            {
+                                shotgunMagazines.Add(candidateId);
+                            }
+                            else
+                            {
+                                nonShotgunMagazines.Add(candidateId);
+                            }
+                        }
+                    }
+                    else if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, LauncherModBaseclassId))
+                    {
+                        compatibleLauncherMods.Add(candidateId);
+                        if (depth < MaxWeaponSlotTraversalDepth
+                            && candProps?.Slots != null
+                            && TryEnterAttachmentAtDepth(visitedModMinDepth, (candidateId, true, false), depth))
+                        {
+                            WalkWeaponAttachmentSlots(
+                                candProps.Slots,
+                                items,
+                                traversal,
+                                isLauncherWeapon: true,
+                                isShotgunWeapon: false,
+                                depth: depth + 1,
+                                visitedModMinDepth,
+                                compatibleMagazines,
+                                shotgunMagazines,
+                                nonShotgunMagazines,
+                                compatibleLauncherMods,
+                                standardGunAmmo,
+                                launcherAmmo,
+                                shotgunGunAmmo,
+                                nonShotgunGunAmmo);
+                        }
+                    }
+                    else if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
+                    {
+                        targetAmmoSet.Add(candidateId);
+                        classAmmoSet?.Add(candidateId);
+                    }
+                    else
+                    {
+                        CollectSlotFilterAmmo(candProps?.Chambers, items, traversal, targetAmmoSet, classAmmoSet);
+                        CollectSlotFilterAmmo(candProps?.Cartridges, items, traversal, targetAmmoSet, classAmmoSet);
+
+                        if (depth < MaxWeaponSlotTraversalDepth
+                            && candProps?.Slots != null
+                            && TryEnterAttachmentAtDepth(visitedModMinDepth, (candidateId, isLauncherWeapon, isShotgunWeapon), depth))
+                        {
+                            WalkWeaponAttachmentSlots(
+                                candProps.Slots,
+                                items,
+                                traversal,
+                                isLauncherWeapon,
+                                isShotgunWeapon,
+                                depth: depth + 1,
+                                visitedModMinDepth,
+                                compatibleMagazines,
+                                shotgunMagazines,
+                                nonShotgunMagazines,
+                                compatibleLauncherMods,
+                                standardGunAmmo,
+                                launcherAmmo,
+                                shotgunGunAmmo,
+                                nonShotgunGunAmmo);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool TryEnterAttachmentAtDepth(
+        Dictionary<(MongoId ModId, bool IsLauncher, bool IsShotgun), int> visitedModMinDepth,
+        (MongoId ModId, bool IsLauncher, bool IsShotgun) key,
+        int depth)
+    {
+        if (visitedModMinDepth.TryGetValue(key, out int prevDepth) && prevDepth <= depth)
+        {
+            return false;
+        }
+
+        visitedModMinDepth[key] = depth;
+        return true;
     }
 
     private static void CollectSlotFilterAmmo(
         IEnumerable<Slot>? slots,
         Dictionary<MongoId, TemplateItem> items,
         TemplateTraversal traversal,
-        HashSet<MongoId> targetAmmoSet)
+        HashSet<MongoId> targetAmmoSet,
+        HashSet<MongoId>? secondaryAmmoSet = null)
     {
         if (slots == null)
         {
@@ -660,10 +861,74 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                         && traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
                     {
                         targetAmmoSet.Add(candidateId);
+                        secondaryAmmoSet?.Add(candidateId);
                     }
                 }
             }
         }
+    }
+
+    private static CuratedBulletBaseline CaptureCuratedBulletBaseline(
+        TemplateItem tpl,
+        AmmoCategoryType categoryType)
+    {
+        TemplateItemProperties? props = tpl.Properties;
+        int pen = props?.PenetrationPower ?? 0;
+        double damage = props?.Damage ?? 0.0;
+        double projectiles = categoryType == AmmoCategoryType.Shell
+            ? Math.Max(1.0, props?.ProjectileCount ?? props?.BuckshotBullets ?? 1.0)
+            : 1.0;
+        bool isLightAndSound = props?.IsLightAndSoundShot == true;
+        AmmoTier baselineAutoTier = AmmoTierClassifier.ClassifyAmmoTier(tpl, categoryType);
+        return new CuratedBulletBaseline(pen, damage * projectiles, isLightAndSound, baselineAutoTier);
+    }
+
+    private static bool HasMaterialBallisticsChange(
+        CuratedBulletBaseline baseline,
+        TemplateItem liveTpl,
+        AmmoCategoryType categoryType)
+    {
+        CuratedBulletBaseline live = CaptureCuratedBulletBaseline(liveTpl, categoryType);
+        int penDelta = Math.Abs(live.PenetrationPower - baseline.PenetrationPower);
+        double totalDamageDelta = Math.Abs(live.TotalDamage - baseline.TotalDamage);
+        bool flashChanged = live.IsLightAndSoundShot != baseline.IsLightAndSoundShot;
+
+        bool crossedTierBoundary = live.BaselineAutoTier != baseline.BaselineAutoTier
+            && (penDelta >= 1 || totalDamageDelta >= 1.0 || flashChanged);
+        bool majorStatRework = penDelta >= 5 || totalDamageDelta >= 15.0 || flashChanged;
+        return crossedTierBoundary || majorStatRework;
+    }
+
+    private static bool HasShotgunCaliberHint(string rawCaliber, string canonicalCaliber) =>
+        ContainsShotgunCaliberToken(rawCaliber) || ContainsShotgunCaliberToken(canonicalCaliber);
+
+    private static bool ContainsShotgunCaliberToken(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        string trimmed = value.Trim();
+        if (trimmed.Contains("gauge", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Contains("bore", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Contains("shotgun", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Contains("410", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (trimmed.EndsWith("ga", StringComparison.OrdinalIgnoreCase) && trimmed.Length >= 3)
+        {
+            return char.IsAsciiDigit(trimmed[^3]);
+        }
+
+        if ((trimmed[^1] is 'g' or 'G') && trimmed.Length >= 2)
+        {
+            return char.IsAsciiDigit(trimmed[^2]);
+        }
+
+        return false;
     }
 
     private static bool IsAutoEligiblePlayableAmmo(

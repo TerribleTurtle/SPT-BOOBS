@@ -3,9 +3,12 @@ using System.Text;
 using BOOBS.Catalog;
 using BOOBS.Core;
 using BOOBS.Features;
+using BOOBS.Loot;
 using BOOBS.Tests.Fixtures;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
+using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Utils.Json;
 using IoPath = System.IO.Path;
 
 namespace BOOBS.Tests;
@@ -448,6 +451,7 @@ public sealed class CatalogAndBoxGenerationTests
         CustomAmmoBoxService boxSvc = new(
             catalogSvc,
             env.TemplateTable,
+            env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
             boxLogger);
@@ -554,6 +558,7 @@ public sealed class CatalogAndBoxGenerationTests
         CustomAmmoBoxService boxSvc = new(
             catalogSvc,
             env.TemplateTable,
+            env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
             boxLogger);
@@ -587,10 +592,19 @@ public sealed class CatalogAndBoxGenerationTests
             Assert.True(env.TemplateTable.Items.TryGetValue(curated.BoxMongoId, out TemplateItem? customTpl));
             RegisteredBoxRecord rec = boxSvc.RegisteredBoxesById[curated.BoxMongoId];
             BoxTypeDefinition boxTypeDef = catalogSvc.CuratedCatalog.BoxTypes[curated.BoxType];
+            var donorSnap = donorSnapshots[rec.DonorTemplateId];
+            int expectedWidth = rec.MatchKind == DonorMatchKind.FallbackBoxTypeBundle
+                ? boxTypeDef.Width
+                : donorSnap.Width!.Value;
+            int expectedHeight = rec.MatchKind == DonorMatchKind.FallbackBoxTypeBundle
+                ? boxTypeDef.Height
+                : donorSnap.Height!.Value;
 
             Assert.Equal(BoobsConstants.AmmoBoxBaseclassId, customTpl.Parent);
-            Assert.Equal(boxTypeDef.Width, customTpl.Properties!.Width);
-            Assert.Equal(boxTypeDef.Height, customTpl.Properties.Height);
+            Assert.Equal(expectedWidth, customTpl.Properties!.Width);
+            Assert.Equal(expectedHeight, customTpl.Properties.Height);
+            Assert.Equal(expectedWidth, rec.Width);
+            Assert.Equal(expectedHeight, rec.Height);
             Assert.False(customTpl.Properties.CanSellOnRagfair);
             Assert.False(env.TemplateTable.Prices.ContainsKey(curated.BoxMongoId));
             Assert.Equal(BoobsConstants.CustomBoxHandbookPriceRoubles, hbPriceById[curated.BoxMongoId]);
@@ -606,7 +620,6 @@ public sealed class CatalogAndBoxGenerationTests
             Assert.DoesNotContain("_damaged", customTpl.Properties.Prefab!.Path, StringComparison.OrdinalIgnoreCase);
 
             // Fresh clone references vs donor
-            var donorSnap = donorSnapshots[rec.DonorTemplateId];
             Assert.NotSame(donorSnap.PrefabRef, customTpl.Properties.Prefab);
             Assert.NotSame(donorSnap.FirstSlotRef, slot);
             Assert.NotSame(donorSnap.FirstFilterRef, filter);
@@ -669,7 +682,7 @@ public sealed class CatalogAndBoxGenerationTests
         var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
 
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
-        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleService, env.CustomItemService, boxLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
 
         // Pass 1 (499,950): all playable boxes (173 curated + 2 playable modded) are registered for Stash save safety,
         // while active loot catalog only exposes curated + explicitly included (via BoxMongoId).
@@ -813,7 +826,7 @@ public sealed class CatalogAndBoxGenerationTests
         var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
 
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
-        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleService, env.CustomItemService, boxLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
 
         catalogSvc.HydrateOrCatchUp();
         boxSvc.RegisterPendingBoxes();
@@ -837,7 +850,7 @@ public sealed class CatalogAndBoxGenerationTests
         fallbackDonor.Properties.ExaminedByDefault = false;
 
         AmmoCatalogService fallbackCatalog = new(configProvider, fallbackEnv.TemplateTable, catLogger);
-        CustomAmmoBoxService fallbackBoxSvc = new(fallbackCatalog, fallbackEnv.TemplateTable, fallbackEnv.LocaleService, fallbackEnv.CustomItemService, boxLogger);
+        CustomAmmoBoxService fallbackBoxSvc = new(fallbackCatalog, fallbackEnv.TemplateTable, fallbackEnv.LocaleTable, fallbackEnv.LocaleService, fallbackEnv.CustomItemService, boxLogger);
         fallbackCatalog.HydrateOrCatchUp();
         BoxRegistrationSummary fallbackSummary = fallbackBoxSvc.RegisterPendingBoxes();
 
@@ -848,5 +861,498 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.True(bpCreated.Properties!.ExaminedByDefault);
         Assert.False(bpCreated.Properties.Unlootable);
         Assert.False(bpCreated.Properties.QuestItem);
+    }
+
+    // =========================================================================
+    // 7. WAVE 4.2 REGRESSION TESTS (GRID STRETCH, MULTI-LOCALE, BALLISTICS RETIER, RECURSIVE/SHOTGUN DISCOVERY)
+    // =========================================================================
+
+    [Fact]
+    public void CustomAmmoBoxService_GridMatching_PrefersCaliberSiblingMatchingGridOverMismatchedBulletDonor_AndAdoptsDonorGridOnExactBulletAnyGrid()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+
+        // Case 1: CaliberGridTest has two 1x1 (Medium, StackMaxSize=30) bullets:
+        //   - modBulletA has ONLY a 2x1 exact-bullet donor, while sibling modBulletSib has a 1x1 donor.
+        //   - modBulletA MUST prefer CaliberSiblingMatchingGrid (1x1) over mismatched ExactBulletAnyGrid (2x1).
+        MongoId modBulletA = new("e40000000000000000000001");
+        MongoId modBulletSib = new("e40000000000000000000002");
+        MongoId gun1 = new("e40000000000000000000003");
+        env.AddAmmoTemplate(modBulletA, "patron_grid_a", "CaliberGridTest", 35, 60.0, handbookPrice: 500.0, stackMaxSize: 30);
+        env.AddAmmoTemplate(modBulletSib, "patron_grid_sib", "CaliberGridTest", 25, 60.0, handbookPrice: 400.0, stackMaxSize: 30);
+        env.AddWeaponTemplate(gun1, "weapon_grid_1", "CaliberGridTest", chamberAmmoIds: [modBulletA, modBulletSib]);
+
+        TemplateItem wideExactDonorA = env.AddAmmoBoxTemplate(
+            new MongoId("e40000000000000000000011"),
+            "item_box_grid_a_2x1",
+            modBulletA,
+            maxCount: 30,
+            width: 2,
+            height: 1,
+            bundlePath: "assets/mod/grid_a_2x1.bundle");
+        wideExactDonorA.Properties!.ExaminedByDefault = true;
+
+        TemplateItem matchingSibDonor = env.AddAmmoBoxTemplate(
+            new MongoId("e40000000000000000000012"),
+            "item_box_grid_sib_1x1",
+            modBulletSib,
+            maxCount: 30,
+            width: 1,
+            height: 1,
+            bundlePath: "assets/mod/grid_sib_1x1.bundle");
+        matchingSibDonor.Properties!.ExaminedByDefault = true;
+
+        // Case 2: CaliberOnlyWide has a 1x1 (Medium, StackMaxSize=30) bullet whose ONLY donor is 2x1 (no 1x1 sibling exists).
+        //   - Falls back to ExactBulletAnyGrid AND adopts the donor's 2x1 Width/Height so the icon never stretches,
+        //     while keeping BulletCount intact!
+        MongoId modBulletWideOnly = new("e40000000000000000000004");
+        MongoId gun2 = new("e40000000000000000000005");
+        env.AddAmmoTemplate(modBulletWideOnly, "patron_wide_only", "CaliberOnlyWide", 30, 65.0, handbookPrice: 550.0, stackMaxSize: 30);
+        env.AddWeaponTemplate(gun2, "weapon_grid_2", "CaliberOnlyWide", chamberAmmoIds: [modBulletWideOnly]);
+
+        TemplateItem wideOnlyDonor = env.AddAmmoBoxTemplate(
+            new MongoId("e40000000000000000000013"),
+            "item_box_wide_only_2x1",
+            modBulletWideOnly,
+            maxCount: 15,
+            width: 2,
+            height: 1,
+            bundlePath: "assets/mod/wide_only_2x1.bundle");
+        wideOnlyDonor.Properties!.ExaminedByDefault = true;
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
+        var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
+        var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
+
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
+
+        catalogSvc.HydrateOrCatchUp();
+        boxSvc.RegisterPendingBoxes();
+
+        // Verify Case 1: CaliberSiblingMatchingGrid beat mismatched ExactBulletAnyGrid
+        MongoId boxAId = catalogSvc.AmmoBoxesByBulletId[modBulletA].BoxMongoId;
+        RegisteredBoxRecord recA = boxSvc.RegisteredBoxesById[boxAId];
+        TemplateItem tplA = env.TemplateTable.Items[boxAId];
+        Assert.Equal(DonorMatchKind.CaliberSiblingMatchingGrid, recA.MatchKind);
+        Assert.Equal("assets/mod/grid_sib_1x1.bundle", recA.PrefabPath);
+        Assert.Equal(1, recA.Width);
+        Assert.Equal(1, recA.Height);
+        Assert.Equal(1, tplA.Properties!.Width);
+        Assert.Equal(1, tplA.Properties.Height);
+
+        // Verify Case 2: ExactBulletAnyGrid adopted donor 2x1 Width/Height while preserving 30-round BulletCount
+        ResolvedAmmoBox resolvedWide = catalogSvc.AmmoBoxesByBulletId[modBulletWideOnly];
+        RegisteredBoxRecord recWide = boxSvc.RegisteredBoxesById[resolvedWide.BoxMongoId];
+        TemplateItem tplWide = env.TemplateTable.Items[resolvedWide.BoxMongoId];
+        Assert.Equal(DonorMatchKind.ExactBulletAnyGrid, recWide.MatchKind);
+        Assert.Equal("assets/mod/wide_only_2x1.bundle", recWide.PrefabPath);
+        Assert.Equal(2, recWide.Width);
+        Assert.Equal(1, recWide.Height);
+        Assert.Equal(2, tplWide.Properties!.Width);
+        Assert.Equal(1, tplWide.Properties.Height);
+        Assert.Equal(30, tplWide.Properties.StackSlots!.Single().MaxCount);
+    }
+
+    [Fact]
+    public void CustomAmmoBoxService_MultiLocaleRegistration_PopulatesAllGlobalLocalesWithLocalizedNamesAndEnglishFallback()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        CuratedAmmoBox bt545 = CuratedCatalogLoader.LoadEmbeddedDefault().AmmoBoxesByKey["5_45x39_BT"];
+        CuratedAmmoBox buck12 = CuratedCatalogLoader.LoadEmbeddedDefault().AmmoBoxesByKey["12x70_7BUCK"];
+
+        MongoId modEnOnlyBullet = new("e50000000000000000000001");
+        MongoId modGun = new("e50000000000000000000002");
+        env.AddAmmoTemplate(
+            modEnOnlyBullet,
+            "patron_65_en_only",
+            "Caliber65Creedmoor",
+            penetrationPower: 42,
+            damage: 68.0,
+            handbookPrice: 700.0,
+            localeName: "6.5mm Creedmoor AP",
+            localeShortName: "6.5 AP");
+        env.AddWeaponTemplate(modGun, "weapon_65_locale", "Caliber65Creedmoor", chamberAmmoIds: [modEnOnlyBullet]);
+
+        // Ensure English 12x70 buckshot has realistic EFT name for German non-digit fallback check
+        env.EnglishLocales[$"{buck12.BulletId} Name"] = "12/70 7mm buckshot";
+        env.EnglishLocales[$"{buck12.BulletId} ShortName"] = "7mm";
+
+        // Register Russian, Chinese, German in both Languages and Global, French ONLY in Global (missing from Languages),
+        // and a broken locale lazy loader that throws to verify fault tolerance.
+        env.LocaleTable.Languages["ru"] = "Русский";
+        env.LocaleTable.Languages["ch"] = "Chinese";
+        env.LocaleTable.Languages["ge"] = "German";
+        env.LocaleTable.Languages["broken"] = "Broken";
+
+        env.LocaleTable.Global["ru"] = new LazyLoad<GlobalLocaleDictionary>(() => new GlobalLocaleDictionary
+        {
+            [$"{bt545.BulletId} Name"] = "5.45x39мм БТ гс",
+            [$"{bt545.BulletId} ShortName"] = "БТ",
+            [$"{modEnOnlyBullet} Name"] = "   ", // whitespace must fall back to English
+            [$"{modEnOnlyBullet} ShortName"] = ""
+        }, false);
+
+        env.LocaleTable.Global["ch"] = new LazyLoad<GlobalLocaleDictionary>(() => new GlobalLocaleDictionary
+        {
+            [$"{bt545.BulletId} Name"] = "5.45x39毫米 BT",
+            [$"{bt545.BulletId} ShortName"] = "BT"
+        }, false);
+
+        env.LocaleTable.Global["ge"] = new LazyLoad<GlobalLocaleDictionary>(() => new GlobalLocaleDictionary
+        {
+            [$"{buck12.BulletId} Name"] = "Kaliber 12 7mm Postenschrot",
+            [$"{buck12.BulletId} ShortName"] = "7mm"
+        }, false);
+
+        env.LocaleTable.Global["fr"] = new LazyLoad<GlobalLocaleDictionary>(() => new GlobalLocaleDictionary(), false);
+
+        env.LocaleTable.Global["broken"] = new LazyLoad<GlobalLocaleDictionary>(
+            () => throw new InvalidDataException("Simulated corrupted locale JSON"),
+            false);
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
+        var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
+        var (boxLogger, boxRecorder) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
+
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
+
+        catalogSvc.HydrateOrCatchUp();
+        BoxRegistrationSummary summary = boxSvc.RegisterPendingBoxes();
+        Assert.Equal(174, summary.NewlyRegisteredCount);
+
+        MongoId modBoxId = catalogSvc.AmmoBoxesByBulletId[modEnOnlyBullet].BoxMongoId;
+
+        GlobalLocaleDictionary ruDb = env.LocaleTable.Global["ru"].Value!;
+        Assert.Equal("Cardboard box holding 5.45x39мм БТ гс rounds.", ruDb[$"{bt545.BoxMongoId} Name"]);
+        Assert.Equal("БТ - 5.45x39", ruDb[$"{bt545.BoxMongoId} ShortName"]);
+        Assert.Equal("Cardboard box holding 6.5mm Creedmoor AP rounds.", ruDb[$"{modBoxId} Name"]);
+        Assert.Equal("6.5 AP - 6.5", ruDb[$"{modBoxId} ShortName"]);
+
+        GlobalLocaleDictionary chDb = env.LocaleTable.Global["ch"].Value!;
+        Assert.Equal("Cardboard box holding 5.45x39毫米 BT rounds.", chDb[$"{bt545.BoxMongoId} Name"]);
+        Assert.Equal("BT - 5.45x39", chDb[$"{bt545.BoxMongoId} ShortName"]);
+
+        GlobalLocaleDictionary geDb = env.LocaleTable.Global["ge"].Value!;
+        Assert.Equal("Cardboard box holding Kaliber 12 7mm Postenschrot rounds.", geDb[$"{buck12.BoxMongoId} Name"]);
+        Assert.Equal("7mm - 12/70", geDb[$"{buck12.BoxMongoId} ShortName"]);
+
+        // French (present only in LocaleTable.Global, absent from LocaleTable.Languages) still gets English fallback!
+        GlobalLocaleDictionary frDb = env.LocaleTable.Global["fr"].Value!;
+        Assert.Equal("Cardboard box holding 6.5mm Creedmoor AP rounds.", frDb[$"{modBoxId} Name"]);
+        Assert.Equal("6.5 AP - 6.5", frDb[$"{modBoxId} ShortName"]);
+
+        Assert.Contains(boxRecorder.Entries, static e => e.Level == "Warning" && e.Message.Contains("broken", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [SptDataFact]
+    public void CustomAmmoBoxService_LiveSptData_MultiLocaleGlobal_PopulatesRealRussianChineseAndGermanLocales()
+    {
+        string sptDataRoot = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
+        var jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
+
+        foreach (string lang in new[] { "ru", "ch", "ge" })
+        {
+            string localePath = IoPath.Combine(sptDataRoot, "database", "locales", "global", $"{lang}.json");
+            Dictionary<string, string> rawLocale = jsonUtil.DeserializeFromFile<Dictionary<string, string>>(localePath)
+                ?? throw new InvalidDataException($"Failed loading live {lang}.json");
+            env.LocaleTable.Languages[lang] = lang;
+            env.LocaleTable.Global[lang] = new LazyLoad<GlobalLocaleDictionary>(() =>
+            {
+                GlobalLocaleDictionary dict = [];
+                foreach (var (k, v) in rawLocale)
+                {
+                    dict[k] = v;
+                }
+                return dict;
+            }, true);
+        }
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig()), repoRoot);
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        CustomAmmoBoxService boxSvc = new(
+            catalogSvc,
+            env.TemplateTable,
+            env.LocaleTable,
+            env.LocaleService,
+            env.CustomItemService,
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>().Logger);
+
+        catalogSvc.HydrateOrCatchUp();
+        BoxRegistrationSummary summary = boxSvc.RegisterPendingBoxes();
+        Assert.Equal(173, summary.TotalRegisteredCount);
+
+        foreach (string lang in new[] { "en", "ru", "ch", "ge" })
+        {
+            GlobalLocaleDictionary localeDb = env.LocaleTable.Global[lang].Value!;
+            foreach (CuratedAmmoBox curated in catalogSvc.CuratedCatalog.AmmoBoxes)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(localeDb[$"{curated.BoxMongoId} Name"]));
+                Assert.False(string.IsNullOrWhiteSpace(localeDb[$"{curated.BoxMongoId} ShortName"]));
+                Assert.False(string.IsNullOrWhiteSpace(localeDb[$"{curated.BoxMongoId} Description"]));
+            }
+        }
+
+        CuratedAmmoBox bt545 = catalogSvc.CuratedCatalog.AmmoBoxesByKey["5_45x39_BT"];
+        Assert.Contains("5.45x39мм", env.LocaleTable.Global["ru"].Value![$"{bt545.BoxMongoId} Name"], StringComparison.Ordinal);
+        Assert.Contains("5.45x39毫米", env.LocaleTable.Global["ch"].Value![$"{bt545.BoxMongoId} Name"], StringComparison.Ordinal);
+        CuratedAmmoBox buck12 = catalogSvc.CuratedCatalog.AmmoBoxesByKey["12x70_7BUCK"];
+        Assert.DoesNotContain("Kaliber", env.LocaleTable.Global["ge"].Value![$"{buck12.BoxMongoId} ShortName"], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AmmoCatalogService_PostLoadBallisticsRetiering_RetiersModifiedCuratedBoxesOnNonClassic_PreservesClassicParityAndBulletCounts()
+    {
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
+        CuratedAmmoBox sp5939 = curated.AmmoBoxesByKey["9x39_SP5"];       // Curated Tier = Crap (vanilla Pen=28 -> ClassifyAmmoTier=PenMedium)
+        CuratedAmmoBox prs545 = curated.AmmoBoxesByKey["5_45x39_PRS"];    // Curated Tier = Crap, BulletCount = 30
+        CuratedAmmoBox bs545 = curated.AmmoBoxesByKey["5_45x39_BS"];      // Curated Tier = PenVeryHigh, BulletCount = 30
+        CuratedAmmoBox pso919 = curated.AmmoBoxesByKey["9x19_PSO"];       // Curated Tier = Crap, BulletCount = 50
+        CuratedAmmoBox lead12 = curated.AmmoBoxesByKey["12x70_LEADSLUG"]; // Curated Tier = Crap (Shell), BulletCount = 10
+
+        // 1. Vanilla / minor sub-threshold tweak on Balanced: hand-tuned curated tiers stay 100% untouched!
+        BoobsTestEnvironment envBalanced = SptDatabaseLoader.CreateSyntheticEnvironment();
+        // Give 9x39_SP5 realistic vanilla EFT stats (Pen=28, Dmg=71 -> ClassifyAmmoTier=PenMedium, whereas curated=Crap)
+        envBalanced.TemplateTable.Items[sp5939.BulletId].Properties!.PenetrationPower = 28;
+        envBalanced.TemplateTable.Items[sp5939.BulletId].Properties!.Damage = 71.0;
+
+        ConfigProvider balancedCfg = new(ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Balanced) }), repoRoot);
+        AmmoCatalogService balancedCatalog = new(balancedCfg, envBalanced.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        balancedCatalog.HydrateOrCatchUp();
+
+        // Unchanged stats -> 0 retiered; 9x39_SP5 stays Crap
+        Assert.Equal(0, balancedCatalog.RefreshStatsAtPostLoad());
+        Assert.Equal(AmmoTier.Crap, balancedCatalog.AmmoBoxesByBulletId[sp5939.BulletId].Tier);
+
+        // Trivial +3 damage nudge within same stat band -> still 0 retiered; 9x39_SP5 stays Crap
+        envBalanced.TemplateTable.Items[sp5939.BulletId].Properties!.Damage = 74.0;
+        Assert.Equal(0, balancedCatalog.RefreshStatsAtPostLoad());
+        Assert.Equal(AmmoTier.Crap, balancedCatalog.AmmoBoxesByBulletId[sp5939.BulletId].Tier);
+
+        // 2. Material ballistics overhaul on Balanced: retiers modified curated boxes while preserving BoxMongoId and BulletCount!
+        envBalanced.TemplateTable.Items[prs545.BulletId].Properties!.PenetrationPower = 50; // Crap -> PenVeryHigh
+        envBalanced.TemplateTable.Items[bs545.BulletId].Properties!.PenetrationPower = 28;  // PenVeryHigh -> PenMedium
+        envBalanced.TemplateTable.Items[pso919.BulletId].Properties!.Damage = 88.0;         // Crap -> FleshHigh
+        envBalanced.TemplateTable.Items[lead12.BulletId].Properties!.PenetrationPower = 31; // Shell.Crap -> Shell.PenHigh
+
+        int retieredCount = balancedCatalog.RefreshStatsAtPostLoad();
+        Assert.Equal(4, retieredCount);
+
+        ResolvedAmmoBox refreshedPrs = balancedCatalog.AmmoBoxesByBulletId[prs545.BulletId];
+        ResolvedAmmoBox refreshedBs = balancedCatalog.AmmoBoxesByBulletId[bs545.BulletId];
+        ResolvedAmmoBox refreshedPso = balancedCatalog.AmmoBoxesByBulletId[pso919.BulletId];
+        ResolvedAmmoBox refreshedLead = balancedCatalog.AmmoBoxesByBulletId[lead12.BulletId];
+
+        Assert.Equal(AmmoTier.PenVeryHigh, refreshedPrs.Tier);
+        Assert.Equal(prs545.BoxMongoId, refreshedPrs.BoxMongoId);
+        Assert.Equal(prs545.BulletCount, refreshedPrs.BulletCount);
+        Assert.True(refreshedPrs.IsCurated);
+
+        Assert.Equal(AmmoTier.PenMedium, refreshedBs.Tier);
+        Assert.Equal(bs545.BulletCount, refreshedBs.BulletCount);
+        Assert.Equal(AmmoTier.FleshHigh, refreshedPso.Tier);
+        Assert.Equal(pso919.BulletCount, refreshedPso.BulletCount);
+        Assert.Equal(AmmoTier.PenHigh, refreshedLead.Tier);
+        Assert.Equal(lead12.BulletCount, refreshedLead.BulletCount);
+
+        // Second RefreshStatsAtPostLoad call is idempotent
+        Assert.Equal(0, balancedCatalog.RefreshStatsAtPostLoad());
+
+        // 3. Classic preset immunity: identical ballistics mutations leave ALL 173 curated tiers & Classic weights untouched (<= 1e-9)!
+        BoobsTestEnvironment envClassicClean = SptDatabaseLoader.CreateSyntheticEnvironment();
+        BoobsTestEnvironment envClassicModded = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ResolvedSettings classicSettings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Classic),
+            EnableAutoDiscovery = false
+        });
+        ConfigProvider classicCfg = new(classicSettings, repoRoot);
+
+        AmmoCatalogService cleanClassicCatalog = new(classicCfg, envClassicClean.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        AmmoCatalogService moddedClassicCatalog = new(classicCfg, envClassicModded.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+
+        cleanClassicCatalog.HydrateOrCatchUp();
+        moddedClassicCatalog.HydrateOrCatchUp();
+
+        envClassicModded.TemplateTable.Items[prs545.BulletId].Properties!.PenetrationPower = 55;
+        envClassicModded.TemplateTable.Items[bs545.BulletId].Properties!.PenetrationPower = 10;
+        envClassicModded.TemplateTable.Items[pso919.BulletId].Properties!.Damage = 120.0;
+        envClassicModded.TemplateTable.Items[lead12.BulletId].Properties!.PenetrationPower = 40;
+
+        Assert.Equal(0, moddedClassicCatalog.RefreshStatsAtPostLoad());
+
+        WeightedLootPool cleanPool = new LootWeightCalculator(cleanClassicCatalog).ComputePool(classicSettings, partyLevel: 1);
+        WeightedLootPool moddedPool = new LootWeightCalculator(moddedClassicCatalog).ComputePool(classicSettings, partyLevel: 1);
+        Dictionary<MongoId, double> cleanWeights = cleanPool.AmmoBoxes.ToDictionary(static e => e.Box.BoxMongoId, static e => e.Weight);
+
+        foreach (WeightedAmmoBoxEntry entry in moddedPool.AmmoBoxes)
+        {
+            Assert.True(Math.Abs(entry.Weight - cleanWeights[entry.Box.BoxMongoId]) <= 1e-9);
+        }
+    }
+
+    [Fact]
+    public void AmmoCatalogService_RecursiveWeaponSlots_DiscoversNestedMagsAndUglsWithinDepth4_GuardsCycles_AndClassifiesSlugOnlyShotgunsAsShell()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId launcherModBaseId = new("55818b014bdc2ddc698b456b");
+        MongoId modBaseNodeId = new("55802f3e4bdc2de7118b4584");
+        env.TemplateTable.Items[modBaseNodeId] = new TemplateItem
+        {
+            Id = modBaseNodeId,
+            Name = "Mod",
+            Parent = new MongoId("54009119af1c881c0700002a"),
+            Type = "Node"
+        };
+        env.TemplateTable.Items[launcherModBaseId] = new TemplateItem
+        {
+            Id = launcherModBaseId,
+            Name = "Launcher",
+            Parent = modBaseNodeId,
+            Type = "Node"
+        };
+
+        // 1. Nested weapon slots (depth <= 4):
+        //    Weapon (slot depth 1) -> Receiver (depth 2) -> Handguard (depth 3) -> Adapter (depth 4) -> [NestedMag, NestedM203Ugl]
+        MongoId nestedBulletId = new("e60000000000000000000001");
+        MongoId nestedUglShellId = new("e60000000000000000000002");
+        MongoId tooDeepBulletId = new("e60000000000000000000003");
+        MongoId shortPathBulletId = new("e60000000000000000000004");
+
+        env.AddAmmoTemplate(nestedBulletId, "patron_nested_556", "Caliber556x45NATO", 40, 52.0, handbookPrice: 600.0);
+        env.AddAmmoTemplate(nestedUglShellId, "patron_nested_40mm_he", "CaliberMod40mm", 1, 220.0, handbookPrice: 9000.0, stackMaxSize: 1);
+        env.AddAmmoTemplate(tooDeepBulletId, "patron_toodeep_556", "Caliber556x45NATO", 40, 52.0, handbookPrice: 600.0);
+        env.AddAmmoTemplate(shortPathBulletId, "patron_shortpath_556", "Caliber556x45NATO", 38, 55.0, handbookPrice: 600.0);
+
+        MongoId nestedMagId = new("e60000000000000000000011");
+        MongoId tooDeepMagId = new("e60000000000000000000012");
+        MongoId shortPathMagId = new("e60000000000000000000013");
+        MongoId nestedUglModId = new("e60000000000000000000014");
+        env.AddMagazineTemplate(nestedMagId, "mag_nested_d4", [nestedBulletId]);
+        env.AddMagazineTemplate(tooDeepMagId, "mag_toodeep_d5", [tooDeepBulletId]);
+        env.AddMagazineTemplate(shortPathMagId, "mag_shortpath", [shortPathBulletId]);
+
+        env.TemplateTable.Items[nestedUglModId] = new TemplateItem
+        {
+            Id = nestedUglModId,
+            Name = "launcher_nested_m203",
+            Parent = launcherModBaseId,
+            Type = "Item",
+            Properties = new TemplateItemProperties
+            {
+                Chambers =
+                [
+                    new Slot
+                    {
+                        Name = "patron_in_weapon",
+                        Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [nestedUglShellId] }] }
+                    }
+                ]
+            }
+        };
+
+        static TemplateItem CreateAttachment(MongoId id, MongoId parent, string name, params MongoId[] slotFilterIds) =>
+            new()
+            {
+                Id = id,
+                Name = name,
+                Parent = parent,
+                Type = "Item",
+                Properties = new TemplateItemProperties
+                {
+                    Slots =
+                    [
+                        new Slot
+                        {
+                            Name = "mod_mount",
+                            Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [.. slotFilterIds] }] }
+                        }
+                    ]
+                }
+            };
+
+        MongoId depth5ExtraRailId = new("e60000000000000000000020");
+        MongoId sharedAdapterId = new("e60000000000000000000021");
+        MongoId adapterD3Id = new("e60000000000000000000022");
+        MongoId handguardD2Id = new("e60000000000000000000023");
+        MongoId receiverD1Id = new("e60000000000000000000024");
+        MongoId cycleAId = new("e60000000000000000000025");
+        MongoId cycleBId = new("e60000000000000000000026");
+
+        // depth5ExtraRail -> tooDeepMag (will sit at depth 5, beyond cap 4)
+        env.TemplateTable.Items[depth5ExtraRailId] = CreateAttachment(depth5ExtraRailId, modBaseNodeId, "rail_d4", tooDeepMagId);
+        // sharedAdapter -> shortPathMag (first visited at depth 4 via adapterD3 where children would be depth 5, THEN visited at depth 2 via weapon slot 2!)
+        env.TemplateTable.Items[sharedAdapterId] = CreateAttachment(sharedAdapterId, modBaseNodeId, "shared_adapter", shortPathMagId);
+        // adapterD3 (at depth 3) -> nestedMag, nestedUglMod, depth5ExtraRail, sharedAdapter (all inspected at depth 4!)
+        env.TemplateTable.Items[adapterD3Id] = CreateAttachment(adapterD3Id, modBaseNodeId, "adapter_d3", nestedMagId, nestedUglModId, depth5ExtraRailId, sharedAdapterId);
+        env.TemplateTable.Items[handguardD2Id] = CreateAttachment(handguardD2Id, modBaseNodeId, "hg_d2", adapterD3Id);
+        env.TemplateTable.Items[receiverD1Id] = CreateAttachment(receiverD1Id, modBaseNodeId, "rec_d1", handguardD2Id);
+
+        // Cyclic attachment pair: cycleA <-> cycleB
+        env.TemplateTable.Items[cycleAId] = CreateAttachment(cycleAId, modBaseNodeId, "cycle_a", cycleBId);
+        env.TemplateTable.Items[cycleBId] = CreateAttachment(cycleBId, modBaseNodeId, "cycle_b", cycleAId);
+
+        MongoId modularRifleId = new("e60000000000000000000030");
+        TemplateItem modularRifle = env.AddWeaponTemplate(modularRifleId, "weapon_modular_ar", "Caliber556x45NATO");
+        modularRifle.Properties!.Slots =
+        [
+            new Slot
+            {
+                Name = "mod_reciever",
+                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [receiverD1Id, cycleAId] }] }
+            },
+            new Slot
+            {
+                Name = "mod_handguard_direct",
+                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [sharedAdapterId] }] }
+            }
+        ];
+
+        // 2. Slug-only modded shotguns (zero buckshot rounds in either caliber):
+        //    - Shotgun A has WeapClass == "shotgun" with non-obvious caliber name "CaliberModSabot"
+        //    - Shotgun B has generic WeapClass == null with shotgun caliber hint "Caliber410Bore"
+        MongoId sabotSlugId = new("e60000000000000000000041");
+        MongoId sabotShotgunId = new("e60000000000000000000042");
+        env.AddAmmoTemplate(sabotSlugId, "patron_mod_sabot_slug", "CaliberModSabot", penetrationPower: 30, damage: 175.0, handbookPrice: 750.0, stackMaxSize: 20, ammoType: "bullet");
+        TemplateItem sabotShotgun = env.AddWeaponTemplate(sabotShotgunId, "weapon_mod_sabot_sg", "CaliberModSabot", chamberAmmoIds: [sabotSlugId]);
+        sabotShotgun.Properties!.WeapClass = "shotgun";
+
+        MongoId bore410SlugId = new("e60000000000000000000043");
+        MongoId bore410GunId = new("e60000000000000000000044");
+        env.AddAmmoTemplate(bore410SlugId, "patron_410_slug", "Caliber410Bore", penetrationPower: 22, damage: 125.0, handbookPrice: 450.0, stackMaxSize: 20, ammoType: "bullet");
+        env.AddWeaponTemplate(bore410GunId, "weapon_saiga_410", "Caliber410Bore", chamberAmmoIds: [bore410SlugId]);
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+
+        catalogSvc.HydrateOrCatchUp();
+
+        // Depth <= 4 nested mag, nested UGL, and shorter-path shared adapter all discovered; depth 5 rejected!
+        Assert.Contains(nestedBulletId, catalogSvc.PlayableAmmoIds);
+        Assert.True(catalogSvc.AmmoBoxesByBulletId.ContainsKey(nestedBulletId));
+        Assert.Contains(nestedUglShellId, catalogSvc.PlayableAmmoIds);
+        Assert.Equal(LooseItemCategory.UGL, catalogSvc.LooseItemsByItemId[nestedUglShellId].Category);
+        Assert.Contains(shortPathBulletId, catalogSvc.PlayableAmmoIds);
+        Assert.True(catalogSvc.AmmoBoxesByBulletId.ContainsKey(shortPathBulletId));
+        Assert.Contains(tooDeepBulletId, catalogSvc.RejectedAmmoIds);
+        Assert.False(catalogSvc.AmmoBoxesByBulletId.ContainsKey(tooDeepBulletId));
+
+        // Both slug-only shotgun calibers classified as Shell (not Default)!
+        ResolvedAmmoBox sabotBox = catalogSvc.AmmoBoxesByBulletId[sabotSlugId];
+        Assert.Equal("Shell", sabotBox.BoxType);
+        Assert.Equal(AmmoCategoryType.Shell, sabotBox.CategoryType);
+        Assert.Equal(AmmoTier.PenHigh, sabotBox.Tier); // >= 28 pen is PenHigh for Shell (would be PenMedium under Default!)
+
+        ResolvedAmmoBox bore410Box = catalogSvc.AmmoBoxesByBulletId[bore410SlugId];
+        Assert.Equal("Shell", bore410Box.BoxType);
+        Assert.Equal(AmmoCategoryType.Shell, bore410Box.CategoryType);
+        Assert.Equal(AmmoTier.PenMedium, bore410Box.Tier); // >= 20 pen is PenMedium for Shell (would be FleshHigh under Default!)
     }
 }

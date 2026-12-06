@@ -824,6 +824,290 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     // =========================================================================
+    // 6. WAVE 4.2 REGRESSION TESTS (BLACKLIST UNION/NULL, PROVENANCE, ERGONOMICS, RELEASE GATE)
+    // =========================================================================
+
+    [Fact]
+    public void ConfigLoader_UserOverrides_UnionMergesSpawnpointBlacklistCaseInsensitively_AndExplicitNullClears()
+    {
+        string extraA = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        string extraB = "bbbbbbbbbbbbbbbbbbbbbbbb";
+
+        // 1. Extending spawnpointItemBlacklist in config.user.jsonc unions with the 4 built-in protections
+        //    and deduplicates case-insensitively without spurious duplicate warnings.
+        using (TempDir dirUnion = new())
+        {
+            _ = ConfigLoader.Load(dirUnion.Path); // writes default config.jsonc (with 4 defaults)
+            File.WriteAllText(
+                Path.Combine(dirUnion.Path, "config.user.jsonc"),
+                $$"""
+                {
+                  "spawnpointItemBlacklist": [
+                    "{{BoobsConstants.KeycardBaseclassId.ToString().ToUpperInvariant()}}",
+                    "  {{BoobsConstants.KeyMechanicalBaseclassId}}  ",
+                    "{{extraA}}",
+                    "{{extraA.ToUpperInvariant()}}"
+                  ]
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings unionResolved = ConfigLoader.Load(dirUnion.Path, logger);
+
+            Assert.Equal(5, unionResolved.SpawnpointItemBlacklist.Count);
+            foreach (MongoId defaultId in BoobsConstants.DefaultSpawnpointItemBlacklist)
+            {
+                Assert.Contains(defaultId, (IReadOnlySet<MongoId>)unionResolved.SpawnpointItemBlacklist);
+            }
+            Assert.Contains(new MongoId(extraA), (IReadOnlySet<MongoId>)unionResolved.SpawnpointItemBlacklist);
+            Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+        }
+
+        // 2. Empty array in config.user.jsonc keeps the 4 base protections intact.
+        using (TempDir dirEmptyArr = new())
+        {
+            _ = ConfigLoader.Load(dirEmptyArr.Path);
+            File.WriteAllText(
+                Path.Combine(dirEmptyArr.Path, "config.user.jsonc"),
+                """{ "spawnpointItemBlacklist": [] }""",
+                new UTF8Encoding(false));
+
+            ResolvedSettings emptyArrResolved = ConfigLoader.Load(dirEmptyArr.Path);
+            Assert.Equal(4, emptyArrResolved.SpawnpointItemBlacklist.Count);
+            Assert.Equal(BoobsConstants.DefaultSpawnpointItemBlacklist, emptyArrResolved.SpawnpointItemBlacklist);
+        }
+
+        // 3. Minimal base config omitting spawnpointItemBlacklist + user array still unions onto the 4 built-in defaults.
+        using (TempDir dirOmittedBase = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirOmittedBase.Path, "config.jsonc"),
+                """{ "configVersion": 1, "enabled": true, "preset": "Balanced" }""",
+                new UTF8Encoding(false));
+            File.WriteAllText(
+                Path.Combine(dirOmittedBase.Path, "config.user.jsonc"),
+                $$"""{ "spawnpointItemBlacklist": ["{{extraB}}"] }""",
+                new UTF8Encoding(false));
+
+            ResolvedSettings omittedBaseResolved = ConfigLoader.Load(dirOmittedBase.Path);
+            Assert.Equal(5, omittedBaseResolved.SpawnpointItemBlacklist.Count);
+            Assert.Contains(BoobsConstants.KeycardBaseclassId, (IReadOnlySet<MongoId>)omittedBaseResolved.SpawnpointItemBlacklist);
+            Assert.Contains(new MongoId(extraB), (IReadOnlySet<MongoId>)omittedBaseResolved.SpawnpointItemBlacklist);
+        }
+
+        // 4. Setting "spawnpointItemBlacklist": null in config.user.jsonc clears it explicitly to empty!
+        using (TempDir dirNullClear = new())
+        {
+            _ = ConfigLoader.Load(dirNullClear.Path);
+            File.WriteAllText(
+                Path.Combine(dirNullClear.Path, "config.user.jsonc"),
+                """{ "spawnpointItemBlacklist": null }""",
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings nullCleared = ConfigLoader.Load(dirNullClear.Path, logger);
+
+            Assert.Empty(nullCleared.SpawnpointItemBlacklist);
+            Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+        }
+
+        // 5. Invalid non-array or non-string array element in config.user.jsonc logs warning and falls back to base 4 protections.
+        foreach (string badOverlay in new[] { """{"spawnpointItemBlacklist": 123}""", """{"spawnpointItemBlacklist": [123]}""" })
+        {
+            using TempDir dirBad = new();
+            _ = ConfigLoader.Load(dirBad.Path);
+            File.WriteAllText(Path.Combine(dirBad.Path, "config.user.jsonc"), badOverlay, new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings fallbackResolved = ConfigLoader.Load(dirBad.Path, logger);
+
+            Assert.Equal(4, fallbackResolved.SpawnpointItemBlacklist.Count);
+            Assert.Contains(recorder.Entries, static e => e.Level == "Warning");
+        }
+    }
+
+    [Fact]
+    public void ConfigLoader_LegacyConfigJsonNotice_RefreshedUserTemplate_AndOverlayProvenanceDiagnostics()
+    {
+        // 1. Starter config.user.jsonc template includes all Wave 4.2 commented fields and stays warning-free.
+        using (TempDir dirTemplate = new())
+        {
+            // Also drop a legacy v3.2.1 config.json alongside to verify the 1-line Info migration notice (zero warnings).
+            File.WriteAllText(Path.Combine(dirTemplate.Path, "config.json"), """{"GlobalSpawnChanceMultiplier": 1.0}""", new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirTemplate.Path, logger);
+
+            string userTemplate = File.ReadAllText(Path.Combine(dirTemplate.Path, "config.user.jsonc"), Encoding.UTF8);
+            Assert.Contains("\"enabled\": true", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("\"enableAutoDiscovery\": true", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("\"debugLogs\": false", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("\"itemMultipliers\": {}", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("\"includedItems\": []", userTemplate, StringComparison.Ordinal);
+
+            var legacyNotice = Assert.Single(
+                recorder.Entries,
+                static e => e.Level == "Info" && e.Message.Contains("config.json", StringComparison.Ordinal));
+            Assert.Contains("config.jsonc", legacyNotice.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(recorder.Entries, static e => e.Level is "Warning" or "Error");
+        }
+
+        // 2. Overlay provenance: unknown keys and validation clamps from config.user.jsonc blame config.user.jsonc,
+        //    while base typos in config.jsonc still blame config.jsonc.
+        using (TempDir dirProv = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirProv.Path, "config.jsonc"),
+                """
+                {
+                  "configVersion": 1,
+                  "enabled": true,
+                  "preset": "Balanced",
+                  "baseRootTypo": 1
+                }
+                """,
+                new UTF8Encoding(false));
+
+            File.WriteAllText(
+                Path.Combine(dirProv.Path, "config.user.jsonc"),
+                """
+                {
+                  "userRootTypo": 2,
+                  "preset": "NotAPreset",
+                  "spawnChanceMultiplier": -1.5,
+                  "mapMultipliers": { "customs": -2.0 },
+                  "itemMultipliers": {
+                    "not-a-hex-id": 2.0,
+                    "56dff3afd2720bba668b4567": 9999.0
+                  },
+                  "excludedItems": ["bad-excluded-id"],
+                  "spawnpointItemBlacklist": ["bad-blacklist-id"],
+                  "custom": {
+                    "customUserTypo": 3,
+                    "levelCurve": {
+                      "curveUserTypo": 4,
+                      "minLevel": 0,
+                      "penHighAtMin": -0.5
+                    }
+                  }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirProv.Path, logger);
+
+            List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+
+            Assert.Contains(warnings, static w => w.Contains("baseRootTypo", StringComparison.Ordinal)
+                                                  && w.Contains("root config.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("userRootTypo", StringComparison.Ordinal)
+                                                  && w.Contains("root config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("customUserTypo", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc 'custom'", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("curveUserTypo", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc 'custom.levelCurve'", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("NotAPreset", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("spawnChanceMultiplier", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("mapMultipliers.customs", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("not-a-hex-id", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("itemMultipliers.56dff3afd2720bba668b4567", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("bad-excluded-id", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("bad-blacklist-id", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        }
+
+        // 3. Also test Custom preset levelCurve clamping provenance when preset="Custom" in config.user.jsonc.
+        using (TempDir dirCustomProv = new())
+        {
+            _ = ConfigLoader.Load(dirCustomProv.Path);
+            File.WriteAllText(
+                Path.Combine(dirCustomProv.Path, "config.user.jsonc"),
+                """
+                {
+                  "preset": "Custom",
+                  "custom": {
+                    "levelCurve": {
+                      "minLevel": 0,
+                      "penHighAtMin": -0.5
+                    }
+                  }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirCustomProv.Path, logger);
+
+            List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+            Assert.Contains(warnings, static w => w.Contains("custom.levelCurve.minLevel", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("custom.levelCurve.penHighAtMin", StringComparison.Ordinal)
+                                                  && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void SchemasAndReleaseScript_EnforceMainBranchSchemaIds_ChangelogVersionGate_AndReadmeScopeDocs()
+    {
+        // 1. Both schemas must point $id to main (zero feature-branch URLs).
+        using (JsonDocument cfgSchemaDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "schemas", "config.schema.json"), Encoding.UTF8)))
+        {
+            Assert.Equal(
+                "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.schema.json",
+                cfgSchemaDoc.RootElement.GetProperty("$id").GetString());
+        }
+
+        using (JsonDocument catSchemaDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json"), Encoding.UTF8)))
+        {
+            Assert.Equal(
+                "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/ammo_catalog.schema.json",
+                catSchemaDoc.RootElement.GetProperty("$id").GetString());
+        }
+
+        // 2. README.md must document includedItems and BOOBS's loose-loot-only scope.
+        string readme = File.ReadAllText(Path.Combine(RepoRoot, "README.md"), Encoding.UTF8);
+        Assert.Contains("includedItems", readme, StringComparison.Ordinal);
+        Assert.Contains("static container", readme, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("trader", readme, StringComparison.OrdinalIgnoreCase);
+
+        // 3. release.ps1 must fail fast if a schema contains a feature-branch $id or if CHANGELOG.md lacks ## [<Version>].
+        using (TempDir tempFeatureIdRepo = CreateMinimalReleaseValidationFixture())
+        {
+            string schemaFile = Path.Combine(tempFeatureIdRepo.Path, "schemas", "config.schema.json");
+            string tamperedSchema = File.ReadAllText(schemaFile, Encoding.UTF8).Replace(
+                "/main/schemas/config.schema.json",
+                "/feat/spt-4.1-rewrite/schemas/config.schema.json",
+                StringComparison.Ordinal);
+            File.WriteAllText(schemaFile, tamperedSchema, new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempFeatureIdRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("$id", output, StringComparison.Ordinal);
+        }
+
+        using (TempDir tempMissingChangelogVerRepo = CreateMinimalReleaseValidationFixture())
+        {
+            File.WriteAllText(
+                Path.Combine(tempMissingChangelogVerRepo.Path, "CHANGELOG.md"),
+                "# Changelog\n\n## [3.2.1]\n- Old entry\n",
+                new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempMissingChangelogVerRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("CHANGELOG.md", output, StringComparison.Ordinal);
+            Assert.Contains("4.0.0", output, StringComparison.Ordinal);
+        }
+    }
+
+    // =========================================================================
     // HELPERS
     // =========================================================================
 
@@ -913,6 +1197,50 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     private static string NormalizeLineEndings(string s) => s.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static TempDir CreateMinimalReleaseValidationFixture()
+    {
+        TempDir dir = new();
+        Directory.CreateDirectory(Path.Combine(dir.Path, "BOOBS", "Core"));
+        Directory.CreateDirectory(Path.Combine(dir.Path, "data"));
+        Directory.CreateDirectory(Path.Combine(dir.Path, "schemas"));
+
+        File.Copy(Path.Combine(RepoRoot, "release.ps1"), Path.Combine(dir.Path, "release.ps1"));
+        File.Copy(Path.Combine(RepoRoot, "config.jsonc"), Path.Combine(dir.Path, "config.jsonc"));
+        File.Copy(Path.Combine(RepoRoot, "data", "ammo_catalog.jsonc"), Path.Combine(dir.Path, "data", "ammo_catalog.jsonc"));
+        File.Copy(Path.Combine(RepoRoot, "schemas", "config.schema.json"), Path.Combine(dir.Path, "schemas", "config.schema.json"));
+        File.Copy(Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json"), Path.Combine(dir.Path, "schemas", "ammo_catalog.schema.json"));
+        File.Copy(Path.Combine(RepoRoot, "BOOBS", "BOOBS.csproj"), Path.Combine(dir.Path, "BOOBS", "BOOBS.csproj"));
+        File.Copy(Path.Combine(RepoRoot, "BOOBS", "Core", "BoobsConstants.cs"), Path.Combine(dir.Path, "BOOBS", "Core", "BoobsConstants.cs"));
+        File.Copy(Path.Combine(RepoRoot, "BOOBS", "BoobsPlugin.cs"), Path.Combine(dir.Path, "BOOBS", "BoobsPlugin.cs"));
+        File.Copy(Path.Combine(RepoRoot, "README.md"), Path.Combine(dir.Path, "README.md"));
+        File.Copy(Path.Combine(RepoRoot, "CHANGELOG.md"), Path.Combine(dir.Path, "CHANGELOG.md"));
+        return dir;
+    }
+
+    private static (int ExitCode, string Output) RunReleaseScriptValidation(string fixtureRoot)
+    {
+        string scriptPath = Path.Combine(fixtureRoot, "release.ps1");
+        ProcessStartInfo psi = new("pwsh")
+        {
+            WorkingDirectory = fixtureRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-NoProfile");
+        psi.ArgumentList.Add("-NonInteractive");
+        psi.ArgumentList.Add("-File");
+        psi.ArgumentList.Add(scriptPath);
+        psi.ArgumentList.Add("-SkipTests");
+
+        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed starting pwsh.");
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        return (proc.ExitCode, stdout + "\n" + stderr);
+    }
 
     private sealed class TempDir : IDisposable
     {

@@ -153,10 +153,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         CustomAmmoBoxService boxService = new(
             catalogService,
             env.TemplateTable,
+            env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
             RecordingLogger<CustomAmmoBoxService>.Create(out _));
-        LootWeightCalculator weightCalc = new(catalogService);
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
         StubSessionLevelTracker levelTracker = new(20);
         LooseLootTransformer transformer = new(
             cfgProvider,
@@ -266,10 +267,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         CustomAmmoBoxService boxService = new(
             catalogService,
             env.TemplateTable,
+            env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
             RecordingLogger<CustomAmmoBoxService>.Create(out _));
-        LootWeightCalculator weightCalc = new(catalogService);
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
         StubSessionLevelTracker levelTracker = new(24);
         LooseLootTransformer transformer = new(
             cfgProvider,
@@ -523,10 +525,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         CustomAmmoBoxService boxService = new(
             catalogService,
             env.TemplateTable,
+            env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
             RecordingLogger<CustomAmmoBoxService>.Create(out _));
-        LootWeightCalculator weightCalc = new(catalogService);
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
         StubSessionLevelTracker levelTracker = new(24);
         LooseLootTransformer transformer = new(
             cfgProvider,
@@ -740,8 +743,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         });
         StubConfigProvider cfgProvider = new(settings);
         AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
-        LootWeightCalculator weightCalc = new(catalogService);
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
         LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
 
         BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
@@ -880,8 +883,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         StubConfigProvider cfgProvider = new(settings);
 
         AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
-        LootWeightCalculator weightCalc = new(catalogService);
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
         LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
 
         LooseLoot customsLoose = CreateSimpleAmmoBoxLooseLoot("sp_nodisc_customs");
@@ -915,6 +918,106 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Empty(earlyLogs.Errors);
         Assert.Empty(preSaveLogs.Errors);
         Assert.Empty(lateLogs.Errors);
+    }
+
+    // =========================================================================
+    // 6. WAVE 4.2 REGRESSION TESTS (REGISTERED-BOX LOOT GATE & LIFECYCLE INTEGRATION)
+    // =========================================================================
+
+    [Fact]
+    public async Task Lifecycle_CollidedBoxIdInTemplateTable_ExcludedFromLooseLootSpawnPool()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
+        CuratedAmmoBox collidedBp = curated.AmmoBoxesByKey["5_45x39_BP"];
+        CuratedAmmoBox validBt = curated.AmmoBoxesByKey["5_45x39_BT"];
+
+        // Pre-populate a colliding third-party template on 5_45x39_BP's BoxMongoId before BOOBS loads.
+        env.TemplateTable.Items[collidedBp.BoxMongoId] = new TemplateItem
+        {
+            Id = collidedBp.BoxMongoId,
+            Name = "third_party_colliding_item",
+            Parent = BoobsConstants.AmmoBoxBaseclassId,
+            Type = "Item"
+        };
+
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Enabled = true,
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = true
+        });
+        StubConfigProvider cfgProvider = new(settings);
+
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out LogCapture boxLogs));
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+
+        LooseLoot customsLoose = CreateSimpleAmmoBoxLooseLoot("sp_collided_customs");
+        LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", customsLoose));
+
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out _));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out _));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out _));
+
+        await early.OnLoadAsync(CancellationToken.None);
+        await preSave.OnLoadAsync(CancellationToken.None);
+        await late.OnLoadAsync(CancellationToken.None);
+
+        Assert.Contains(boxLogs.Warnings, w => w.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
+        Assert.DoesNotContain(collidedBp.BoxMongoId, boxService.RegisteredBoxIds);
+        Assert.Contains(validBt.BoxMongoId, boxService.RegisteredBoxIds);
+        Assert.Equal(172, boxService.RegisteredBoxIds.Count);
+
+        LooseLoot transformed = locationTable.Bigmap!.LooseLoot!.Value!;
+        Spawnpoint spot = Assert.Single(transformed.Spawnpoints!);
+        Assert.DoesNotContain(spot.Template!.Items!, i => i.Template == collidedBp.BoxMongoId);
+        Assert.Contains(spot.Template.Items!, i => i.Template == validBt.BoxMongoId);
+    }
+
+    [Fact]
+    public async Task Lifecycle_UserOverlayTyposInMapAndCaliberMultipliers_BlameConfigUserJsoncAtPostLoad()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        string tempModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_late_prov_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempModDir);
+        try
+        {
+            _ = ConfigLoader.Load(tempModDir);
+            File.WriteAllText(
+                IoPath.Combine(tempModDir, "config.user.jsonc"),
+                """
+                {
+                  "mapMultipliers": { "user_map_typo": 1.5 },
+                  "caliberMultipliers": { "user_cal_typo": 2.0 }
+                }
+                """);
+
+            ResolvedSettings settings = ConfigLoader.Load(tempModDir, RecordingLogger<ConfigProvider>.Create(out _));
+            StubConfigProvider cfgProvider = new(settings);
+
+            AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+            CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            LootWeightCalculator weightCalc = new(catalogService, boxService);
+            LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+            LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_prov")));
+
+            await new BoobsEarlyPlugin(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+            await new BoobsLatePlugin(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs)).OnLoadAsync(CancellationToken.None);
+
+            Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_map_typo", StringComparison.Ordinal)
+                                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_cal_typo", StringComparison.Ordinal)
+                                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(tempModDir))
+            {
+                Directory.Delete(tempModDir, recursive: true);
+            }
+        }
     }
 
     // =========================================================================

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/feat/spt-4.1-rewrite/schemas/ammo_catalog.schema.json",
+  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/ammo_catalog.schema.json",
   "title": "BOOBS Curated Ammo & Explosive Catalog Schema (v1)",
   "description": "Curated baseline catalog for BOOBS v4.0.0+ (catalogVersion 1): box types, EFT caliber aliases, 173 legacy-ID ammo boxes, and curated loose explosives/flares.",
   "type": "object",

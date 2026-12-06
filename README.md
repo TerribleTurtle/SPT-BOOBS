@@ -3,13 +3,13 @@
 > [!NOTE]
 > Built on **Jehree's** original [BOOBS](https://github.com/Jehree/BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, ammo box catalog, and classic balance goes to Jehree; this SPT 4.1 (`.NET 10`) fork is maintained by **TerribleTurtle**.
 
-BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the same handful of vanilla boxes every raid, ammo box spots pull from balanced-capacity custom boxes covering every playable caliber, plus grenades, UGL shells, and handheld flares.
+BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the same handful of vanilla boxes every raid, ammo box spots pull from balanced-capacity custom boxes covering every playable caliber, plus grenades, UGL shells, and handheld flares. BOOBS modifies world loose-loot ammo spawns only—static containers, bot loadouts, trader assortments, quests, and hideout crafts stay untouched.
 
 ## What it does
 
 - Save-file safe from v3.2.1 onward: all 173 classic BOOBS box IDs from Jehree's v3.2.1 stay intact, and custom box templates for all playable ammo stay registered even when `"enabled": false` or `"enableAutoDiscovery": false`. Any BOOBS boxes sitting in your stash won't break a profile if you disable the mod or turn off auto-discovery later.
-- Vanilla 3D models and icons: 168 of the 173 classic boxes inherit their matching vanilla EFT ammo box models and icons without altering vanilla templates.
-- Automatic support for new and modded ammo: playable calibers, grenades, UGL shells, and flares added by SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, stationary emplacements, airsoft BBs, and unfireable rounds are filtered out.
+- Vanilla 3D models, matched grids, and localized names: 168 of the 173 classic boxes inherit their matching vanilla EFT ammo box models and inventory grid dimensions (zero stretched icons) without altering vanilla templates, with localized box names populated across all SPT client languages.
+- Automatic support for new and modded ammo: playable calibers, slug-only shotguns, grenades, nested UGL shells, and flares added by SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, stationary emplacements, airsoft BBs, and unfireable rounds are filtered out.
 - Solo and FIKA level progression: on level-scaled presets, higher-penetration ammo and rare explosives ramp up as your PMC (or active FIKA squad) levels up. For Jehree's flat v3.2.1 feel, switch `"preset"` to `"Classic"`.
 - Marked rooms, gun racks, and mixed spots stay safe: key, keycard, and container spots stay protected by `spawnpointItemBlacklist`, gun racks stay untouched, and mixed spawnpoints keep 100% of their non-ammo barter and med loot share intact.
 - Clean trader and Flea behavior: unpacked rounds remain tradeable on the Flea Market as usual, while the 173+ custom cardboard boxes sell to traders without cluttering Flea listings.
@@ -60,20 +60,21 @@ Extracting a future update overwrites `config.jsonc`. On first server start, BOO
     "Grenades": 0.75
   },
 
-  // Optional per-item multipliers or exclusions (accepts either bullet template ID or BOOBS box MongoID)
+  // Optional per-item multipliers, exclusions, or explicit opt-ins (24-hex bullet, loose item, or BOOBS box MongoID)
   "itemMultipliers": {},
-  "excludedItems": []
+  "excludedItems": [],
+  "includedItems": []
 }
 ```
 
-Quick toggles like `enabled`, `enableGrenades`, `enableUglShells`, `enableFlares`, `enableAutoDiscovery`, and `debugLogs` live near the top of `config.jsonc` and work on every preset. If `config.user.jsonc` has a syntax error, BOOBS logs a warning, leaves both files untouched, and falls back to `config.jsonc`.
+Quick toggles like `enabled`, `enableGrenades`, `enableUglShells`, `enableFlares`, `enableAutoDiscovery`, and `debugLogs` live near the top of `config.jsonc` and work on every preset. Use `includedItems` to opt specific 24-hex bullet, custom box, or event-grenade IDs into the loot pool even when `enableAutoDiscovery` is `false`. Extending `spawnpointItemBlacklist` in `config.user.jsonc` appends onto the four built-in key, keycard, and container protections (set `"spawnpointItemBlacklist": null` there only if you want to clear it completely). If an old v3.2.1 `config.json` is left behind, BOOBS logs a startup notice reminding you that `config.jsonc` and `config.user.jsonc` are active; if `config.user.jsonc` has a syntax error, BOOBS logs a warning, leaves both files untouched, and falls back to `config.jsonc`.
 
 Both `config.jsonc` and `data/ammo_catalog.jsonc` ship with JSON Schemas under `schemas/` for autocomplete and validation in editors like VS Code.
 
 ## Mod compatibility
 
 - Custom weapon and ammo mods: BOOBS picks up custom ammo added by other mods before profiles load and generates save-safe boxes for it automatically.
-- Ballistics and realism mods: after other mods finish loading, BOOBS re-checks penetration and damage stats on auto-discovered rounds so rebalanced ammo lands in the right tiers.
+- Ballistics and realism mods: after other mods finish loading, BOOBS re-checks penetration and damage stats on auto-discovered rounds—and on non-`Classic` presets, also retiers curated boxes if another mod materially changed their ballistics—so rebalanced ammo lands in the right tiers while keeping curated box capacities and `Classic` weights intact.
 - FIKA Co-op: tracks active human PMC squadmates (ignoring Headless hosts) and uses their average level for raid loot scaling.
 - Disabling mid-wipe: set `"enabled": false` to stop all loot changes—or `"enableAutoDiscovery": false` to stop spawning uncurated modded ammo—while keeping existing BOOBS boxes in your stash working.
 

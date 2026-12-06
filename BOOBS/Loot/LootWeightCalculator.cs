@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using BOOBS.Catalog;
 using BOOBS.Core;
+using BOOBS.Features;
 using SPTarkov.DI.Annotations;
+using SPTarkov.Server.Core.Models.Common;
 
 namespace BOOBS.Loot;
 
@@ -38,23 +40,48 @@ public interface ILootWeightCalculator
 /// from <see cref="ResolvedSettings"/> and the active raid's PMC <c>PartyLevel</c>.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILootWeightCalculator
+public sealed class LootWeightCalculator : ILootWeightCalculator
 {
     private const double MaxEmittedWeight = 1e30;
 
-    private readonly IAmmoCatalogService _ammoCatalog = ammoCatalog ?? throw new ArgumentNullException(nameof(ammoCatalog));
+    private readonly IAmmoCatalogService _ammoCatalog;
+    private readonly ICustomAmmoBoxService? _customAmmoBoxService;
+
+    public LootWeightCalculator(
+        IAmmoCatalogService ammoCatalog,
+        ICustomAmmoBoxService customAmmoBoxService)
+    {
+        _ammoCatalog = ammoCatalog ?? throw new ArgumentNullException(nameof(ammoCatalog));
+        _customAmmoBoxService = customAmmoBoxService ?? throw new ArgumentNullException(nameof(customAmmoBoxService));
+    }
+
+    internal LootWeightCalculator(IAmmoCatalogService ammoCatalog)
+    {
+        _ammoCatalog = ammoCatalog ?? throw new ArgumentNullException(nameof(ammoCatalog));
+    }
 
     public WeightedLootPool ComputePool(ResolvedSettings settings, int? partyLevel)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return ComputePool(_ammoCatalog.AmmoBoxes, _ammoCatalog.LooseItems, settings, partyLevel);
+        IReadOnlySet<MongoId>? registeredBoxIds = _customAmmoBoxService is { HasRunRegistration: true }
+            ? _customAmmoBoxService.RegisteredBoxIds
+            : null;
+        return ComputePoolCore(_ammoCatalog.AmmoBoxes, _ammoCatalog.LooseItems, settings, partyLevel, registeredBoxIds);
     }
 
     public WeightedLootPool ComputePool(
         IReadOnlyList<ResolvedAmmoBox> ammoBoxes,
         IReadOnlyList<ResolvedLooseItem> looseItems,
         ResolvedSettings settings,
-        int? partyLevel)
+        int? partyLevel) =>
+        ComputePoolCore(ammoBoxes, looseItems, settings, partyLevel, registeredBoxIds: null);
+
+    private static WeightedLootPool ComputePoolCore(
+        IReadOnlyList<ResolvedAmmoBox> ammoBoxes,
+        IReadOnlyList<ResolvedLooseItem> looseItems,
+        ResolvedSettings settings,
+        int? partyLevel,
+        IReadOnlySet<MongoId>? registeredBoxIds)
     {
         ArgumentNullException.ThrowIfNull(ammoBoxes);
         ArgumentNullException.ThrowIfNull(looseItems);
@@ -65,7 +92,7 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
         ImmutableArray<WeightedLooseItemEntry>.Builder weightedLoose =
             ImmutableArray.CreateBuilder<WeightedLooseItemEntry>(looseItems.Count);
 
-        ComputeAmmoBoxWeights(ammoBoxes, settings, partyLevel, weightedBoxes);
+        ComputeAmmoBoxWeights(ammoBoxes, settings, partyLevel, registeredBoxIds, weightedBoxes);
         ComputeLooseItemWeights(looseItems, settings, partyLevel, weightedLoose);
 
         return new WeightedLootPool(
@@ -162,6 +189,7 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
         IReadOnlyList<ResolvedAmmoBox> ammoBoxes,
         ResolvedSettings settings,
         int? partyLevel,
+        IReadOnlySet<MongoId>? registeredBoxIds,
         ImmutableArray<WeightedAmmoBoxEntry>.Builder output)
     {
         if (ammoBoxes.Count == 0)
@@ -175,6 +203,11 @@ public sealed class LootWeightCalculator(IAmmoCatalogService ammoCatalog) : ILoo
         foreach (ResolvedAmmoBox box in ammoBoxes)
         {
             if (!IsAmmoBoxSpawnEligible(box, settings))
+            {
+                continue;
+            }
+
+            if (registeredBoxIds != null && !registeredBoxIds.Contains(box.BoxMongoId))
             {
                 continue;
             }

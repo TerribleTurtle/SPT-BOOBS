@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using BOOBS.Catalog;
 using BOOBS.Core;
+using BOOBS.Features;
 using BOOBS.Loot;
 using BOOBS.Progression;
 using BOOBS.Tests.Fixtures;
@@ -913,6 +914,49 @@ public sealed class WeightAndProgressionTests
         Assert.DoesNotContain(optInPool.LooseItems, e => e.Item.ItemId == uncuratedLooseB.ItemId);
     }
 
+    [Fact]
+    public void LootWeightCalculator_RegisteredBoxGate_ExcludesUnregisteredAndCollidedBoxesOnceRegistrationRuns()
+    {
+        ResolvedAmmoBox box1 = new("CAL_OK", new MongoId("100000000000000000000201"), new MongoId("200000000000000000000201"), "5_45x39", "Medium", 30, AmmoTier.Crap, IsCurated: true);
+        ResolvedAmmoBox box2Collided = new("CAL_COLLIDED_SIB", new MongoId("100000000000000000000202"), new MongoId("200000000000000000000202"), "5_45x39", "Medium", 30, AmmoTier.Crap, IsCurated: true);
+        ResolvedAmmoBox box3FailedTier = new("CAL_FAILED_AP", new MongoId("100000000000000000000203"), new MongoId("200000000000000000000203"), "5_45x39", "Medium", 30, AmmoTier.PenHigh, IsCurated: true);
+        ResolvedLooseItem grenade = new("F1_TEST", new MongoId("300000000000000000000201"), LooseItemCategory.Grenades, LooseItemTier.Medium, IsCurated: true);
+
+        StubAmmoCatalogService catalog = new([box1, box2Collided, box3FailedTier], [grenade]);
+        ResolvedSettings classic = ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Classic) });
+
+        // 1. Before registration has run: all 3 boxes are included (unit-test pre-registration safety).
+        StubRegisteredBoxService preRegService = new(hasRunRegistration: false, []);
+        LootWeightCalculator preRegCalc = new(catalog, preRegService);
+        WeightedLootPool preRegPool = preRegCalc.ComputePool(classic, partyLevel: null);
+        Assert.Equal(3, preRegPool.AmmoBoxes.Length);
+
+        // 2. Once registration has run with only box1 registered (box2 & box3 failed/collided):
+        //    Only box1 enters pool, and on Classic it receives the full 5_45x39 budget (10,000.0) without losing
+        //    budget to failed sibling box2 or dead PenHigh bucket box3.
+        StubRegisteredBoxService partialRegService = new(hasRunRegistration: true, [box1.BoxMongoId]);
+        LootWeightCalculator partialRegCalc = new(catalog, partialRegService);
+        WeightedLootPool partialPool = partialRegCalc.ComputePool(classic, partyLevel: null);
+
+        WeightedAmmoBoxEntry soleEntry = Assert.Single(partialPool.AmmoBoxes);
+        Assert.Equal(box1.BoxMongoId, soleEntry.Box.BoxMongoId);
+        Assert.Equal(10_000.0, soleEntry.Weight, precision: 9);
+        Assert.Single(partialPool.LooseItems);
+
+        // 3. Direct overload taking IReadOnlyList<ResolvedAmmoBox> remains unaffected by service gate.
+        WeightedLootPool directOverloadPool = partialRegCalc.ComputePool([box1, box2Collided, box3FailedTier], [grenade], classic, partyLevel: null);
+        Assert.Equal(3, directOverloadPool.AmmoBoxes.Length);
+
+        // 4. Total registration failure (HasRunRegistration == true, RegisteredBoxIds empty, e.g. ProfilesLoaded lock):
+        //    Zero unregistered boxes leak into WeightedLootPool, while loose items still compute normally.
+        StubRegisteredBoxService totalFailService = new(hasRunRegistration: true, []);
+        LootWeightCalculator totalFailCalc = new(catalog, totalFailService);
+        WeightedLootPool totalFailPool = totalFailCalc.ComputePool(classic, partyLevel: null);
+
+        Assert.Empty(totalFailPool.AmmoBoxes);
+        Assert.Single(totalFailPool.LooseItems);
+    }
+
     // =========================================================================
     // HELPERS
     // =========================================================================
@@ -1025,6 +1069,14 @@ public sealed class WeightAndProgressionTests
         public IReadOnlySet<MongoId> RejectedAmmoIds { get; } = FrozenSet<MongoId>.Empty;
         public CatalogHydrationDelta HydrateOrCatchUp() => new(0, 0, AmmoBoxes.Count, LooseItems.Count);
         public int RefreshStatsAtPostLoad() => 0;
+    }
+
+    private sealed class StubRegisteredBoxService(bool hasRunRegistration, IEnumerable<MongoId> registeredIds) : ICustomAmmoBoxService
+    {
+        public bool HasRunRegistration { get; } = hasRunRegistration;
+        public IReadOnlySet<MongoId> RegisteredBoxIds { get; } = registeredIds.ToFrozenSet();
+        public FrozenDictionary<MongoId, RegisteredBoxRecord> RegisteredBoxesById { get; } = FrozenDictionary<MongoId, RegisteredBoxRecord>.Empty;
+        public BoxRegistrationSummary RegisterPendingBoxes() => new(0, RegisteredBoxIds.Count);
     }
 
     private sealed class LegacyModConfig
