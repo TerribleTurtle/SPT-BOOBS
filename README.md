@@ -1,15 +1,16 @@
 # BOOBS (Balanced Overhaul Of Bullet Spawns)
 
-BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the same handful of vanilla boxes every raid, ammo box spots pull from balanced-capacity custom boxes covering every playable caliber, plus grenades, UGL shells, and handheld flares.
+> [!NOTE]
+> Built on **Jehree's** original [BOOBS](https://github.com/Jehree/BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, ammo box catalog, and classic balance goes to Jehree; this SPT 4.1 (`.NET 10`) fork is maintained by **TerribleTurtle**.
 
-Originally created by **Jehree** for SPT 3.11 and 4.0, and rewritten for SPT 4.1 (`.NET 10`) with contributions by **TerribleTurtle**.
+BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the same handful of vanilla boxes every raid, ammo box spots pull from balanced-capacity custom boxes covering every playable caliber, plus grenades, UGL shells, and handheld flares.
 
 ## What it does
 
-- Save-file safe from v3.2.1 onward: all 173 classic BOOBS box IDs stay intact, and custom box templates stay registered even when `"enabled": false`. Any BOOBS boxes sitting in your stash won't break a profile if you disable the mod later.
+- Save-file safe from v3.2.1 onward: all 173 classic BOOBS box IDs from Jehree's v3.2.1 stay intact, and custom box templates stay registered even when `"enabled": false`. Any BOOBS boxes sitting in your stash won't break a profile if you disable the mod later.
 - Vanilla 3D models and icons: 168 of the 173 classic boxes inherit their matching vanilla EFT ammo box models and icons without altering vanilla templates.
 - Automatic support for new and modded ammo: playable calibers, grenades, UGL shells, and flares added by SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, stationary emplacements, airsoft BBs, and unfireable rounds are filtered out.
-- Solo and FIKA level progression: on level-scaled presets, higher-penetration ammo and rare explosives ramp up as your PMC (or active FIKA squad) levels up. For the flat v3.2.1 feel, switch `"preset"` to `"Classic"`.
+- Solo and FIKA level progression: on level-scaled presets, higher-penetration ammo and rare explosives ramp up as your PMC (or active FIKA squad) levels up. For Jehree's flat v3.2.1 feel, switch `"preset"` to `"Classic"`.
 - Marked rooms and gun racks stay safe: key, keycard, and container spawnpoints are protected by `spawnpointItemBlacklist`, and BOOBS only touches standalone ammo spots so weapons and magazines on gun racks stay put.
 - Clean trader and Flea behavior: unpacked rounds remain tradeable on the Flea Market as usual, while the 173+ custom cardboard boxes sell to traders without cluttering Flea listings.
 
@@ -29,7 +30,7 @@ Originally created by **Jehree** for SPT 3.11 and 4.0, and rewritten for SPT 4.1
 
 | Preset | Base Spawn Mult | Level Scaling | Curve (min / full / max) | Feel |
 | :--- | :---: | :---: | :---: | :--- |
-| `Classic` | 1.0x | Off | Static | Exact v3.2.1 flat tier weights with no level scaling |
+| `Classic` | 1.0x | Off | Static | Jehree's exact v3.2.1 flat tier weights with no level scaling |
 | `Hardcore` | 0.75x | On | 1 / 30 / 48 | Scarcer boxes, stricter early-wipe AP suppression, slower late-wipe ramp |
 | **`Balanced`** *(default)* | 1.0x | On | 1 / 24 / 42 | Early-wipe flesh and mid-tier ammo that opens up into late-wipe AP |
 | `Abundant` | 1.4x | On | 1 / 18 / 36 | More frequent box spawns and richer AP and explosive odds |
@@ -76,6 +77,9 @@ Both `config.jsonc` and `data/ammo_catalog.jsonc` ship with JSON Schemas under `
 - FIKA Co-op: tracks active human PMC squadmates (ignoring Headless hosts) and uses their average level for raid loot scaling.
 - Disabling mid-wipe: set `"enabled": false` to stop all loot changes while keeping existing BOOBS boxes in your stash working.
 
-## License
+## Credits and license
 
-MIT. See [LICENSE.txt](LICENSE.txt).
+- Jehree: original creator of BOOBS (SPT 3.11 and 4.0), author of the ammo box catalog, box IDs, and `Classic` balance weights.
+- TerribleTurtle: SPT 4.1 (`.NET 10`) port, auto-discovery, and level-scaling presets.
+
+Licensed under MIT. See [LICENSE.txt](LICENSE.txt).
