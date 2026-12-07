@@ -4,11 +4,11 @@
     Validates, builds, and packages BOOBS into a Forge-compliant local .zip archive.
 .DESCRIPTION
     Local packaging only (never pushes or publishes to GitHub or Forge):
-    1. Validates config.jsonc, config.user.schema.json, and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas.
+    1. Validates config.jsonc, config.user.schema.json (including DeepEquals parity with config.schema.json), and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas.
     2. Verifies SemVer, Forge Mod::GUID_REGEX, sp-mod.com URL, and README/CHANGELOG version + zip parity.
-    3. Runs Release tests (unless -SkipTests is passed) and performs a clean Release build.
+    3. Runs Release tests (unless -SkipTests is passed, warning if SPT_DATA_PATH is unset) and performs a clean Release build.
     4. Verifies compiled BOOBS.dll PE version metadata and the exact 7-file SPT_Runtime staging allowlist.
-    5. Produces and re-verifies a deterministic POSIX-path BOOBS-<Version>.zip archive.
+    5. Produces and re-verifies an ordinally sorted deterministic POSIX-path BOOBS-<Version>.zip archive.
 #>
 param(
     [switch]$SkipTests,

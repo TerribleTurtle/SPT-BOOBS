@@ -89,13 +89,13 @@ All three JSONC files—`config.jsonc`, `config.user.jsonc`, and `data/ammo_cata
 Requires the `.NET 10` SDK, Git (for parity tests), and PowerShell 7+ (for schema tests and packaging):
 
 ```powershell
-# Build Release DLL + staged mod layout under dist/
+# Build Release DLL + staged mod layout under dist/ (Debug builds stay isolated under BOOBS/bin/Debug/)
 dotnet build .\BOOBS\BOOBS.csproj -c Release
 
 # Run unit tests (set SPT_DATA_PATH to your SPT_Runtime\SPT_Data folder to include live SPT data tests)
 dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release
 
-# Validate schemas, run tests, and package a deterministic BOOBS-4.0.0.zip archive
+# Validate schemas (including base/user parity), run tests, and package an ordinally sorted deterministic BOOBS-4.0.0.zip archive
 .\release.ps1
 ```
 
