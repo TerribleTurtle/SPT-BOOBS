@@ -1,0 +1,292 @@
+name: CI & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]*"
+      - "v[0-9]+.[0-9]+.[0-9]*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      overwrite:
+        description: "Overwrite existing GitHub Release if version already exists"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ci-release-${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/')) && 'release' || github.ref }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, Test & Verify Package (.NET 10)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "true"
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify Pure-LF Line Endings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repoRoot = (Get-Location).ProviderPath
+          $binaryExts = [System.Collections.Generic.HashSet[string]]::new(
+              [string[]]@('.dll', '.exe', '.pdb', '.zip', '.bundle', '.png', '.ico'),
+              [System.StringComparer]::OrdinalIgnoreCase
+          )
+          $tracked = @(& git -c core.quotepath=false ls-files)
+          if ($LASTEXITCODE -ne 0) {
+              throw "git ls-files failed with exit code $LASTEXITCODE"
+          }
+          $offenders = [System.Collections.Generic.List[string]]::new()
+          foreach ($relPath in $tracked) {
+              if ([string]::IsNullOrWhiteSpace($relPath)) { continue }
+              if ($binaryExts.Contains([System.IO.Path]::GetExtension($relPath))) { continue }
+              $fullPath = [System.IO.Path]::Combine($repoRoot, $relPath)
+              if (-not [System.IO.File]::Exists($fullPath)) { continue }
+              $bytes = [System.IO.File]::ReadAllBytes($fullPath)
+              if ([System.Array]::IndexOf($bytes, [byte]0x0D) -ge 0) {
+                  $offenders.Add($relPath)
+              }
+          }
+          if ($offenders.Count -gt 0) {
+              throw "CR (0x0D) line endings found in tracked text files: $($offenders -join ', ')"
+          }
+          Write-Host "Verified pure LF line endings across $($tracked.Count) tracked files."
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Cache NuGet Packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Validate Schemas, Test & Verify Release Package
+        id: package
+        shell: pwsh
+        env:
+          SPT_DATA_PATH: ""
+        run: |
+          $ErrorActionPreference = "Stop"
+          $isReleaseTrigger = ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and $env:GITHUB_REF -eq "refs/heads/main") -or
+                              ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF.StartsWith("refs/tags/"))
+
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF.StartsWith("refs/tags/")) {
+              $releaseTag = $env:GITHUB_REF.Substring("refs/tags/".Length)
+              ./release.ps1 -PackageOnly -TagName $releaseTag
+          } else {
+              ./release.ps1 -PackageOnly
+          }
+
+          [xml]$project = Get-Content -LiteralPath "./BOOBS/BOOBS.csproj" -Raw -Encoding UTF8
+          $version = $project.SelectSingleNode("/Project/PropertyGroup/Version").InnerText.Trim()
+          $zipName = "BOOBS-$version.zip"
+
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          if (-not $isReleaseTrigger) {
+              Remove-Item -Path "BOOBS-*.zip" -Force
+          }
+
+      - name: Upload Verified Release Package
+        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: ${{ steps.package.outputs.zip_name }}
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Publish Verified Release
+    needs: build-and-test
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+      tag: ${{ steps.publish.outputs.tag }}
+      version: ${{ steps.publish.outputs.version }}
+      zip_name: ${{ steps.publish.outputs.zip_name }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Download Verified Release Package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/release-package
+
+      - name: Check Version & Publish Release
+        id: publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_OVERWRITE: ${{ inputs.overwrite }}
+          ARTIFACT_DIR: ${{ runner.temp }}/release-package
+          ZIP_NAME: ${{ needs.build-and-test.outputs.zip_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          function Test-GitHubReleaseExists {
+              param(
+                  [Parameter(Mandatory = $true)][string]$Repository,
+                  [Parameter(Mandatory = $true)][string]$Tag
+              )
+              $encodedTag = [System.Uri]::EscapeDataString($Tag)
+              $prevEap = $ErrorActionPreference
+              $ErrorActionPreference = "Continue"
+              try {
+                  $output = (& gh @("api", "repos/$Repository/releases/tags/$encodedTag", "-i") 2>&1 | Out-String)
+                  $exitCode = $LASTEXITCODE
+              } finally {
+                  $ErrorActionPreference = $prevEap
+              }
+              if ($exitCode -eq 0) {
+                  return $true
+              }
+              if ($output -match '(?m)^HTTP/\S+\s+404\b|\(HTTP 404\)') {
+                  return $false
+              }
+              throw "gh api repos/$Repository/releases/tags/$encodedTag failed (exit $exitCode): $($output.Trim())"
+          }
+
+          $csprojPath = "./BOOBS/BOOBS.csproj"
+          [xml]$project = Get-Content -LiteralPath $csprojPath -Raw -Encoding UTF8
+          $versionNode = $project.SelectSingleNode("/Project/PropertyGroup/Version")
+          $version = if ($null -ne $versionNode) { $versionNode.InnerText.Trim() } else { "" }
+          if ([string]::IsNullOrWhiteSpace($version)) {
+              throw "Could not find <Version> in $csprojPath"
+          }
+
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF.StartsWith("refs/tags/")) {
+              $releaseTag = $env:GITHUB_REF.Substring("refs/tags/".Length)
+              $normalizedTag = if ($releaseTag.StartsWith("v")) { $releaseTag.Substring(1) } else { $releaseTag }
+              if ($normalizedTag -ne $version) {
+                  throw "Pushed git tag '$releaseTag' does not match <Version> '$version' in $csprojPath."
+              }
+          } else {
+              $releaseTag = $version
+          }
+
+          $expectedZipName = "BOOBS-$version.zip"
+          if ($env:ZIP_NAME -cne $expectedZipName) {
+              throw "Artifact zip name '$($env:ZIP_NAME)' does not match expected '$expectedZipName'."
+          }
+          $artifactZip = Join-Path $env:ARTIFACT_DIR $expectedZipName
+
+          Write-Host "Target version: $version (release tag: $releaseTag)"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_name=$expectedZipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          $alternateTag = if ($releaseTag.StartsWith("v")) { $releaseTag.Substring(1) } else { "v$releaseTag" }
+          if (Test-GitHubReleaseExists -Repository $env:GITHUB_REPOSITORY -Tag $alternateTag) {
+              throw "Refusing to publish '$releaseTag': a GitHub Release already exists under alternate tag '$alternateTag'."
+          }
+
+          $releaseExists = Test-GitHubReleaseExists -Repository $env:GITHUB_REPOSITORY -Tag $releaseTag
+          if ($releaseExists -and $env:FORCE_OVERWRITE -ne "true") {
+              Write-Host "Release '$releaseTag' already exists and overwrite is not enabled. Skipping publish."
+              "published=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+              exit 0
+          }
+
+          if ($releaseExists) {
+              Write-Host "Release '$releaseTag' exists and overwrite=true; publishing verified artifact with -Overwrite..."
+              ./release.ps1 -TagName $releaseTag -ZipPath $artifactZip -Overwrite
+          } else {
+              Write-Host "Publishing new release '$releaseTag' using verified artifact..."
+              ./release.ps1 -TagName $releaseTag -ZipPath $artifactZip
+          }
+
+          "published=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+  virustotal-scan:
+    name: VirusTotal Scan & Release Notes
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check VT_API_KEY Secret
+        id: vt_key
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          if [ -n "$VT_API_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::VT_API_KEY secret is not configured; skipping VirusTotal scan."
+          fi
+
+      - name: Checkout Code
+        if: steps.vt_key.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Verified Release Package
+        if: steps.vt_key.outputs.configured == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/release-package
+
+      - name: VirusTotal Scan
+        id: vt
+        if: steps.vt_key.outputs.configured == 'true'
+        uses: crazy-max/ghaction-virustotal@936d8c5c00afe97d3d9a1af26d017cfdf26800a2 # v5.0.0
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          update_release_body: false
+          files: |
+            ${{ runner.temp }}/release-package/${{ needs.release.outputs.zip_name }}
+
+      - name: Ensure VirusTotal Analysis Link in Release Body
+        if: steps.vt_key.outputs.configured == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          VT_ANALYSIS: ${{ steps.vt.outputs.analysis }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./.github/scripts/update-vt-notes.ps1 `
+              -ReleaseTag $env:RELEASE_TAG `
+              -Repository $env:GITHUB_REPOSITORY `
+              -Analysis $env:VT_ANALYSIS

@@ -19,7 +19,7 @@ SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip`
 - Localized custom box names across all SPT client languages (`{bullet} ammo pack ({count} pcs)` in English, `{bullet} ({count})` in other languages) plus clear short caliber labels (such as `.50 AE` vs `.50 BMG` and `12/70`).
 - Auto-generated `config.user.jsonc` starter file on first start (never overwritten by updates), per-map/caliber/item overrides (`mapMultipliers`, `caliberMultipliers`, `itemMultipliers`, `excludedItems`, `includedItems`), overarching `"factory"` map support, and a startup notice if a legacy v3.2.1 `config.json` is still present.
 - Per-field config salvage with `"did you mean"` hints in the server console, line/column JSON parse errors, and a single-line `Ready` boot banner reporting active counts and non-default overrides.
-- Local packaging script (`release.ps1`), GitHub Actions CI, `mod.watch.jsonc` SPT upgrade watch profile, and automated unit, schema, and balance tests.
+- Release automation (`release.ps1` with `-BumpVersion` and `-PackageOnly`), GitHub Actions CI/Release and VirusTotal scan workflows, `mod.watch.jsonc` SPT upgrade watch profile, and automated unit, schema, and balance tests.
 
 ### Changed
 - Inherit matching vanilla ammo pack 3D models, icons, and grid dimensions for curated boxes (avoiding stretched icons while keeping custom capacities and leaving vanilla templates untouched).
