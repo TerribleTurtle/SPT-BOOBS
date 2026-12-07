@@ -101,8 +101,11 @@ dotnet build .\BOOBS\BOOBS.csproj -c Release
 # Run unit tests (set SPT_DATA_PATH to your SPT_Runtime\SPT_Data folder to include live SPT data and balance tests)
 dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release
 
-# Validate schemas (including base/user parity), run tests, and package an ordinally sorted deterministic BOOBS-4.0.0.zip archive
-.\release.ps1
+# Validate schemas (including base/user parity), run tests, and package an ordinally sorted deterministic BOOBS-4.0.0.zip archive locally
+.\release.ps1 -PackageOnly
+
+# Bump version across csproj, BoobsConstants.cs, README.md, and CHANGELOG.md
+.\release.ps1 -BumpVersion X.Y.Z
 ```
 
 ## Credits and license
