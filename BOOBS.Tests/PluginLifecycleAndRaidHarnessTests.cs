@@ -183,6 +183,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             cfgProvider,
             catalogService,
             boxService,
+            weightCalc,
             transformer,
             locationTable,
             RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
@@ -297,6 +298,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             cfgProvider,
             catalogService,
             boxService,
+            weightCalc,
             transformer,
             locationTable,
             RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
@@ -344,10 +346,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         // Exactly 1 readiness success line reporting preset, counts, locations, and retiered count.
         string readyLine = Assert.Single(lateLogs.Successes);
-        Assert.Contains("Ready v4.0.0", readyLine, StringComparison.Ordinal);
+        Assert.Contains($"Ready v{BoobsConstants.ModVersion}", readyLine, StringComparison.Ordinal);
         Assert.Contains("boxes: 174", readyLine, StringComparison.Ordinal);
+        Assert.Contains("boxes: 174 (172 active)", readyLine, StringComparison.Ordinal);
+        Assert.Contains("ordnance: 19", readyLine, StringComparison.Ordinal);
         Assert.Contains("locations: 1", readyLine, StringComparison.Ordinal);
         Assert.Contains("retiered: 1", readyLine, StringComparison.Ordinal);
+        Assert.DoesNotContain(lateLogs.Warnings, static w => w.Contains("LocationTable", StringComparison.Ordinal));
+        Assert.DoesNotContain(lateLogs.Warnings, static w => w.Contains("hydrated AmmoCatalog", StringComparison.Ordinal));
 
         // Confirm transformer is actually attached to Customs LooseLoot and respects the 1.25x map multiplier.
         LooseLoot? transformed = locationTable.Bigmap!.LooseLoot!.Value;
@@ -396,10 +402,12 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             ("TarkovStreets", "tarkovstreets", streetsLoose));
 
         FlakyTransformer flakyTransformer = new(failMapId: "bigmap");
+        LootWeightCalculator fallbackWeightCalc = new(throwingCatalog, stubBoxes);
         BoobsLatePlugin late = new(
             cfgProvider,
             throwingCatalog,
             stubBoxes,
+            fallbackWeightCalc,
             flakyTransformer,
             locationTable,
             RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
@@ -540,7 +548,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
         BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
 
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
@@ -591,12 +599,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                             $"Duplicate item instance ID '{item.Id}' generated on {mapId} raid {raid} spot '{spot.Id}'.");
                     }
 
-                    SptLootItem? rootItem = items.FirstOrDefault(i => i.Id.ToString() == spot.Root)
-                        ?? items.FirstOrDefault(static i => string.IsNullOrEmpty(i.ParentId));
-                    if (rootItem == null)
-                    {
-                        continue;
-                    }
+                    SptLootItem? rootItem = items.FirstOrDefault(i => i.Id.ToString() == spot.Root);
+                    Assert.NotNull(rootItem);
 
                     if (!boxService.RegisteredBoxesById.TryGetValue(rootItem.Template, out RegisteredBoxRecord? registeredBox))
                     {
@@ -749,7 +753,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
         BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
 
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
@@ -782,9 +786,9 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                     Assert.True(allInstanceIds.Add(item.Id), $"Duplicate instance ID '{item.Id}' on {mapId}.");
                 }
 
-                SptLootItem? rootItem = items.FirstOrDefault(i => i.Id.ToString() == spot.Root)
-                    ?? items.FirstOrDefault(static i => string.IsNullOrEmpty(i.ParentId));
-                if (rootItem == null || !boxService.RegisteredBoxesById.TryGetValue(rootItem.Template, out RegisteredBoxRecord? box))
+                SptLootItem? rootItem = items.FirstOrDefault(i => i.Id.ToString() == spot.Root);
+                Assert.NotNull(rootItem);
+                if (!boxService.RegisteredBoxesById.TryGetValue(rootItem.Template, out RegisteredBoxRecord? box))
                 {
                     continue;
                 }
@@ -892,7 +896,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
         BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
 
         // Phase 1 (499,950): registers 173 curated + 1 early modded box template for Stash save safety.
         await early.OnLoadAsync(CancellationToken.None);
@@ -959,16 +963,18 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out _));
         BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out _));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out _));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
 
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
         await late.OnLoadAsync(CancellationToken.None);
 
         Assert.Contains(boxLogs.Warnings, w => w.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
+        Assert.Single(boxLogs.Warnings, w => w.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
         Assert.DoesNotContain(collidedBp.BoxMongoId, boxService.RegisteredBoxIds);
         Assert.Contains(validBt.BoxMongoId, boxService.RegisteredBoxIds);
         Assert.Equal(172, boxService.RegisteredBoxIds.Count);
+        Assert.Contains("boxes: 172,", Assert.Single(lateLogs.Successes), StringComparison.Ordinal);
 
         LooseLoot transformed = locationTable.Bigmap!.LooseLoot!.Value!;
         Spawnpoint spot = Assert.Single(transformed.Spawnpoints!);
@@ -1004,7 +1010,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_prov")));
 
             await new BoobsEarlyPlugin(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
-            await new BoobsLatePlugin(cfgProvider, catalogService, boxService, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs)).OnLoadAsync(CancellationToken.None);
+            await new BoobsLatePlugin(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs)).OnLoadAsync(CancellationToken.None);
 
             Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_map_typo", StringComparison.Ordinal)
                                                            && w.Contains("config.user.jsonc", StringComparison.Ordinal));
@@ -1016,6 +1022,260 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             if (Directory.Exists(tempModDir))
             {
                 Directory.Delete(tempModDir, recursive: true);
+            }
+        }
+    }
+
+    // =========================================================================
+    // 7. WAVE 2 REGRESSION TESTS (DISABLED ATTRIBUTION, READY TAGS & CUSTOM CALIBER WEIGHT DIAGNOSTICS)
+    // =========================================================================
+
+    [Fact]
+    public async Task Lifecycle_DisabledInUserOverlay_AttributesConfigUserJsonc_AndGatesZeroDeltaCatchUpChatter()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        string tempModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_disabled_prov_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempModDir);
+        try
+        {
+            _ = ConfigLoader.Load(tempModDir);
+            File.WriteAllText(
+                IoPath.Combine(tempModDir, "config.user.jsonc"),
+                """
+                {
+                  "enabled": false,
+                  "debugLogs": true
+                }
+                """);
+
+            ResolvedSettings settings = ConfigLoader.Load(tempModDir, RecordingLogger<ConfigProvider>.Create(out _));
+            StubConfigProvider cfgProvider = new(settings);
+
+            AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+            CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+
+            BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
+            BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
+
+            await early.OnLoadAsync(CancellationToken.None);
+            string disabledWarn = Assert.Single(earlyLogs.Warnings);
+            Assert.Contains("disabled in config.user.jsonc (enabled: false)", disabledWarn, StringComparison.Ordinal);
+
+            // 0-delta pre-save pass must remain silent even when debugLogs is true
+            await preSave.OnLoadAsync(CancellationToken.None);
+            Assert.Empty(preSaveLogs.Infos);
+
+            // Adding 1 late modded round emits plain-English late modded box log without internal "Pre-save catch-up" jargon
+            _ = InjectModdedRifleAndAmmo(env, "late_user_disabled", "Caliber65Creedmoor", pen: 35, dmg: 70);
+            await preSave.OnLoadAsync(CancellationToken.None);
+            string catchUpInfo = Assert.Single(preSaveLogs.Infos);
+            Assert.Contains("1 late modded box", catchUpInfo, StringComparison.Ordinal);
+            Assert.DoesNotContain("Pre-save catch-up", catchUpInfo, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(tempModDir))
+            {
+                Directory.Delete(tempModDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Lifecycle_ReadyBanner_ReportsActivePoolCountsAndCompactNonDefaultOverrideTags()
+    {
+        BoobsTestEnvironment envDefault = SptDatabaseLoader.CreateSyntheticEnvironment();
+        StubConfigProvider defaultCfg = new(ConfigLoader.Resolve(new BoobsConfig()));
+        AmmoCatalogService defaultCatalog = new(defaultCfg, envDefault.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+        CustomAmmoBoxService defaultBoxes = new(defaultCatalog, envDefault.TemplateTable, envDefault.LocaleTable, envDefault.LocaleService, envDefault.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator defaultCalc = new(defaultCatalog, defaultBoxes);
+        LooseLootTransformer defaultTransformer = new(defaultCfg, defaultCalc, new StubSessionLevelTracker(24), envDefault.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LocationTable defaultLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_ready_default")));
+
+        await new BoobsEarlyPlugin(defaultCfg, defaultCatalog, defaultBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(defaultCfg, defaultCatalog, defaultBoxes, defaultCalc, defaultTransformer, defaultLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture defaultLateLogs)).OnLoadAsync(CancellationToken.None);
+
+        string defaultReady = Assert.Single(defaultLateLogs.Successes);
+        Assert.Contains("boxes: 173,", defaultReady, StringComparison.Ordinal);
+        Assert.Contains("ordnance: 31,", defaultReady, StringComparison.Ordinal);
+        Assert.DoesNotContain("active)", defaultReady, StringComparison.Ordinal);
+        Assert.DoesNotContain("mult:", defaultReady, StringComparison.Ordinal);
+        Assert.DoesNotContain("looseRounds:", defaultReady, StringComparison.Ordinal);
+        Assert.DoesNotContain("autoDiscovery:", defaultReady, StringComparison.Ordinal);
+
+        // Non-default overrides: autoDiscovery off (with 1 save-safety modded box), all ordnance disabled, mult 1.35x, looseRounds on
+        BoobsTestEnvironment envCustom = SptDatabaseLoader.CreateSyntheticEnvironment();
+        _ = InjectModdedRifleAndAmmo(envCustom, "ready_saved_only", "Caliber65Creedmoor", pen: 40, dmg: 70);
+        ResolvedSettings customSettings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Balanced),
+            SpawnChanceMultiplier = 1.35,
+            IncludeLooseAmmoSpawnpoints = true,
+            EnableAutoDiscovery = false,
+            EnableGrenades = false,
+            EnableUglShells = false,
+            EnableFlares = false
+        });
+        StubConfigProvider customCfg = new(customSettings);
+        AmmoCatalogService customCatalog = new(customCfg, envCustom.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+        CustomAmmoBoxService customBoxes = new(customCatalog, envCustom.TemplateTable, envCustom.LocaleTable, envCustom.LocaleService, envCustom.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator customCalc = new(customCatalog, customBoxes);
+        LooseLootTransformer customTransformer = new(customCfg, customCalc, new StubSessionLevelTracker(24), envCustom.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LocationTable customLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_ready_custom")));
+
+        await new BoobsEarlyPlugin(customCfg, customCatalog, customBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(customCfg, customCatalog, customBoxes, customCalc, customTransformer, customLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture customLateLogs)).OnLoadAsync(CancellationToken.None);
+
+        string customReady = Assert.Single(customLateLogs.Successes);
+        Assert.Contains("boxes: 174 (173 active)", customReady, StringComparison.Ordinal);
+        Assert.Contains("ordnance: 0,", customReady, StringComparison.Ordinal);
+        Assert.Contains("mult: 1.35x", customReady, StringComparison.Ordinal);
+        Assert.Contains("looseRounds: on", customReady, StringComparison.Ordinal);
+        Assert.Contains("autoDiscovery: off", customReady, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Lifecycle_PostLoadDiagnostics_SkipsBaselineCustomCaliberWeightFalsePositives_EmitsShellVsUglAndMapHints_AndAttributesPerItemSources()
+    {
+        // 1. Stress-test baseline false positives: preset Custom + disabled grenades/UGL/flares with untouched custom.caliberWeights -> 0 warnings!
+        string cleanModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_custom_clean_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(cleanModDir);
+        try
+        {
+            _ = ConfigLoader.Load(cleanModDir);
+            File.WriteAllText(
+                IoPath.Combine(cleanModDir, "config.user.jsonc"),
+                """
+                {
+                  "preset": "Custom",
+                  "enableGrenades": false,
+                  "enableUglShells": false,
+                  "enableFlares": false
+                }
+                """);
+
+            BoobsTestEnvironment envClean = SptDatabaseLoader.CreateSyntheticEnvironment();
+            ResolvedSettings cleanSettings = ConfigLoader.Load(cleanModDir, RecordingLogger<ConfigProvider>.Create(out LogCapture cleanCfgLogs));
+            Assert.Empty(cleanCfgLogs.Warnings);
+
+            StubConfigProvider cleanCfg = new(cleanSettings);
+            AmmoCatalogService cleanCatalog = new(cleanCfg, envClean.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+            CustomAmmoBoxService cleanBoxes = new(cleanCatalog, envClean.TemplateTable, envClean.LocaleTable, envClean.LocaleService, envClean.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            LootWeightCalculator cleanCalc = new(cleanCatalog, cleanBoxes);
+            LooseLootTransformer cleanTransformer = new(cleanCfg, cleanCalc, new StubSessionLevelTracker(24), envClean.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+            LocationTable cleanLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_custom_clean")));
+
+            await new BoobsEarlyPlugin(cleanCfg, cleanCatalog, cleanBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+            await new BoobsLatePlugin(cleanCfg, cleanCatalog, cleanBoxes, cleanCalc, cleanTransformer, cleanLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture cleanLateLogs)).OnLoadAsync(CancellationToken.None);
+
+            Assert.Empty(cleanLateLogs.Warnings);
+        }
+        finally
+        {
+            if (Directory.Exists(cleanModDir))
+            {
+                Directory.Delete(cleanModDir, recursive: true);
+            }
+        }
+
+        // 2. Active user typos, explicit "shell" vs "UGL" hint, user-overlay disabled Flares in custom.caliberWeights, and mixed-file per-item attribution
+        string typoModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_custom_typos_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(typoModDir);
+        try
+        {
+            CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
+            CuratedAmmoBox bp545 = curated.AmmoBoxesByKey["5_45x39_BP"];
+            MongoId baseUnresolvedId = new("111111111111111111111111");
+            MongoId userUnresolvedId = new("222222222222222222222222");
+
+            _ = ConfigLoader.Load(typoModDir);
+            string basePath = IoPath.Combine(typoModDir, "config.jsonc");
+            string baseText = File.ReadAllText(basePath).Replace(
+                "\"excludedItems\": []",
+                $"\"excludedItems\": [\"{bp545.BulletId}\", \"{baseUnresolvedId}\"]",
+                StringComparison.Ordinal);
+            File.WriteAllText(basePath, baseText);
+
+            File.WriteAllText(
+                IoPath.Combine(typoModDir, "config.user.jsonc"),
+                $$"""
+                {
+                  "preset": "Custom",
+                  "enableGrenades": false,
+                  "enableFlares": false,
+                  "mapMultipliers": {
+                    "factroy": 1.25,
+                    "groundzero": 1.15
+                  },
+                  "caliberMultipliers": {
+                    "shell": 1.5,
+                    "uglShells": 1.2
+                  },
+                  "includedItems": [
+                    "{{userUnresolvedId}}"
+                  ],
+                  "itemMultipliers": {
+                    "{{bp545.BoxMongoId}}": 2.5
+                  },
+                  "custom": {
+                    "caliberWeights": {
+                      "Flares": 0.2,
+                      "5_45x38": 1.1,
+                      "shells": 0.8
+                    }
+                  }
+                }
+                """);
+
+            BoobsTestEnvironment envTypo = SptDatabaseLoader.CreateSyntheticEnvironment();
+            ResolvedSettings typoSettings = ConfigLoader.Load(typoModDir, RecordingLogger<ConfigProvider>.Create(out _));
+            StubConfigProvider typoCfg = new(typoSettings);
+            AmmoCatalogService typoCatalog = new(typoCfg, envTypo.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+            CustomAmmoBoxService typoBoxes = new(typoCatalog, envTypo.TemplateTable, envTypo.LocaleTable, envTypo.LocaleService, envTypo.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            LootWeightCalculator typoCalc = new(typoCatalog, typoBoxes);
+            LooseLootTransformer typoTransformer = new(typoCfg, typoCalc, new StubSessionLevelTracker(24), envTypo.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+            LocationTable typoLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo")));
+
+            await new BoobsEarlyPlugin(typoCfg, typoCatalog, typoBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+            await new BoobsLatePlugin(typoCfg, typoCatalog, typoBoxes, typoCalc, typoTransformer, typoLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture typoLateLogs)).OnLoadAsync(CancellationToken.None);
+
+            // Map hints (including overarching "factory" and underscore-omitted "ground_zero")
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("'factroy'", StringComparison.Ordinal)
+                                                               && w.Contains("config.user.jsonc", StringComparison.Ordinal)
+                                                               && w.Contains("did you mean 'factory'?", StringComparison.Ordinal));
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("'groundzero'", StringComparison.Ordinal)
+                                                               && w.Contains("did you mean 'ground_zero'?", StringComparison.Ordinal));
+
+            // Explicit "shell" vs "UGL" hint on both caliberMultipliers and custom.caliberWeights
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("caliberMultipliers entry 'shell' in config.user.jsonc", StringComparison.Ordinal)
+                                                               && w.Contains("'UGL'", StringComparison.Ordinal)
+                                                               && w.Contains("'12x70'", StringComparison.Ordinal));
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("caliberMultipliers entry 'uglShells' in config.user.jsonc", StringComparison.Ordinal)
+                                                               && w.Contains("did you mean 'UGL'?", StringComparison.Ordinal));
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("custom.caliberWeights entry '5_45x38' in config.user.jsonc", StringComparison.Ordinal)
+                                                               && w.Contains("did you mean '5_45x39'?", StringComparison.Ordinal));
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("custom.caliberWeights entry 'shells' in config.user.jsonc", StringComparison.Ordinal)
+                                                               && w.Contains("'UGL'", StringComparison.Ordinal)
+                                                               && w.Contains("'12x70'", StringComparison.Ordinal));
+
+            // User-overlay "Flares" in custom.caliberWeights warns when disabled, while untouched baseline "Grenades" does NOT warn!
+            Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("custom.caliberWeights in config.user.jsonc sets 'Flares'", StringComparison.Ordinal)
+                                                               && w.Contains("disabled", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(typoLateLogs.Warnings, static w => w.Contains("'Grenades'", StringComparison.Ordinal));
+
+            // Per-item warnings attribute source files without internal jargon
+            Assert.Contains(typoLateLogs.Warnings, w => w.Contains($"'{baseUnresolvedId}' (config.jsonc)", StringComparison.Ordinal)
+                                                        && w.Contains($"'{userUnresolvedId}' (config.user.jsonc)", StringComparison.Ordinal));
+            Assert.Contains(typoLateLogs.Warnings, w => w.Contains("excludedItems", StringComparison.Ordinal)
+                                                        && w.Contains(bp545.BoxMongoId.ToString(), StringComparison.Ordinal)
+                                                        && w.Contains("config.user.jsonc", StringComparison.Ordinal)
+                                                        && w.Contains("config.jsonc", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(typoModDir))
+            {
+                Directory.Delete(typoModDir, recursive: true);
             }
         }
     }

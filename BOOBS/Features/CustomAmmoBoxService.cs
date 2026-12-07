@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using BOOBS.Catalog;
@@ -58,6 +59,36 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     private const string DefaultStackSlotPrototype = "5748538b2459770af276a261";
     private const string StackSlotIdNamespace = "com.jehree.boobs:stackslot:v1:";
 
+    private static readonly FrozenDictionary<string, string> CanonicalCaliberShortLabels =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["45"] = ".45",
+            ["357"] = ".357",
+            ["7_62x25"] = "7.62x25",
+            ["9x18"] = "9x18",
+            ["9x19"] = "9x19",
+            ["9x21"] = "9x21",
+            ["4_6x30"] = "4.6x30",
+            ["5_7x28"] = "5.7x28",
+            ["5_45x39"] = "5.45x39",
+            ["5_56x45"] = "5.56x45",
+            ["300blk"] = ".300",
+            ["7_62x39"] = "7.62x39",
+            ["7_62x51"] = "7.62x51",
+            ["7_62x54R"] = "7.62x54R",
+            ["338lapua"] = ".338",
+            ["9x39"] = "9x39",
+            ["366tkm"] = ".366",
+            ["12_7x55"] = "12.7x55",
+            ["12x70"] = "12/70",
+            ["20x70"] = "20/70",
+            ["23x75"] = "23x75",
+            ["6_8x51"] = "6.8x51",
+            ["50ae"] = ".50 AE",
+            ["50bmg"] = ".50 BMG",
+            ["Disk"] = "20x1"
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
     private sealed record DonorCandidate(
         MongoId DonorId,
         MongoId BulletId,
@@ -88,6 +119,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     private readonly ISptLogger<CustomAmmoBoxService> _logger;
 
     private readonly HashSet<MongoId> _registeredIds = [];
+    private readonly HashSet<MongoId> _attemptedIds = [];
     private readonly Dictionary<MongoId, RegisteredBoxRecord> _recordsById = [];
     private RegistrationState _state = EmptyState;
 
@@ -152,7 +184,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
             List<ResolvedAmmoBox> pending = [];
             foreach (ResolvedAmmoBox box in desiredBoxes)
             {
-                if (!_registeredIds.Contains(box.BoxMongoId))
+                if (!_attemptedIds.Contains(box.BoxMongoId))
                 {
                     pending.Add(box);
                 }
@@ -188,11 +220,17 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
             CuratedCatalog curatedCatalog = _catalogService.CuratedCatalog;
             BoxTypeDefinition defaultBoxType = curatedCatalog.BoxTypes["Default"];
 
+            List<(string BoxId, Dictionary<string, LocaleDetails> AllLocales, LocaleDetails EnglishFallback)>? globalOnlyRegistered =
+                globalOnlyLocaleKeys.Count > 0 && _localeTable?.Global != null
+                    ? []
+                    : null;
+
             int newlyRegistered = 0;
             foreach (ResolvedAmmoBox box in pending)
             {
                 if (items.ContainsKey(box.BoxMongoId))
                 {
+                    _attemptedIds.Add(box.BoxMongoId);
                     _logger.Warning(
                         $"[{BoobsConstants.ModName}] Custom ammo box ID '{box.BoxMongoId}' for '{box.Key}' already exists in TemplateTable.Items; skipping duplicate registration.");
                     continue;
@@ -207,7 +245,12 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                     fallbackDonorId);
 
                 items.TryGetValue(box.BulletId, out TemplateItem? bulletTpl);
-                LocaleDetails englishLocaleDetails = BuildBoxLocaleDetails(box, bulletTpl, englishLocales, englishLocales);
+                LocaleDetails englishLocaleDetails = BuildBoxLocaleDetails(
+                    box,
+                    bulletTpl,
+                    englishLocales,
+                    englishLocales,
+                    isEnglishLocale: true);
                 Dictionary<string, LocaleDetails> allLocales = BuildAllLocaleDetails(
                     box,
                     bulletTpl,
@@ -277,6 +320,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
 
                 if (!result.Success)
                 {
+                    _attemptedIds.Add(box.BoxMongoId);
                     string errJoined = result.Errors is { Count: > 0 }
                         ? string.Join("; ", result.Errors)
                         : "unknown error";
@@ -285,8 +329,9 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                     continue;
                 }
 
-                AttachGlobalOnlyLocaleTransformers(box.BoxMongoId, allLocales, englishLocaleDetails, globalOnlyLocaleKeys);
+                globalOnlyRegistered?.Add((box.BoxMongoId.ToString(), allLocales, englishLocaleDetails));
 
+                _attemptedIds.Add(box.BoxMongoId);
                 _registeredIds.Add(box.BoxMongoId);
                 _recordsById[box.BoxMongoId] = new RegisteredBoxRecord(
                     BoxMongoId: box.BoxMongoId,
@@ -298,6 +343,11 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                     Height: resolvedHeight,
                     BulletCount: box.BulletCount);
                 newlyRegistered++;
+            }
+
+            if (globalOnlyRegistered is { Count: > 0 })
+            {
+                AttachGlobalOnlyLocaleTransformers(globalOnlyRegistered, globalOnlyLocaleKeys);
             }
 
             PublishRegistrationStateLocked(forcePublish: newlyRegistered > 0 || !_state.HasRunRegistration);
@@ -472,63 +522,31 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     {
         byBullet.TryGetValue(box.BulletId, out List<DonorCandidate>? bulletCandidates);
 
-        if (bulletCandidates != null)
+        if (bulletCandidates != null
+            && PickClosestDonor(
+                bulletCandidates.Where(c => c.Width == boxTypeDef.Width && c.Height == boxTypeDef.Height),
+                box.BulletCount,
+                DonorMatchKind.ExactBulletAndGrid) is { } exactGrid)
         {
-            DonorCandidate? exactGrid = bulletCandidates
-                .Where(c => c.Width == boxTypeDef.Width && c.Height == boxTypeDef.Height)
-                .OrderBy(c => Math.Abs(c.MaxCount - box.BulletCount))
-                .ThenBy(static c => c.DonorId)
-                .FirstOrDefault();
-
-            if (exactGrid != null)
-            {
-                return (
-                    exactGrid.DonorId,
-                    DonorMatchKind.ExactBulletAndGrid,
-                    exactGrid.PrefabPath,
-                    exactGrid.PrefabRcid,
-                    exactGrid.StackSlotPrototype,
-                    exactGrid.Width,
-                    exactGrid.Height);
-            }
+            return exactGrid;
         }
 
-        if (byCaliber.TryGetValue(box.Caliber, out List<DonorCandidate>? caliberCandidates))
+        if (byCaliber.TryGetValue(box.Caliber, out List<DonorCandidate>? caliberCandidates)
+            && PickClosestDonor(
+                caliberCandidates.Where(c => c.Width == boxTypeDef.Width && c.Height == boxTypeDef.Height),
+                box.BulletCount,
+                DonorMatchKind.CaliberSiblingMatchingGrid) is { } siblingMatch)
         {
-            DonorCandidate? siblingMatch = caliberCandidates
-                .Where(c => c.Width == boxTypeDef.Width && c.Height == boxTypeDef.Height)
-                .OrderBy(c => Math.Abs(c.MaxCount - box.BulletCount))
-                .ThenBy(static c => c.DonorId)
-                .FirstOrDefault();
-
-            if (siblingMatch != null)
-            {
-                return (
-                    siblingMatch.DonorId,
-                    DonorMatchKind.CaliberSiblingMatchingGrid,
-                    siblingMatch.PrefabPath,
-                    siblingMatch.PrefabRcid,
-                    siblingMatch.StackSlotPrototype,
-                    siblingMatch.Width,
-                    siblingMatch.Height);
-            }
+            return siblingMatch;
         }
 
-        if (bulletCandidates is { Count: > 0 })
+        if (bulletCandidates != null
+            && PickClosestDonor(
+                bulletCandidates,
+                box.BulletCount,
+                DonorMatchKind.ExactBulletAnyGrid) is { } bestAnyGrid)
         {
-            DonorCandidate bestAnyGrid = bulletCandidates
-                .OrderBy(c => Math.Abs(c.MaxCount - box.BulletCount))
-                .ThenBy(static c => c.DonorId)
-                .First();
-
-            return (
-                bestAnyGrid.DonorId,
-                DonorMatchKind.ExactBulletAnyGrid,
-                bestAnyGrid.PrefabPath,
-                bestAnyGrid.PrefabRcid,
-                bestAnyGrid.StackSlotPrototype,
-                bestAnyGrid.Width,
-                bestAnyGrid.Height);
+            return bestAnyGrid;
         }
 
         return (
@@ -539,6 +557,36 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
             DefaultStackSlotPrototype,
             boxTypeDef.Width,
             boxTypeDef.Height);
+    }
+
+    private static (
+        MongoId DonorId,
+        DonorMatchKind MatchKind,
+        string PrefabPath,
+        string PrefabRcid,
+        string SlotPrototype,
+        int Width,
+        int Height)?
+        PickClosestDonor(
+            IEnumerable<DonorCandidate> candidates,
+            int bulletCount,
+            DonorMatchKind matchKind)
+    {
+        DonorCandidate? best = candidates
+            .OrderBy(c => Math.Abs(c.MaxCount - bulletCount))
+            .ThenBy(static c => c.DonorId)
+            .FirstOrDefault();
+
+        return best == null
+            ? null
+            : (
+                best.DonorId,
+                matchKind,
+                best.PrefabPath,
+                best.PrefabRcid,
+                best.StackSlotPrototype,
+                best.Width,
+                best.Height);
     }
 
     private (
@@ -622,24 +670,26 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                 continue;
             }
 
-            locales[langKey] = BuildBoxLocaleDetails(box, bulletTpl, localeDb, englishLocales);
+            locales[langKey] = BuildBoxLocaleDetails(
+                box,
+                bulletTpl,
+                localeDb,
+                englishLocales,
+                isEnglishLocale: false);
         }
 
         return locales;
     }
 
     private void AttachGlobalOnlyLocaleTransformers(
-        MongoId boxMongoId,
-        Dictionary<string, LocaleDetails> allLocales,
-        LocaleDetails englishFallback,
+        List<(string BoxId, Dictionary<string, LocaleDetails> AllLocales, LocaleDetails EnglishFallback)> registeredBatch,
         List<string> globalOnlyLocaleKeys)
     {
-        if (globalOnlyLocaleKeys.Count == 0 || _localeTable?.Global == null)
+        if (registeredBatch.Count == 0 || globalOnlyLocaleKeys.Count == 0 || _localeTable?.Global == null)
         {
             return;
         }
 
-        string boxIdStr = boxMongoId.ToString();
         foreach (string langKey in globalOnlyLocaleKeys)
         {
             if (!_localeTable.Global.TryGetValue(langKey, out LazyLoad<GlobalLocaleDictionary>? lazyDict)
@@ -648,19 +698,32 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
                 continue;
             }
 
-            LocaleDetails details = allLocales.GetValueOrDefault(langKey, englishFallback);
-            if (details.Name == null)
+            List<(string BoxId, LocaleDetails Details)> entriesForLang = new(registeredBatch.Count);
+            foreach (var (boxId, allLocales, englishFallback) in registeredBatch)
+            {
+                LocaleDetails details = allLocales.GetValueOrDefault(langKey, englishFallback);
+                if (details.Name != null)
+                {
+                    entriesForLang.Add((boxId, details));
+                }
+            }
+
+            if (entriesForLang.Count == 0)
             {
                 continue;
             }
 
+            (string BoxId, LocaleDetails Details)[] snapshot = entriesForLang.ToArray();
             lazyDict.AddTransformer(localeData =>
             {
                 if (localeData != null)
                 {
-                    localeData[$"{boxIdStr} Name"] = details.Name;
-                    localeData[$"{boxIdStr} ShortName"] = details.ShortName ?? string.Empty;
-                    localeData[$"{boxIdStr} Description"] = details.Description ?? string.Empty;
+                    foreach (var (boxId, details) in snapshot)
+                    {
+                        localeData[$"{boxId} Name"] = details.Name!;
+                        localeData[$"{boxId} ShortName"] = details.ShortName ?? string.Empty;
+                        localeData[$"{boxId} Description"] = details.Description ?? string.Empty;
+                    }
                 }
 
                 return localeData;
@@ -672,12 +735,14 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
         ResolvedAmmoBox box,
         TemplateItem? bulletTpl,
         Dictionary<string, string>? targetLocales,
-        Dictionary<string, string>? englishLocales)
+        Dictionary<string, string>? englishLocales,
+        bool isEnglishLocale)
     {
         string? englishBulletName = LookupNonEmptyLocale(englishLocales, $"{box.BulletId} Name")
             ?? NonEmptyOrNull(bulletTpl?.Properties?.Name);
 
-        string bulletName = LookupNonEmptyLocale(targetLocales, $"{box.BulletId} Name")
+        string? localizedBulletName = LookupNonEmptyLocale(targetLocales, $"{box.BulletId} Name");
+        string bulletName = localizedBulletName
             ?? englishBulletName
             ?? box.Key;
 
@@ -688,14 +753,28 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
 
         string caliberShortLabel = ExtractCaliberShortLabel(bulletName, englishBulletName, box.Caliber);
         string shortName = $"{bulletShortName} - {caliberShortLabel}";
-        string baseName = $"Cardboard box holding {bulletName} rounds.";
-        string description = string.Equals(box.Key, "Disk", StringComparison.OrdinalIgnoreCase)
-            ? $"{baseName} The disk ammo box is incredibly rare! You should probably keep it as a collectors item..."
-            : baseName;
+
+        string name;
+        string description;
+        if (isEnglishLocale || localizedBulletName == null)
+        {
+            name = string.Create(CultureInfo.InvariantCulture, $"{bulletName} ammo pack ({box.BulletCount} pcs)");
+            string baseDescription = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Cardboard box holding {bulletName} rounds ({box.BulletCount} pcs).");
+            description = string.Equals(box.Key, "Disk", StringComparison.OrdinalIgnoreCase)
+                ? $"{baseDescription} The disk ammo box is incredibly rare! You should probably keep it as a collector's item..."
+                : baseDescription;
+        }
+        else
+        {
+            name = string.Create(CultureInfo.InvariantCulture, $"{localizedBulletName} ({box.BulletCount})");
+            description = name;
+        }
 
         return new LocaleDetails
         {
-            Name = baseName,
+            Name = name,
             ShortName = shortName,
             Description = description
         };
@@ -706,6 +785,11 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
         string? englishBulletName,
         string fallbackCaliber)
     {
+        if (CanonicalCaliberShortLabels.TryGetValue(fallbackCaliber, out string? canonicalLabel))
+        {
+            return canonicalLabel;
+        }
+
         string? localizedToken = TryExtractLeadingCaliberToken(bulletName);
         if (localizedToken != null)
         {
@@ -727,23 +811,38 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
 
     private static string? TryExtractLeadingCaliberToken(string rawName)
     {
-        string trimmed = rawName.Trim();
-        int spaceIdx = trimmed.IndexOf(' ', StringComparison.Ordinal);
-        if (spaceIdx <= 0)
+        string[] tokens = rawName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 2)
         {
             return null;
         }
 
-        string firstToken = trimmed[..spaceIdx]
+        string firstToken = StripMetricUnitSuffix(tokens[0]);
+        if (firstToken.Length == 0 || !firstToken.Any(char.IsAsciiDigit))
+        {
+            return null;
+        }
+
+        if (tokens.Length >= 3
+            && (string.Equals(tokens[1], "x", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tokens[1], "×", StringComparison.Ordinal)))
+        {
+            string secondDim = StripMetricUnitSuffix(tokens[2]);
+            if (secondDim.Length > 0 && char.IsAsciiDigit(secondDim[0]))
+            {
+                return $"{firstToken}x{secondDim}".Replace(',', '.');
+            }
+        }
+
+        return firstToken.Replace(',', '.');
+    }
+
+    private static string StripMetricUnitSuffix(string token) =>
+        token
             .Replace("mm", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("мм", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("毫米", string.Empty, StringComparison.Ordinal)
             .Trim();
-
-        return firstToken.Length > 0 && firstToken.Any(char.IsAsciiDigit)
-            ? firstToken
-            : null;
-    }
 
     private static string? LookupNonEmptyLocale(Dictionary<string, string>? locales, string key) =>
         locales != null && locales.TryGetValue(key, out string? val) && !string.IsNullOrWhiteSpace(val)

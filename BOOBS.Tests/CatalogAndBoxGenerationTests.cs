@@ -477,8 +477,9 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Equal(BoobsConstants.CustomBoxHandbookPriceRoubles, hbEntry.Price);
 
         Dictionary<string, string> enDb = env.LocaleService.GetLocaleDb("en");
-        Assert.Equal("Cardboard box holding 5.45x39mm 7N99 rounds.", enDb[$"{moddedBox.BoxMongoId} Name"]);
+        Assert.Equal("5.45x39mm 7N99 ammo pack (30 pcs)", enDb[$"{moddedBox.BoxMongoId} Name"]);
         Assert.Equal("7N99 - 5.45x39", enDb[$"{moddedBox.BoxMongoId} ShortName"]);
+        Assert.Equal("Cardboard box holding 5.45x39mm 7N99 rounds (30 pcs).", enDb[$"{moddedBox.BoxMongoId} Description"]);
 
         // Re-running RegisterPendingBoxes with no new items is a strict no-op
         BoxRegistrationSummary repeatPass = boxSvc.RegisterPendingBoxes();
@@ -624,7 +625,13 @@ public sealed class CatalogAndBoxGenerationTests
             Assert.NotSame(donorSnap.FirstSlotRef, slot);
             Assert.NotSame(donorSnap.FirstFilterRef, filter);
 
-            Assert.StartsWith("Cardboard box holding ", enLocales[$"{curated.BoxMongoId} Name"], StringComparison.Ordinal);
+            Assert.EndsWith($" ammo pack ({curated.BulletCount} pcs)", enLocales[$"{curated.BoxMongoId} Name"], StringComparison.Ordinal);
+            Assert.StartsWith("Cardboard box holding ", enLocales[$"{curated.BoxMongoId} Description"], StringComparison.Ordinal);
+            Assert.Contains($" rounds ({curated.BulletCount} pcs).", enLocales[$"{curated.BoxMongoId} Description"], StringComparison.Ordinal);
+            if (string.Equals(curated.Key, "Disk", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains("collector's item", enLocales[$"{curated.BoxMongoId} Description"], StringComparison.Ordinal);
+            }
         }
 
         // Verify all 213 pre-existing donor AMMO_BOX templates are 100% unmutated!
@@ -1027,23 +1034,28 @@ public sealed class CatalogAndBoxGenerationTests
         MongoId modBoxId = catalogSvc.AmmoBoxesByBulletId[modEnOnlyBullet].BoxMongoId;
 
         GlobalLocaleDictionary ruDb = env.LocaleTable.Global["ru"].Value!;
-        Assert.Equal("Cardboard box holding 5.45x39мм БТ гс rounds.", ruDb[$"{bt545.BoxMongoId} Name"]);
+        Assert.Equal("5.45x39мм БТ гс (60)", ruDb[$"{bt545.BoxMongoId} Name"]);
         Assert.Equal("БТ - 5.45x39", ruDb[$"{bt545.BoxMongoId} ShortName"]);
-        Assert.Equal("Cardboard box holding 6.5mm Creedmoor AP rounds.", ruDb[$"{modBoxId} Name"]);
+        Assert.Equal("5.45x39мм БТ гс (60)", ruDb[$"{bt545.BoxMongoId} Description"]);
+        Assert.Equal("6.5mm Creedmoor AP ammo pack (45 pcs)", ruDb[$"{modBoxId} Name"]);
         Assert.Equal("6.5 AP - 6.5", ruDb[$"{modBoxId} ShortName"]);
+        Assert.Equal("Cardboard box holding 6.5mm Creedmoor AP rounds (45 pcs).", ruDb[$"{modBoxId} Description"]);
 
         GlobalLocaleDictionary chDb = env.LocaleTable.Global["ch"].Value!;
-        Assert.Equal("Cardboard box holding 5.45x39毫米 BT rounds.", chDb[$"{bt545.BoxMongoId} Name"]);
+        Assert.Equal("5.45x39毫米 BT (60)", chDb[$"{bt545.BoxMongoId} Name"]);
         Assert.Equal("BT - 5.45x39", chDb[$"{bt545.BoxMongoId} ShortName"]);
+        Assert.Equal("5.45x39毫米 BT (60)", chDb[$"{bt545.BoxMongoId} Description"]);
 
         GlobalLocaleDictionary geDb = env.LocaleTable.Global["ge"].Value!;
-        Assert.Equal("Cardboard box holding Kaliber 12 7mm Postenschrot rounds.", geDb[$"{buck12.BoxMongoId} Name"]);
+        Assert.Equal("Kaliber 12 7mm Postenschrot (25)", geDb[$"{buck12.BoxMongoId} Name"]);
         Assert.Equal("7mm - 12/70", geDb[$"{buck12.BoxMongoId} ShortName"]);
+        Assert.Equal("Kaliber 12 7mm Postenschrot (25)", geDb[$"{buck12.BoxMongoId} Description"]);
 
         // French (present only in LocaleTable.Global, absent from LocaleTable.Languages) still gets English fallback!
         GlobalLocaleDictionary frDb = env.LocaleTable.Global["fr"].Value!;
-        Assert.Equal("Cardboard box holding 6.5mm Creedmoor AP rounds.", frDb[$"{modBoxId} Name"]);
+        Assert.Equal("6.5mm Creedmoor AP ammo pack (45 pcs)", frDb[$"{modBoxId} Name"]);
         Assert.Equal("6.5 AP - 6.5", frDb[$"{modBoxId} ShortName"]);
+        Assert.Equal("Cardboard box holding 6.5mm Creedmoor AP rounds (45 pcs).", frDb[$"{modBoxId} Description"]);
 
         Assert.Contains(boxRecorder.Entries, static e => e.Level == "Warning" && e.Message.Contains("broken", StringComparison.OrdinalIgnoreCase));
     }
@@ -1055,7 +1067,7 @@ public sealed class CatalogAndBoxGenerationTests
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
         var jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
 
-        foreach (string lang in new[] { "ru", "ch", "ge" })
+        foreach (string lang in new[] { "ru", "ch", "ge", "fr", "pl" })
         {
             string localePath = IoPath.Combine(sptDataRoot, "database", "locales", "global", $"{lang}.json");
             Dictionary<string, string> rawLocale = jsonUtil.DeserializeFromFile<Dictionary<string, string>>(localePath)
@@ -1087,14 +1099,30 @@ public sealed class CatalogAndBoxGenerationTests
         BoxRegistrationSummary summary = boxSvc.RegisterPendingBoxes();
         Assert.Equal(173, summary.TotalRegisteredCount);
 
-        foreach (string lang in new[] { "en", "ru", "ch", "ge" })
+        foreach (string lang in new[] { "en", "ru", "ch", "ge", "fr", "pl" })
         {
             GlobalLocaleDictionary localeDb = env.LocaleTable.Global[lang].Value!;
+            bool isNonEnglish = !string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
             foreach (CuratedAmmoBox curated in catalogSvc.CuratedCatalog.AmmoBoxes)
             {
-                Assert.False(string.IsNullOrWhiteSpace(localeDb[$"{curated.BoxMongoId} Name"]));
-                Assert.False(string.IsNullOrWhiteSpace(localeDb[$"{curated.BoxMongoId} ShortName"]));
-                Assert.False(string.IsNullOrWhiteSpace(localeDb[$"{curated.BoxMongoId} Description"]));
+                string boxName = localeDb[$"{curated.BoxMongoId} Name"];
+                string boxShort = localeDb[$"{curated.BoxMongoId} ShortName"];
+                string boxDesc = localeDb[$"{curated.BoxMongoId} Description"];
+
+                Assert.False(string.IsNullOrWhiteSpace(boxName));
+                Assert.False(string.IsNullOrWhiteSpace(boxShort));
+                Assert.False(string.IsNullOrWhiteSpace(boxDesc));
+
+                if (isNonEnglish)
+                {
+                    Assert.DoesNotContain("ammo pack", boxName, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(" pcs)", boxName, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("Cardboard box holding", boxName, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("Cardboard box holding", boxDesc, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("collector's item", boxDesc, StringComparison.OrdinalIgnoreCase);
+                    Assert.EndsWith($" ({curated.BulletCount})", boxName, StringComparison.Ordinal);
+                    Assert.Equal(boxName, boxDesc);
+                }
             }
         }
 
@@ -1103,6 +1131,19 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Contains("5.45x39毫米", env.LocaleTable.Global["ch"].Value![$"{bt545.BoxMongoId} Name"], StringComparison.Ordinal);
         CuratedAmmoBox buck12 = catalogSvc.CuratedCatalog.AmmoBoxesByKey["12x70_7BUCK"];
         Assert.DoesNotContain("Kaliber", env.LocaleTable.Global["ge"].Value![$"{buck12.BoxMongoId} ShortName"], StringComparison.OrdinalIgnoreCase);
+
+        CuratedAmmoBox ae50Fmj = catalogSvc.CuratedCatalog.AmmoBoxesByKey["50ae_FMJ"];
+        CuratedAmmoBox bmg50Hp = catalogSvc.CuratedCatalog.AmmoBoxesByKey["50bmg_HP"];
+        CuratedAmmoBox snb54R = catalogSvc.CuratedCatalog.AmmoBoxesByKey["7_62x54R_SNB"];
+        CuratedAmmoBox diskBox = catalogSvc.CuratedCatalog.AmmoBoxesByKey["Disk"];
+        foreach (string lang in new[] { "en", "ru", "ch", "ge", "fr", "pl" })
+        {
+            GlobalLocaleDictionary db = env.LocaleTable.Global[lang].Value!;
+            Assert.EndsWith(" - .50 AE", db[$"{ae50Fmj.BoxMongoId} ShortName"], StringComparison.Ordinal);
+            Assert.EndsWith(" - .50 BMG", db[$"{bmg50Hp.BoxMongoId} ShortName"], StringComparison.Ordinal);
+            Assert.EndsWith(" - 7.62x54R", db[$"{snb54R.BoxMongoId} ShortName"], StringComparison.Ordinal);
+            Assert.EndsWith(" - 20x1", db[$"{diskBox.BoxMongoId} ShortName"], StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -1354,5 +1395,171 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Equal("Shell", bore410Box.BoxType);
         Assert.Equal(AmmoCategoryType.Shell, bore410Box.CategoryType);
         Assert.Equal(AmmoTier.PenMedium, bore410Box.Tier); // >= 20 pen is PenMedium for Shell (would be FleshHigh under Default!)
+    }
+
+    // =========================================================================
+    // 8. WAVE 2 REGRESSION TESTS (CALIBER SHORT LABELS, NON-EN WRAPPER ISOLATION & COLLISION CATCH-UP)
+    // =========================================================================
+
+    [Fact]
+    public void CustomAmmoBoxService_CanonicalCaliberShortLabels_SpacedModdedCaliber_AndNonEnglishWrapperIsolation()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
+        CuratedAmmoBox ae50 = curated.AmmoBoxesByKey["50ae_FMJ"];
+        CuratedAmmoBox bmg50 = curated.AmmoBoxesByKey["50bmg_HP"];
+        CuratedAmmoBox snb54R = curated.AmmoBoxesByKey["7_62x54R_SNB"];
+        CuratedAmmoBox buck20 = curated.AmmoBoxesByKey["20x70_75BUCK"];
+        CuratedAmmoBox disk = curated.AmmoBoxesByKey["Disk"];
+
+        env.EnglishLocales[$"{ae50.BulletId} Name"] = ".50 AE FMJ";
+        env.EnglishLocales[$"{ae50.BulletId} ShortName"] = "FMJ";
+        env.EnglishLocales[$"{bmg50.BulletId} Name"] = ".50 BMG HP";
+        env.EnglishLocales[$"{bmg50.BulletId} ShortName"] = "HP";
+        env.EnglishLocales[$"{snb54R.BulletId} Name"] = "7.62x54mm R SNB gzh";
+        env.EnglishLocales[$"{snb54R.BulletId} ShortName"] = "SNB";
+        env.EnglishLocales[$"{buck20.BulletId} Name"] = "20/70 7.5mm buckshot";
+        env.EnglishLocales[$"{buck20.BulletId} ShortName"] = "7.5mm";
+        env.EnglishLocales[$"{disk.BulletId} Name"] = "20x1mm disk";
+        env.EnglishLocales[$"{disk.BulletId} ShortName"] = "Disk";
+
+        // Add an uncurated modded caliber whose localized name uses French/Polish spaced "5,45 x 39" style dimensions
+        MongoId spacedModBulletId = new("e70000000000000000000001");
+        MongoId spacedModGunId = new("e70000000000000000000002");
+        env.AddAmmoTemplate(
+            spacedModBulletId,
+            "patron_545_mod_custom_cal",
+            "CaliberMod545Spaced",
+            penetrationPower: 38,
+            damage: 54.0,
+            handbookPrice: 650.0,
+            stackMaxSize: 40,
+            localeName: "5,45 x 39 mm ModAP",
+            localeShortName: "ModAP");
+        env.AddWeaponTemplate(spacedModGunId, "weapon_mod_spaced", "CaliberMod545Spaced", chamberAmmoIds: [spacedModBulletId]);
+
+        env.LocaleTable.Languages["fr"] = "French";
+        env.LocaleTable.Languages["pl"] = "Polish";
+        env.LocaleTable.Global["fr"] = new LazyLoad<GlobalLocaleDictionary>(() => new GlobalLocaleDictionary
+        {
+            // Even when localized bullet Name is identical to English (".50 AE FMJ"), non-en must NOT emit English wrapper words!
+            [$"{ae50.BulletId} Name"] = ".50 AE FMJ",
+            [$"{ae50.BulletId} ShortName"] = "FMJ",
+            [$"{snb54R.BulletId} Name"] = "7,62 x 54 mm R SNB gzh",
+            [$"{snb54R.BulletId} ShortName"] = "SNB",
+            [$"{disk.BulletId} Name"] = "Disque 20 x 1 mm",
+            [$"{disk.BulletId} ShortName"] = "Disque",
+            [$"{spacedModBulletId} Name"] = "5,45 x 39 mm ModAP",
+            [$"{spacedModBulletId} ShortName"] = "ModAP"
+        }, false);
+
+        env.LocaleTable.Global["pl"] = new LazyLoad<GlobalLocaleDictionary>(() => new GlobalLocaleDictionary
+        {
+            [$"{buck20.BulletId} Name"] = "Amunicja śrutowa 20/70 7,5 mm",
+            [$"{buck20.BulletId} ShortName"] = "7,5 mm",
+            [$"{disk.BulletId} Name"] = "Dysk 20 x 1 mm",
+            [$"{disk.BulletId} ShortName"] = "Dysk"
+        }, false);
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        CustomAmmoBoxService boxSvc = new(
+            catalogSvc,
+            env.TemplateTable,
+            env.LocaleTable,
+            env.LocaleService,
+            env.CustomItemService,
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>().Logger);
+
+        catalogSvc.HydrateOrCatchUp();
+        boxSvc.RegisterPendingBoxes();
+
+        MongoId spacedModBoxId = catalogSvc.AmmoBoxesByBulletId[spacedModBulletId].BoxMongoId;
+
+        Dictionary<string, string> enDb = env.LocaleService.GetLocaleDb("en");
+        Assert.Equal(".50 AE FMJ ammo pack (30 pcs)", enDb[$"{ae50.BoxMongoId} Name"]);
+        Assert.Equal("FMJ - .50 AE", enDb[$"{ae50.BoxMongoId} ShortName"]);
+        Assert.Equal(".50 BMG HP ammo pack (25 pcs)", enDb[$"{bmg50.BoxMongoId} Name"]);
+        Assert.Equal("HP - .50 BMG", enDb[$"{bmg50.BoxMongoId} ShortName"]);
+        Assert.Equal("SNB - 7.62x54R", enDb[$"{snb54R.BoxMongoId} ShortName"]);
+        Assert.Equal("7.5mm - 20/70", enDb[$"{buck20.BoxMongoId} ShortName"]);
+        Assert.Equal("20x1mm disk ammo pack (100 pcs)", enDb[$"{disk.BoxMongoId} Name"]);
+        Assert.Equal("Disk - 20x1", enDb[$"{disk.BoxMongoId} ShortName"]);
+        Assert.Equal(
+            "Cardboard box holding 20x1mm disk rounds (100 pcs). The disk ammo box is incredibly rare! You should probably keep it as a collector's item...",
+            enDb[$"{disk.BoxMongoId} Description"]);
+        Assert.Equal("ModAP - 5.45x39", enDb[$"{spacedModBoxId} ShortName"]);
+
+        GlobalLocaleDictionary frDb = env.LocaleTable.Global["fr"].Value!;
+        Assert.Equal(".50 AE FMJ (30)", frDb[$"{ae50.BoxMongoId} Name"]);
+        Assert.Equal(".50 AE FMJ (30)", frDb[$"{ae50.BoxMongoId} Description"]);
+        Assert.Equal("FMJ - .50 AE", frDb[$"{ae50.BoxMongoId} ShortName"]);
+        Assert.Equal("7,62 x 54 mm R SNB gzh (20)", frDb[$"{snb54R.BoxMongoId} Name"]);
+        Assert.Equal("SNB - 7.62x54R", frDb[$"{snb54R.BoxMongoId} ShortName"]);
+        Assert.Equal("Disque 20 x 1 mm (100)", frDb[$"{disk.BoxMongoId} Name"]);
+        Assert.Equal("Disque 20 x 1 mm (100)", frDb[$"{disk.BoxMongoId} Description"]);
+        Assert.Equal("Disque - 20x1", frDb[$"{disk.BoxMongoId} ShortName"]);
+        Assert.Equal("ModAP - 5.45x39", frDb[$"{spacedModBoxId} ShortName"]);
+
+        GlobalLocaleDictionary plDb = env.LocaleTable.Global["pl"].Value!;
+        Assert.Equal("Amunicja śrutowa 20/70 7,5 mm (30)", plDb[$"{buck20.BoxMongoId} Name"]);
+        Assert.Equal("7,5 mm - 20/70", plDb[$"{buck20.BoxMongoId} ShortName"]);
+        Assert.Equal("Dysk 20 x 1 mm (100)", plDb[$"{disk.BoxMongoId} Name"]);
+        Assert.Equal("Dysk 20 x 1 mm (100)", plDb[$"{disk.BoxMongoId} Description"]);
+    }
+
+    [Fact]
+    public void CustomAmmoBoxService_CollidedBoxMongoId_WarnsOnceAcrossPreSaveCatchUp_AndStaysOutOfRegisteredBoxIds()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
+        CuratedAmmoBox collidedBp = curated.AmmoBoxesByKey["5_45x39_BP"];
+
+        env.TemplateTable.Items[collidedBp.BoxMongoId] = new TemplateItem
+        {
+            Id = collidedBp.BoxMongoId,
+            Name = "external_colliding_box",
+            Parent = BoobsConstants.AmmoBoxBaseclassId,
+            Type = "Item"
+        };
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
+        ConfigProvider configProvider = new(settings, repoRoot);
+        var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
+        var (boxLogger, boxRecorder) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
+
+        AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
+        CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
+
+        // Pass 1 (499,950): registers 172 boxes and warns once on collidedBp
+        catalogSvc.HydrateOrCatchUp();
+        BoxRegistrationSummary pass1 = boxSvc.RegisterPendingBoxes();
+        Assert.Equal(172, pass1.NewlyRegisteredCount);
+        Assert.Equal(172, pass1.TotalRegisteredCount);
+        Assert.DoesNotContain(collidedBp.BoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.False(boxSvc.RegisteredBoxesById.ContainsKey(collidedBp.BoxMongoId));
+        Assert.Single(boxRecorder.Entries, e => e.Level == "Warning" && e.Message.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
+
+        // Pass 2 (599,990 catch-up): repeat + late modded bullet must NOT re-warn on collidedBp or leak it into RegisteredBoxIds
+        BoxRegistrationSummary repeat = boxSvc.RegisterPendingBoxes();
+        Assert.Equal(0, repeat.NewlyRegisteredCount);
+        Assert.Single(boxRecorder.Entries, e => e.Level == "Warning" && e.Message.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
+
+        MongoId lateBulletId = new("e70000000000000000000011");
+        MongoId lateGunId = new("e70000000000000000000012");
+        env.AddAmmoTemplate(lateBulletId, "patron_late_catchup_check", "Caliber556x45NATO", 40, 50.0, handbookPrice: 600.0);
+        env.AddWeaponTemplate(lateGunId, "weapon_late_catchup_check", "Caliber556x45NATO", chamberAmmoIds: [lateBulletId]);
+
+        catalogSvc.HydrateOrCatchUp();
+        BoxRegistrationSummary pass2 = boxSvc.RegisterPendingBoxes();
+        Assert.Equal(1, pass2.NewlyRegisteredCount);
+        Assert.Equal(173, pass2.TotalRegisteredCount);
+        Assert.DoesNotContain(collidedBp.BoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.Single(boxRecorder.Entries, e => e.Level == "Warning" && e.Message.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
+
+        WeightedLootPool pool = new LootWeightCalculator(catalogSvc, boxSvc).ComputePool(settings, partyLevel: 24);
+        Assert.DoesNotContain(pool.AmmoBoxes, e => e.Box.BoxMongoId == collidedBp.BoxMongoId);
     }
 }

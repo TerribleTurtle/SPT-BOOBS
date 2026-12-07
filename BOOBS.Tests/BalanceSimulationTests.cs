@@ -681,7 +681,7 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
 
         BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, NullLogger<BoobsEarlyPlugin>.Create());
         BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, NullLogger<BoobsPreSavePlugin>.Create());
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, transformer, locTable, NullLogger<BoobsLatePlugin>.Create());
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locTable, NullLogger<BoobsLatePlugin>.Create());
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
         await late.OnLoadAsync(CancellationToken.None);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using BOOBS.Catalog;
 using BOOBS.Core;
 using BOOBS.Features;
@@ -70,10 +71,11 @@ public sealed class BoobsEarlyPlugin : IOnLoad
 
             if (!settings.Enabled)
             {
+                string enabledSource = ConfigLoader.GetSettingSourceFile(settings, "enabled");
                 _logger.Warning(
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"[{BoobsConstants.ModName}] Mod is disabled in config.jsonc (enabled: false). Registered {summary.TotalRegisteredCount} custom ammo box template(s) for save-file safety; loose loot spawns will not be modified."));
+                        $"[{BoobsConstants.ModName}] Mod is disabled in {enabledSource} (enabled: false). Registered {summary.TotalRegisteredCount} custom ammo box template(s) for save-file safety; loose loot spawns will not be modified."));
                 return Task.CompletedTask;
             }
 
@@ -82,7 +84,7 @@ public sealed class BoobsEarlyPlugin : IOnLoad
                 _logger.Info(
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"[{BoobsConstants.ModName}] Early load complete: {delta.TotalAmmoBoxes} boxed ammo, {delta.TotalLooseItems} loose items, {summary.NewlyRegisteredCount} custom box(es) registered."));
+                        $"[{BoobsConstants.ModName}] Early load complete: {delta.TotalAmmoBoxes} boxed ammo, {delta.TotalLooseItems} ordnance, {summary.NewlyRegisteredCount} custom box(es) registered."));
             }
         }
         catch (Exception ex)
@@ -130,16 +132,16 @@ public sealed class BoobsPreSavePlugin : IOnLoad
     {
         try
         {
-            ResolvedSettings settings = _configProvider.Settings;
+            _ = _configProvider.Settings;
             CatalogHydrationDelta delta = _ammoCatalogService.HydrateOrCatchUp();
             BoxRegistrationSummary summary = _customAmmoBoxService.RegisterPendingBoxes();
 
-            if (summary.NewlyRegisteredCount > 0 || delta.NewLooseItemsAdded > 0 || settings.DebugLogs)
+            if (summary.NewlyRegisteredCount > 0 || delta.NewLooseItemsAdded > 0)
             {
                 _logger.Info(
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"[{BoobsConstants.ModName}] Pre-save catch-up registered {summary.NewlyRegisteredCount} late modded box(es) and {delta.NewLooseItemsAdded} late loose item(s) (totals: {summary.TotalRegisteredCount} boxes, {delta.TotalLooseItems} loose items)."));
+                        $"[{BoobsConstants.ModName}] Registered {summary.NewlyRegisteredCount} late modded box(es) and {delta.NewLooseItemsAdded} late ordnance item(s) before profile load (totals: {summary.TotalRegisteredCount} boxes, {delta.TotalLooseItems} ordnance)."));
             }
         }
         catch (Exception ex)
@@ -165,6 +167,7 @@ public sealed class BoobsLatePlugin : IOnLoad
     private readonly IConfigProvider _configProvider;
     private readonly IAmmoCatalogService _ammoCatalogService;
     private readonly ICustomAmmoBoxService _customAmmoBoxService;
+    private readonly ILootWeightCalculator _lootWeightCalculator;
     private readonly ILooseLootTransformer _looseLootTransformer;
     private readonly LocationTable _locationTable;
     private readonly ISptLogger<BoobsLatePlugin> _logger;
@@ -173,6 +176,7 @@ public sealed class BoobsLatePlugin : IOnLoad
         IConfigProvider configProvider,
         IAmmoCatalogService ammoCatalogService,
         ICustomAmmoBoxService customAmmoBoxService,
+        ILootWeightCalculator lootWeightCalculator,
         ILooseLootTransformer looseLootTransformer,
         LocationTable locationTable,
         ISptLogger<BoobsLatePlugin> logger)
@@ -180,6 +184,7 @@ public sealed class BoobsLatePlugin : IOnLoad
         ArgumentNullException.ThrowIfNull(configProvider);
         ArgumentNullException.ThrowIfNull(ammoCatalogService);
         ArgumentNullException.ThrowIfNull(customAmmoBoxService);
+        ArgumentNullException.ThrowIfNull(lootWeightCalculator);
         ArgumentNullException.ThrowIfNull(looseLootTransformer);
         ArgumentNullException.ThrowIfNull(locationTable);
         ArgumentNullException.ThrowIfNull(logger);
@@ -187,6 +192,7 @@ public sealed class BoobsLatePlugin : IOnLoad
         _configProvider = configProvider;
         _ammoCatalogService = ammoCatalogService;
         _customAmmoBoxService = customAmmoBoxService;
+        _lootWeightCalculator = lootWeightCalculator;
         _looseLootTransformer = looseLootTransformer;
         _locationTable = locationTable;
         _logger = logger;
@@ -251,6 +257,25 @@ public sealed class BoobsLatePlugin : IOnLoad
                 _logger.Error($"[{BoobsConstants.ModName}] Error validating config override diagnostics at PostLoad: {ex}");
             }
 
+            int registeredBoxes = _customAmmoBoxService.RegisteredBoxIds.Count;
+            int activeBoxes = registeredBoxes;
+            int activeOrdnance = _ammoCatalogService.LooseItems.Count;
+            try
+            {
+                WeightedLootPool activePool = _lootWeightCalculator.ComputePool(settings, partyLevel: null);
+                activeBoxes = activePool.AmmoBoxes.Length;
+                activeOrdnance = activePool.LooseItems.Length;
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[{BoobsConstants.ModName}] Error computing active spawn pool counts at PostLoad: {ex}");
+            }
+
+            string boxesSummary = activeBoxes == registeredBoxes
+                ? string.Create(CultureInfo.InvariantCulture, $"boxes: {registeredBoxes}")
+                : string.Create(CultureInfo.InvariantCulture, $"boxes: {registeredBoxes} ({activeBoxes} active)");
+
+            string overrideSuffix = BuildNonDefaultOverrideSuffix(settings);
             string retierSuffix = retieredCount > 0
                 ? string.Create(CultureInfo.InvariantCulture, $", retiered: {retieredCount}")
                 : string.Empty;
@@ -258,7 +283,7 @@ public sealed class BoobsLatePlugin : IOnLoad
             _logger.Success(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[{BoobsConstants.ModName}] Ready v{BoobsConstants.ModVersion} (preset: {settings.Preset}, boxes: {_customAmmoBoxService.RegisteredBoxIds.Count}, loose: {_ammoCatalogService.LooseItems.Count}, locations: {mapCount}, levelScaling: {(settings.EnableLevelScaling ? "on" : "off")}{retierSuffix})."));
+                    $"[{BoobsConstants.ModName}] Ready v{BoobsConstants.ModVersion} (preset: {settings.Preset}, {boxesSummary}, ordnance: {activeOrdnance}, locations: {mapCount}, levelScaling: {(settings.EnableLevelScaling ? "on" : "off")}{overrideSuffix}{retierSuffix})."));
         }
         catch (Exception ex)
         {
@@ -266,6 +291,27 @@ public sealed class BoobsLatePlugin : IOnLoad
         }
 
         return Task.CompletedTask;
+    }
+
+    private static string BuildNonDefaultOverrideSuffix(ResolvedSettings settings)
+    {
+        StringBuilder sb = new();
+        if (Math.Abs(settings.SpawnChanceMultiplier - BoobsConstants.DefaultSpawnChanceMultiplier) > 1e-9)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $", mult: {settings.SpawnChanceMultiplier:0.0###}x");
+        }
+
+        if (settings.IncludeLooseAmmoSpawnpoints)
+        {
+            sb.Append(", looseRounds: on");
+        }
+
+        if (!settings.EnableAutoDiscovery)
+        {
+            sb.Append(", autoDiscovery: off");
+        }
+
+        return sb.ToString();
     }
 
     private static void LogOverrideDiagnostics(
@@ -277,18 +323,26 @@ public sealed class BoobsLatePlugin : IOnLoad
     {
         if (mapCount > 0 && settings.MapMultipliers.Count > 0)
         {
+            List<string> mapCandidates = BuildMapSuggestionCandidates(loadedMapSlugs);
             foreach (string configuredMapKey in settings.MapMultipliers.Keys.OrderBy(static k => k, StringComparer.OrdinalIgnoreCase))
             {
                 if (!loadedMapSlugs.Contains(configuredMapKey))
                 {
                     string mapSource = ConfigLoader.GetMapMultiplierSourceFile(settings, configuredMapKey);
+                    string? mapSuggestion = IsKnownVanillaMapSlugOrAlias(configuredMapKey)
+                        ? null
+                        : ConfigLoader.SuggestClosestKey(configuredMapKey, mapCandidates);
+                    string didYouMean = mapSuggestion != null && !string.Equals(mapSuggestion, configuredMapKey, StringComparison.OrdinalIgnoreCase)
+                        ? $" (did you mean '{mapSuggestion}'?)"
+                        : string.Empty;
                     logger.Warning(
-                        $"[{BoobsConstants.ModName}] mapMultipliers entry '{configuredMapKey}' in {mapSource} did not match any loaded location in LocationTable (check spelling or use a valid slug like 'customs', 'streets', 'reserve', 'ground_zero', or a loaded modded map ID).");
+                        $"[{BoobsConstants.ModName}] mapMultipliers entry '{configuredMapKey}' in {mapSource} did not match any loaded map{didYouMean} (check spelling or use a valid slug like 'customs', 'factory', 'streets', 'reserve', 'ground_zero', 'labs', or a loaded modded map ID).");
                 }
             }
         }
 
-        if (settings.CaliberMultipliers.Count > 0)
+        bool hasHydratedCatalog = ammoCatalog.AmmoBoxes.Count > 0 || ammoCatalog.LooseItems.Count > 0;
+        if (hasHydratedCatalog && (settings.CaliberMultipliers.Count > 0 || settings.Preset == PresetName.Custom))
         {
             HashSet<string> knownCalibers = new(StringComparer.OrdinalIgnoreCase)
             {
@@ -302,13 +356,18 @@ public sealed class BoobsLatePlugin : IOnLoad
                 knownCalibers.Add(box.Caliber);
             }
 
+            string[] sortedKnownCalibers = knownCalibers
+                .OrderBy(static k => k, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
             foreach (KeyValuePair<string, double> kv in settings.CaliberMultipliers.OrderBy(static e => e.Key, StringComparer.OrdinalIgnoreCase))
             {
                 string calSource = ConfigLoader.GetCaliberMultiplierSourceFile(settings, kv.Key);
                 if (!knownCalibers.Contains(kv.Key))
                 {
+                    string calHint = BuildCaliberKeyHint(kv.Key, ammoCatalog, sortedKnownCalibers);
                     logger.Warning(
-                        $"[{BoobsConstants.ModName}] caliberMultipliers entry '{kv.Key}' in {calSource} did not match any hydrated caliber or loose category (check spelling or confirm the modded caliber is loaded).");
+                        $"[{BoobsConstants.ModName}] caliberMultipliers entry '{kv.Key}' in {calSource} did not match any known caliber or ordnance category{calHint} (check spelling or confirm the modded caliber is loaded).");
                     continue;
                 }
 
@@ -318,6 +377,36 @@ public sealed class BoobsLatePlugin : IOnLoad
                         string.Create(
                             CultureInfo.InvariantCulture,
                             $"[{BoobsConstants.ModName}] caliberMultipliers in {calSource} sets '{kv.Key}' = {kv.Value:0.0###}x, but that category is currently disabled in config."));
+                }
+            }
+
+            if (settings.Preset == PresetName.Custom)
+            {
+                foreach (KeyValuePair<string, double> kv in settings.CaliberWeights.OrderBy(static e => e.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    string fieldPath = $"custom.caliberWeights.{kv.Key.Trim()}";
+                    string weightSource = ConfigLoader.GetSettingSourceFile(settings, fieldPath);
+                    if (!knownCalibers.Contains(kv.Key))
+                    {
+                        string calHint = BuildCaliberKeyHint(kv.Key, ammoCatalog, sortedKnownCalibers);
+                        logger.Warning(
+                            $"[{BoobsConstants.ModName}] custom.caliberWeights entry '{kv.Key}' in {weightSource} did not match any known caliber or ordnance category{calHint} (check spelling or confirm the modded caliber is loaded).");
+                        continue;
+                    }
+
+                    if (kv.Value > 0.0 && IsDisabledLooseCategory(kv.Key, settings))
+                    {
+                        bool isExplicitOverride = ConfigLoader.IsSettingFromUserOverlay(settings, fieldPath)
+                            || !BoobsConstants.BalancedCaliberWeights.TryGetValue(kv.Key, out double baselineWeight)
+                            || Math.Abs(kv.Value - baselineWeight) > 1e-9;
+                        if (isExplicitOverride)
+                        {
+                            logger.Warning(
+                                string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"[{BoobsConstants.ModName}] custom.caliberWeights in {weightSource} sets '{kv.Key}' = {kv.Value:0.0###}x, but that category is currently disabled in config."));
+                        }
+                    }
                 }
             }
         }
@@ -347,7 +436,8 @@ public sealed class BoobsLatePlugin : IOnLoad
 
             if (!known)
             {
-                unresolvedIds.Add($"'{id}'");
+                string itemSource = ResolveUnresolvedItemSourceLabel(settings, id);
+                unresolvedIds.Add($"'{id}' ({itemSource})");
             }
         }
 
@@ -356,29 +446,38 @@ public sealed class BoobsLatePlugin : IOnLoad
             logger.Warning(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[{BoobsConstants.ModName}] Per-item override ID(s) absent from hydrated AmmoCatalog ({unresolvedIds.Count}): {FormatBoundedList(unresolvedIds)}. Check that each 24-hex ID matches a bullet template, custom BOOBS box MongoID, or loose grenade/UGL/flare template."));
+                    $"[{BoobsConstants.ModName}] Per-item override ID(s) did not match any known bullet, custom ammo box, or ordnance item ({unresolvedIds.Count}): {FormatBoundedList(unresolvedIds)}. Check that each 24-hex ID matches a loaded bullet template, BOOBS custom box ID, or grenade/UGL/flare template."));
         }
 
         List<string> conflictingOverrides = [];
         foreach (KeyValuePair<MongoId, double> kv in settings.ItemMultipliers.OrderBy(static e => e.Key.ToString(), StringComparer.Ordinal))
         {
             MongoId id = kv.Key;
-            bool directConflict = settings.ExcludedItems.Contains(id);
-            bool siblingConflict = false;
+            MongoId? excludedId = null;
 
-            if (!directConflict && ammoCatalog.AmmoBoxesByBoxId.TryGetValue(id, out ResolvedAmmoBox? byBox))
+            if (settings.ExcludedItems.Contains(id))
             {
-                siblingConflict = settings.ExcludedItems.Contains(byBox.BulletId);
+                excludedId = id;
             }
-            else if (!directConflict && ammoCatalog.AmmoBoxesByBulletId.TryGetValue(id, out ResolvedAmmoBox? byBullet))
+            else if (ammoCatalog.AmmoBoxesByBoxId.TryGetValue(id, out ResolvedAmmoBox? byBox)
+                     && settings.ExcludedItems.Contains(byBox.BulletId))
             {
-                siblingConflict = settings.ExcludedItems.Contains(byBullet.BoxMongoId);
+                excludedId = byBox.BulletId;
+            }
+            else if (ammoCatalog.AmmoBoxesByBulletId.TryGetValue(id, out ResolvedAmmoBox? byBullet)
+                     && settings.ExcludedItems.Contains(byBullet.BoxMongoId))
+            {
+                excludedId = byBullet.BoxMongoId;
             }
 
-            if (directConflict || siblingConflict)
+            if (excludedId.HasValue)
             {
-                conflictingOverrides.Add(
-                    string.Create(CultureInfo.InvariantCulture, $"'{id}' ({kv.Value:0.0###}x)"));
+                string multSource = ConfigLoader.GetSettingSourceFile(settings, $"itemMultipliers.{id}");
+                string exclSource = ResolveExclusionSourceFile(settings, excludedId.Value);
+                string formattedConflict = string.Equals(multSource, exclSource, StringComparison.Ordinal)
+                    ? string.Create(CultureInfo.InvariantCulture, $"'{id}' ({kv.Value:0.0###}x in {multSource})")
+                    : string.Create(CultureInfo.InvariantCulture, $"'{id}' ({kv.Value:0.0###}x in {multSource}, excluded in {exclSource})");
+                conflictingOverrides.Add(formattedConflict);
             }
         }
 
@@ -389,6 +488,127 @@ public sealed class BoobsLatePlugin : IOnLoad
                     CultureInfo.InvariantCulture,
                     $"[{BoobsConstants.ModName}] itemMultipliers entry/entries are also excluded via excludedItems (exclusion wins, weight = 0): {FormatBoundedList(conflictingOverrides)}."));
         }
+    }
+
+    private static List<string> BuildMapSuggestionCandidates(HashSet<string> loadedMapSlugs)
+    {
+        List<string> ordered = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfNew(string candidate)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && seen.Add(candidate))
+            {
+                ordered.Add(candidate);
+            }
+        }
+
+        AddIfNew("factory");
+        AddIfNew("labs");
+        foreach (string friendly in MapSlugResolver.PlayableLocationIdToFriendlySlug.Values.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase))
+        {
+            AddIfNew(friendly);
+        }
+
+        foreach (string rawId in MapSlugResolver.PlayableLocationIdToFriendlySlug.Keys.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase))
+        {
+            AddIfNew(rawId);
+        }
+
+        foreach (string loaded in loadedMapSlugs.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase))
+        {
+            AddIfNew(loaded);
+        }
+
+        return ordered;
+    }
+
+    private static bool IsKnownVanillaMapSlugOrAlias(string rawKey)
+    {
+        string trimmed = rawKey.Trim();
+        if (string.Equals(trimmed, "factory", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string canonical = MapSlugResolver.CanonicalizeMapSlug(trimmed);
+        return !string.Equals(canonical, trimmed, StringComparison.OrdinalIgnoreCase)
+            || MapSlugResolver.PlayableLocationIdToFriendlySlug.Values.Contains(canonical, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string BuildCaliberKeyHint(
+        string rawKey,
+        IAmmoCatalogService ammoCatalog,
+        IReadOnlyList<string> sortedKnownCalibers)
+    {
+        string trimmed = rawKey.Trim();
+        if (string.Equals(trimmed, "shell", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "shells", StringComparison.OrdinalIgnoreCase))
+        {
+            return " (did you mean 'UGL' for underbarrel grenade shells, or '12x70'/'20x70'/'23x75' for shotgun shells?)";
+        }
+
+        if (trimmed.Contains("ugl", StringComparison.OrdinalIgnoreCase))
+        {
+            return " (did you mean 'UGL'?)";
+        }
+
+        if (ammoCatalog.CuratedCatalog.CaliberAliases.TryGetValue(trimmed, out string? mappedCaliber))
+        {
+            return $" (did you mean '{mappedCaliber}'?)";
+        }
+
+        string? closest = ConfigLoader.SuggestClosestKey(trimmed, sortedKnownCalibers);
+        return closest != null
+            ? $" (did you mean '{closest}'?)"
+            : string.Empty;
+    }
+
+    private static string ResolveExclusionSourceFile(ResolvedSettings settings, MongoId excludedId) =>
+        ConfigLoader.IsSettingFromUserOverlay(settings, $"excludedItems.{excludedId}")
+        || (!settings.ItemMultipliers.ContainsKey(excludedId)
+            && ConfigLoader.IsSettingFromUserOverlay(settings, $"itemMultipliers.{excludedId}"))
+            ? "config.user.jsonc"
+            : "config.jsonc";
+
+    private static string ResolveUnresolvedItemSourceLabel(ResolvedSettings settings, MongoId id)
+    {
+        bool fromBase = false;
+        bool fromUser = false;
+
+        void RecordSource(string sourceFile)
+        {
+            if (string.Equals(sourceFile, "config.user.jsonc", StringComparison.Ordinal))
+            {
+                fromUser = true;
+            }
+            else
+            {
+                fromBase = true;
+            }
+        }
+
+        if (settings.ExcludedItems.Contains(id))
+        {
+            RecordSource(ResolveExclusionSourceFile(settings, id));
+        }
+
+        if (settings.IncludedItems.Contains(id))
+        {
+            RecordSource(ConfigLoader.GetSettingSourceFile(settings, $"includedItems.{id}"));
+        }
+
+        if (settings.ItemMultipliers.ContainsKey(id))
+        {
+            RecordSource(ConfigLoader.GetSettingSourceFile(settings, $"itemMultipliers.{id}"));
+        }
+
+        return (fromBase, fromUser) switch
+        {
+            (true, true) => "config.jsonc, config.user.jsonc",
+            (false, true) => "config.user.jsonc",
+            _ => "config.jsonc"
+        };
     }
 
     private static bool IsDisabledLooseCategory(string key, ResolvedSettings settings) =>
