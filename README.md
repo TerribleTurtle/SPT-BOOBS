@@ -18,7 +18,7 @@ BOOBS overhauls loose world ammo box spawns in SPT 4.1.x. Instead of finding the
 
 1. Stop your SPT server.
 2. Extract `BOOBS-4.0.0.zip` into your SPT root folder (the folder containing `EscapeFromTarkov.exe` and `SPT_Runtime/`) so the mod lands at `SPT_Runtime/user/mods/BOOBS/`.
-3. Confirm `BOOBS.dll`, `LICENSE.txt`, `config.jsonc`, `data/ammo_catalog.jsonc`, and `schemas/` are inside that folder.
+3. Confirm all 7 packaged files (`BOOBS.dll`, `LICENSE.txt`, `config.jsonc`, `data/ammo_catalog.jsonc`, `schemas/config.schema.json`, `schemas/config.user.schema.json`, and `schemas/ammo_catalog.schema.json`) are inside that folder.
 4. Start the server and look for `[BOOBS] Ready v4.0.0 (...)` in the server console (reporting active box and ordnance counts plus any non-default overrides).
 
 > [!NOTE]
@@ -42,34 +42,36 @@ Extracting a future update overwrites `config.jsonc`. On first server start, BOO
 
 ```jsonc
 {
+  "$schema": "./schemas/config.user.schema.json",
   "preset": "Balanced",
   "spawnChanceMultiplier": 1.15,
 
   // Optional: also replace loose single-round spawnpoints (default: false)
   "includeLooseAmmoSpawnpoints": false,
 
-  // Optional per-map multipliers (friendly slugs: customs, factory, streets, reserve, ground_zero, labs, etc.)
+  // Optional per-map multipliers ("factory" covers day + night; set a key to null to clear a base entry)
   "mapMultipliers": {
+    "factory": 1.1,
     "reserve": 1.25,
     "streets": 0.9
   },
 
-  // Optional caliber or category multipliers (set a key to null in config.user.jsonc to clear a base entry)
+  // Optional caliber or category multipliers ("UGL" = 40mm launcher shells; "12x70"/"20x70"/"23x75" = shotgun shells)
   "caliberMultipliers": {
     "5_45x39": 1.2,
     "Grenades": 0.75
   },
 
-  // Optional per-item multipliers, exclusions, or explicit opt-ins (24-hex bullet, loose item, or BOOBS box MongoID)
+  // Optional per-item multipliers, exclusions, or explicit opt-ins (24-hex bullet, ordnance/flare, or BOOBS box ID)
   "itemMultipliers": {},
   "excludedItems": [],
   "includedItems": []
 }
 ```
 
-Quick toggles like `enabled`, `enableGrenades`, `enableUglShells`, `enableFlares`, `enableAutoDiscovery`, and `debugLogs` live near the top of `config.jsonc` and work on every preset. In `mapMultipliers`, `"factory"` covers both day and night Factory unless overridden by `"factory_day"` or `"factory_night"`, and canonical map aliases (such as `"labs"` and `"laboratory"`) deduplicate cleanly when `config.user.jsonc` merges onto `config.jsonc`. In `caliberMultipliers` (and `custom.caliberWeights` when `"preset": "Custom"`), use `"UGL"` for underbarrel grenade launcher rounds and `"12x70"`, `"20x70"`, or `"23x75"` for shotgun shells (`"shell"` is the `tierMultipliers` group, and BOOBS suggests the right keys if mixed up). Use `includedItems` to opt specific 24-hex bullet, custom box, or event-grenade IDs into the loot pool even when `enableAutoDiscovery` is `false`. Extending `spawnpointItemBlacklist` in `config.user.jsonc` appends onto the four built-in key, keycard, and container protections (set `"spawnpointItemBlacklist": null` there only if you want to clear it completely). If an old v3.2.1 `config.json` is left behind, BOOBS logs a startup notice reminding you that `config.jsonc` and `config.user.jsonc` are active. If an individual setting in `config.user.jsonc` has the wrong type (or an unrecognized key typo), BOOBS logs a field-specific warning (with `"did you mean"` suggestions and source-file attribution), keeps your other valid overrides active, and falls back to `config.jsonc` for that field only; if `config.user.jsonc` has broken JSON syntax, BOOBS logs the 1-based line and column number, leaves both files untouched, and falls back to `config.jsonc`.
+Quick toggles like `enabled`, `enableGrenades`, `enableUglShells`, `enableFlares`, `enableAutoDiscovery`, and `debugLogs` live near the top of `config.jsonc` and work on every preset. In `mapMultipliers`, `"factory"` covers both day and night Factory unless overridden by `"factory_day"` or `"factory_night"`, alongside all 13 canonical map slugs (`customs`, `factory_day`, `factory_night`, `ground_zero`, `ground_zero_high`, `interchange`, `laboratory` or `labs`, `labyrinth`, `lighthouse`, `reserve`, `shoreline`, `streets`, `woods`), and canonical map aliases deduplicate cleanly when `config.user.jsonc` merges onto `config.jsonc`. In `caliberMultipliers` (and `custom.caliberWeights` when `"preset": "Custom"`), use `"UGL"` for underbarrel grenade launcher rounds and `"12x70"`, `"20x70"`, or `"23x75"` for shotgun shells (`"shell"` is the `tierMultipliers` group, and BOOBS suggests the right keys if mixed up). Use `includedItems` to opt specific 24-hex bullet, custom box, or event-grenade IDs into the loot pool even when `enableAutoDiscovery` is `false`. Extending `spawnpointItemBlacklist` in `config.user.jsonc` appends onto the four built-in key, keycard, and container protections (set `"spawnpointItemBlacklist": null` there only if you want to clear it completely). If an old v3.2.1 `config.json` is left behind, BOOBS logs a startup notice reminding you that `config.jsonc` and `config.user.jsonc` are active. If an individual setting in `config.user.jsonc` has the wrong type (or an unrecognized key typo), BOOBS logs a field-specific warning (with `"did you mean"` suggestions and source-file attribution), keeps your other valid overrides active, and falls back to `config.jsonc` for that field only; if `config.user.jsonc` has broken JSON syntax, BOOBS logs the 1-based line and column number, leaves both files untouched, and falls back to `config.jsonc`.
 
-Both `config.jsonc` and `data/ammo_catalog.jsonc` ship with JSON Schemas under `schemas/` for autocomplete and validation in editors like VS Code.
+All three JSONC files—`config.jsonc`, `config.user.jsonc`, and `data/ammo_catalog.jsonc`—are backed by Draft 2020-12 JSON Schemas under `schemas/` (`config.schema.json`, self-contained `config.user.schema.json`, and `ammo_catalog.schema.json`) with hover tooltips, typed map and caliber autocomplete, and partial-override validation in editors like VS Code.
 
 ## Mod compatibility
 
