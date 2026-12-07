@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, Test & Verify Package (.NET 10)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "true"
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify Pure-LF Line Endings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repoRoot = (Get-Location).ProviderPath
+          $binaryExts = [System.Collections.Generic.HashSet[string]]::new(
+              [string[]]@('.dll', '.exe', '.pdb', '.zip', '.bundle', '.png', '.ico'),
+              [System.StringComparer]::OrdinalIgnoreCase
+          )
+          $tracked = @(& git -c core.quotepath=false ls-files)
+          if ($LASTEXITCODE -ne 0) {
+              throw "git ls-files failed with exit code $LASTEXITCODE"
+          }
+          $offenders = [System.Collections.Generic.List[string]]::new()
+          foreach ($relPath in $tracked) {
+              if ([string]::IsNullOrWhiteSpace($relPath)) { continue }
+              if ($binaryExts.Contains([System.IO.Path]::GetExtension($relPath))) { continue }
+              $fullPath = [System.IO.Path]::Combine($repoRoot, $relPath)
+              if (-not [System.IO.File]::Exists($fullPath)) { continue }
+              $bytes = [System.IO.File]::ReadAllBytes($fullPath)
+              if ([System.Array]::IndexOf($bytes, [byte]0x0D) -ge 0) {
+                  $offenders.Add($relPath)
+              }
+          }
+          if ($offenders.Count -gt 0) {
+              throw "CR (0x0D) line endings found in tracked text files: $($offenders -join ', ')"
+          }
+          Write-Host "Verified pure LF line endings across $($tracked.Count) tracked files."
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Cache NuGet Packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Build Mod & Tests (Release)
+        run: dotnet build BOOBS.Tests/BOOBS.Tests.csproj -c Release
+
+      - name: Run Unit & Schema Tests (Release)
+        env:
+          SPT_DATA_PATH: ""
+        run: dotnet test BOOBS.Tests/BOOBS.Tests.csproj -c Release --no-build --verbosity normal
+
+      - name: Validate Schemas, Metadata & Forge Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = Join-Path $env:RUNNER_TEMP "boobs-ci-package"
+          ./release.ps1 -SkipTests -OutputDir $outDir
