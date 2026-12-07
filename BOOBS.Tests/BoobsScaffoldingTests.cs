@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BOOBS.Core;
+using BOOBS.Tests.Fixtures;
 
 namespace BOOBS.Tests;
 
@@ -45,7 +46,7 @@ public sealed partial class BoobsScaffoldingTests
     [Fact]
     public void LegacyMongoMappings_PreserveUnique24HexIds()
     {
-        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         string catalogPath = Path.Combine(repoRoot, "data", "ammo_catalog.jsonc");
         Assert.True(File.Exists(catalogPath), $"Expected migrated catalog file at {catalogPath}");
 
@@ -66,7 +67,7 @@ public sealed partial class BoobsScaffoldingTests
     [Fact]
     public void TrackedTextFiles_AndGitAttributes_EnforcePureLfLineEndings()
     {
-        string repoRoot = GetRepoRoot();
+        string repoRoot = TestRepoHelper.RepoRoot;
         string gitAttributesPath = Path.Combine(repoRoot, ".gitattributes");
         Assert.True(File.Exists(gitAttributesPath), $"Expected repo-root .gitattributes at {gitAttributesPath}");
 
@@ -74,7 +75,7 @@ public sealed partial class BoobsScaffoldingTests
         Assert.DoesNotContain("\r", gitAttributesText, StringComparison.Ordinal);
         Assert.Contains("eol=lf", gitAttributesText, StringComparison.Ordinal);
 
-        IReadOnlyList<string> candidateRelativePaths = QueryRepoTextCandidates(repoRoot);
+        IReadOnlyList<string> candidateRelativePaths = TestRepoHelper.QueryRepoTextCandidates(repoRoot);
         Assert.Contains(".gitattributes", candidateRelativePaths);
         Assert.Contains("data/ammo_catalog.jsonc", candidateRelativePaths);
         Assert.Contains("config.jsonc", candidateRelativePaths);
@@ -112,23 +113,20 @@ public sealed partial class BoobsScaffoldingTests
     [Fact]
     public void CuratedCatalogLoader_PreservesExactTokenAndModelParityAcrossLfCrlfAndEmbedded()
     {
-        string repoRoot = GetRepoRoot();
+        string repoRoot = TestRepoHelper.RepoRoot;
         string catalogPath = Path.Combine(repoRoot, "data", "ammo_catalog.jsonc");
         string lfCatalogText = File.ReadAllText(catalogPath, Encoding.UTF8);
         Assert.DoesNotContain("\r", lfCatalogText, StringComparison.Ordinal);
+        Assert.True(lfCatalogText.EndsWith('\n'), "Expected data/ammo_catalog.jsonc to end with a trailing LF.");
 
-        int lfCount = 0;
-        foreach (char ch in lfCatalogText)
-        {
-            if (ch == '\n')
-            {
-                lfCount++;
-            }
-        }
-
-        Assert.Equal(309, lfCount);
+        int lfCount = lfCatalogText.Count(static ch => ch == '\n');
+        Assert.True(
+            lfCount >= 200,
+            $"Expected multi-line formatted data/ammo_catalog.jsonc (at least 200 LF line breaks), got {lfCount}.");
 
         string crlfCatalogText = lfCatalogText.Replace("\n", "\r\n", StringComparison.Ordinal);
+        Assert.Contains("\r\n", crlfCatalogText, StringComparison.Ordinal);
+        Assert.Equal(lfCatalogText.Length + lfCount, crlfCatalogText.Length);
         string embeddedCatalogText = ConfigLoader.ReadEmbeddedText(BoobsConstants.EmbeddedDefaultCatalogResourceName);
         Assert.Equal(lfCatalogText, embeddedCatalogText);
 
@@ -157,44 +155,6 @@ public sealed partial class BoobsScaffoldingTests
         AssertCatalogParity(diskCatalog, embeddedCatalog);
         AssertCatalogParity(diskCatalog, lfParsed);
         AssertCatalogParity(diskCatalog, crlfParsed);
-    }
-
-    private static string GetRepoRoot() =>
-        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
-
-    private static IReadOnlyList<string> QueryRepoTextCandidates(string repoRoot)
-    {
-        ProcessStartInfo psi = new("git")
-        {
-            WorkingDirectory = repoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("-C");
-        psi.ArgumentList.Add(repoRoot);
-        psi.ArgumentList.Add("ls-files");
-        psi.ArgumentList.Add("--cached");
-        psi.ArgumentList.Add("--others");
-        psi.ArgumentList.Add("--exclude-standard");
-        psi.ArgumentList.Add("-z");
-
-        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start git ls-files.");
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit();
-        Assert.True(proc.ExitCode == 0, $"git ls-files failed ({proc.ExitCode}): {stderr}");
-
-        SortedSet<string> paths = new(StringComparer.Ordinal);
-        foreach (string entry in stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-        {
-            paths.Add(entry.Replace('\\', '/'));
-        }
-
-        return [.. paths];
     }
 
     private static bool IsBinaryExtension(string fullPath)

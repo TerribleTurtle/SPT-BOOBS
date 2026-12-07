@@ -1,8 +1,6 @@
 using System.Collections.Frozen;
-using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using BOOBS.Catalog;
 using BOOBS.Core;
 using BOOBS.Features;
@@ -19,16 +17,12 @@ using SPTarkov.Server.Core.Models.Eft.Profile;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Servers;
 using SPTarkov.Server.Core.Utils;
-using IoPath = System.IO.Path;
 
 namespace BOOBS.Tests;
 
 public sealed class WeightAndProgressionTests
 {
-    private const string LegacyBaselineCommit = "0c60c75";
-
-    private static string RepoRoot =>
-        IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+    private static string RepoRoot => TestRepoHelper.RepoRoot;
 
     // =========================================================================
     // 1. MAP SLUG RESOLVER
@@ -186,7 +180,7 @@ public sealed class WeightAndProgressionTests
         SessionLevelTracker tracker = new(
             SptDatabaseLoader.CreateSptJsonUtil(),
             () => null,
-            CapturingLogger<SessionLevelTracker>.Create(out _));
+            TestLoggerProxy.CreateNoOp<SessionLevelTracker>());
 
         string[] expected =
         [
@@ -229,7 +223,7 @@ public sealed class WeightAndProgressionTests
         SessionLevelTracker tracker = new(
             SptDatabaseLoader.CreateSptJsonUtil(),
             () => profiles,
-            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+            TestLoggerProxy.CreateCapturingWarningsAndErrors<SessionLevelTracker>(out List<string> warnings));
         tracker.SetClockForTest(() => now);
 
         // 1. Before any route fires, returns null (does not blindly average offline profiles on disk)
@@ -292,7 +286,7 @@ public sealed class WeightAndProgressionTests
         SessionLevelTracker tracker = new(
             SptDatabaseLoader.CreateSptJsonUtil(),
             () => throw new InvalidOperationException("Simulated SaveServer failure"),
-            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+            TestLoggerProxy.CreateCapturingWarningsAndErrors<SessionLevelTracker>(out List<string> warnings));
 
         Assert.Null(tracker.GetCurrentPartyLevel());
         Assert.Single(warnings);
@@ -303,7 +297,7 @@ public sealed class WeightAndProgressionTests
     // 3. CLASSIC 0c60c75 EXACT MATHEMATICAL PARITY
     // =========================================================================
 
-    [Fact]
+    [GitCommitFact]
     public void LootWeightCalculator_ClassicPreset_Reproduces0c60c75ItemWeightServiceWithin1e9()
     {
         CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
@@ -806,7 +800,7 @@ public sealed class WeightAndProgressionTests
         SessionLevelTracker tracker = new(
             SptDatabaseLoader.CreateSptJsonUtil(),
             () => profiles,
-            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+            TestLoggerProxy.CreateCapturingWarningsAndErrors<SessionLevelTracker>(out List<string> warnings));
         tracker.SetClockForTest(() => now);
 
         // 1. Multi-raid FIKA Headless >20m after /client/game/start:
@@ -893,7 +887,7 @@ public sealed class WeightAndProgressionTests
         SessionLevelTracker tracker = new(
             SptDatabaseLoader.CreateSptJsonUtil(),
             () => profiles,
-            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+            TestLoggerProxy.CreateCapturingWarningsAndErrors<SessionLevelTracker>(out List<string> warnings));
         tracker.SetClockForTest(() => now);
 
         // 1. Host self-join on same serverId preserves existing guests, while re-creating same serverId evicts stale guests
@@ -1038,7 +1032,7 @@ public sealed class WeightAndProgressionTests
         SessionLevelTracker tracker = new(
             SptDatabaseLoader.CreateSptJsonUtil(),
             () => profiles,
-            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+            TestLoggerProxy.CreateCapturingWarningsAndErrors<SessionLevelTracker>(out List<string> warnings));
         tracker.SetClockForTest(() => now);
 
         // 1. /fika/raid/create on the same resolvedServerId (explicit or defaulted to hostSession)
@@ -1331,12 +1325,12 @@ public sealed class WeightAndProgressionTests
         env.AddWeaponTemplate(weaponId, "weapon_rifle_mod", "Caliber545x39", chamberAmmoIds: [saveSafetyRoundId], compatibleMagazineIds: [sharedHybridMagId]);
         env.AddWeaponTemplate(shotgunWeaponId, "weapon_shotgun_mod", "Caliber12g", compatibleMagazineIds: [shotgunOnlyMagId, sharedHybridMagId], parentId: shotgunBaseId);
 
-        MutableConfigProvider cfgProvider = new(ConfigLoader.Resolve(new BoobsConfig
+        StubConfigProvider cfgProvider = new(ConfigLoader.Resolve(new BoobsConfig
         {
             Preset = nameof(PresetName.Balanced),
             EnableAutoDiscovery = false
-        }));
-        AmmoCatalogService catalogSvc = new(cfgProvider, env.TemplateTable, CapturingLogger<AmmoCatalogService>.Create(out _));
+        }), RepoRoot);
+        AmmoCatalogService catalogSvc = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateNoOp<AmmoCatalogService>());
 
         // Pass 1 (enableAutoDiscovery: false): saveSafetyRoundId enters AllTemplateAmmoBoxes ONLY (not active AmmoBoxes)
         catalogSvc.HydrateOrCatchUp();
@@ -1389,9 +1383,12 @@ public sealed class WeightAndProgressionTests
 
     private static Dictionary<string, double> ComputeLegacy0c60c75Weights()
     {
-        LegacyModConfig legacyCfg = JsonSerializer.Deserialize<LegacyModConfig>(GitShow(LegacyBaselineCommit, "config.json"))!;
-        LegacyTiersRoot legacyAmmoTiers = JsonSerializer.Deserialize<LegacyTiersRoot>(GitShow(LegacyBaselineCommit, "db/tiers_ammo_boxes.json"))!;
-        LegacyTiersRoot legacyLooseTiers = JsonSerializer.Deserialize<LegacyTiersRoot>(GitShow(LegacyBaselineCommit, "db/tiers_loose_items.json"))!;
+        LegacyConfigRoot legacyCfg = JsonSerializer.Deserialize<LegacyConfigRoot>(
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "config.json"))!;
+        LegacyTiersRoot legacyAmmoTiers = JsonSerializer.Deserialize<LegacyTiersRoot>(
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/tiers_ammo_boxes.json"))!;
+        LegacyTiersRoot legacyLooseTiers = JsonSerializer.Deserialize<LegacyTiersRoot>(
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/tiers_loose_items.json"))!;
 
         List<LegacyTierCategory> allCategories = [.. legacyAmmoTiers.Categories, .. legacyLooseTiers.Categories];
         Dictionary<string, double> itemWeights = new(StringComparer.Ordinal);
@@ -1430,37 +1427,6 @@ public sealed class WeightAndProgressionTests
         return itemWeights;
     }
 
-    private static string GitShow(string commit, string repoRelativePath)
-    {
-        ProcessStartInfo psi = new("git")
-        {
-            WorkingDirectory = RepoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };
-        psi.ArgumentList.Add("show");
-        psi.ArgumentList.Add($"{commit}:{repoRelativePath}");
-
-        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed starting git.");
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit();
-
-        if (proc.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"git show {commit}:{repoRelativePath} failed: {stderr}");
-        }
-
-        return stdout;
-    }
-
-    private sealed class MutableConfigProvider(ResolvedSettings settings) : IConfigProvider
-    {
-        public ResolvedSettings Settings { get; set; } = settings;
-        public string ModDirectory => RepoRoot;
-    }
-
     private sealed class StubAmmoCatalogService(
         IReadOnlyList<ResolvedAmmoBox> boxes,
         IReadOnlyList<ResolvedLooseItem> loose) : IAmmoCatalogService
@@ -1473,84 +1439,5 @@ public sealed class WeightAndProgressionTests
         public FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId { get; } = loose.ToFrozenDictionary(static i => i.ItemId);
         public CatalogHydrationDelta HydrateOrCatchUp() => new(0, 0, AmmoBoxes.Count, LooseItems.Count);
         public int RefreshStatsAtPostLoad() => 0;
-    }
-
-    private sealed class StubRegisteredBoxService(bool hasRunRegistration, IEnumerable<MongoId> registeredIds) : ICustomAmmoBoxService
-    {
-        public bool HasRunRegistration { get; } = hasRunRegistration;
-        public IReadOnlySet<MongoId> RegisteredBoxIds { get; } = registeredIds.ToFrozenSet();
-        public BoxRegistrationSummary RegisterPendingBoxes() => new(0, RegisteredBoxIds.Count);
-    }
-
-    private sealed class LegacyModConfig
-    {
-        [JsonPropertyName("CaliberWeightMultipliers")]
-        public Dictionary<string, double> CaliberWeightMultipliers { get; set; } = [];
-
-        [JsonPropertyName("CategoryWeightMultipliers")]
-        public List<LegacyMultiplierContainer> CategoryWeightMultipliers { get; set; } = [];
-    }
-
-    private sealed class LegacyMultiplierContainer
-    {
-        [JsonPropertyName("Type")]
-        public string Type { get; set; } = string.Empty;
-
-        [JsonPropertyName("Multipliers")]
-        public Dictionary<string, double> Multipliers { get; set; } = [];
-    }
-
-    private sealed class LegacyTiersRoot
-    {
-        [JsonPropertyName("Categories")]
-        public List<LegacyTierCategory> Categories { get; set; } = [];
-    }
-
-    private sealed class LegacyTierCategory
-    {
-        [JsonPropertyName("Name")]
-        public string Name { get; set; } = string.Empty;
-
-        [JsonPropertyName("Type")]
-        public string Type { get; set; } = string.Empty;
-
-        [JsonPropertyName("Tiers")]
-        public Dictionary<string, List<string>> Tiers { get; set; } = [];
-    }
-
-#pragma warning disable CA1852
-    private class CapturingLogger<T> : DispatchProxy
-#pragma warning restore CA1852
-    {
-        private List<string> _warnings = [];
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod != null
-                && (targetMethod.Name.Contains("Warning", StringComparison.OrdinalIgnoreCase)
-                    || targetMethod.Name.Contains("Error", StringComparison.OrdinalIgnoreCase))
-                && args is { Length: > 0 }
-                && args[0] is string msg)
-            {
-                _warnings.Add(msg);
-            }
-
-            Type? ret = targetMethod?.ReturnType;
-            if (ret == null || ret == typeof(void))
-            {
-                return null;
-            }
-
-            return ret.IsValueType ? Activator.CreateInstance(ret) : null;
-        }
-
-        public static ISptLogger<T> Create(out List<string> warnings)
-        {
-            ISptLogger<T> proxy = Create<ISptLogger<T>, CapturingLogger<T>>();
-            List<string> list = [];
-            ((CapturingLogger<T>)(object)proxy)._warnings = list;
-            warnings = list;
-            return proxy;
-        }
     }
 }

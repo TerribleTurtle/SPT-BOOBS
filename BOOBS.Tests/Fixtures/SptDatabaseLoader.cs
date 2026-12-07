@@ -589,18 +589,18 @@ public static class SptDatabaseLoader
         LocaleConfig localeConfig,
         ICloner cloner)
     {
-        TemplateTable templateTable = (TemplateTable)RuntimeHelpers.GetUninitializedObject(typeof(TemplateTable));
-        SetInitProperty(templateTable, nameof(TemplateTable.Items), items);
-        SetInitProperty(templateTable, nameof(TemplateTable.Handbook), handbook);
-        SetInitProperty(templateTable, nameof(TemplateTable.Prices), prices);
+        TemplateTable templateTable = TestReflectionHelpers.CreateUninitialized<TemplateTable>();
+        TestReflectionHelpers.SetInitProperty(templateTable, nameof(TemplateTable.Items), items);
+        TestReflectionHelpers.SetInitProperty(templateTable, nameof(TemplateTable.Handbook), handbook);
+        TestReflectionHelpers.SetInitProperty(templateTable, nameof(TemplateTable.Prices), prices);
 
-        LocaleTable localeTable = (LocaleTable)RuntimeHelpers.GetUninitializedObject(typeof(LocaleTable));
-        SetInitProperty(localeTable, nameof(LocaleTable.Languages), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        LocaleTable localeTable = TestReflectionHelpers.CreateUninitialized<LocaleTable>();
+        TestReflectionHelpers.SetInitProperty(localeTable, nameof(LocaleTable.Languages), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["en"] = "English"
         });
-        SetInitProperty(localeTable, nameof(LocaleTable.Menu), new Dictionary<string, Dictionary<string, object>>());
-        SetInitProperty(localeTable, nameof(LocaleTable.Global), new Dictionary<string, LazyLoad<GlobalLocaleDictionary>>(StringComparer.OrdinalIgnoreCase)
+        TestReflectionHelpers.SetInitProperty(localeTable, nameof(LocaleTable.Menu), new Dictionary<string, Dictionary<string, object>>());
+        TestReflectionHelpers.SetInitProperty(localeTable, nameof(LocaleTable.Global), new Dictionary<string, LazyLoad<GlobalLocaleDictionary>>(StringComparer.OrdinalIgnoreCase)
         {
             ["en"] = new LazyLoad<GlobalLocaleDictionary>(() =>
             {
@@ -614,12 +614,12 @@ public static class SptDatabaseLoader
         });
 
         JsonUtil jsonUtil = CreateSptJsonUtil();
-        RandomUtil randomUtil = new(NoOpSptLogger.Create<RandomUtil>(), cloner);
-        LocaleService localeService = new(NoOpSptLogger.Create<LocaleService>(), localeTable, localeConfig);
+        RandomUtil randomUtil = new(TestLoggerProxy.CreateNoOp<RandomUtil>(), cloner);
+        LocaleService localeService = new(TestLoggerProxy.CreateNoOp<LocaleService>(), localeTable, localeConfig);
         InMemoryServerLocalisationService serverLoc = new(randomUtil, localeService, jsonUtil, enLocales);
 
         ItemBaseClassService itemBaseClassService = new(
-            NoOpSptLogger.Create<ItemBaseClassService>(),
+            TestLoggerProxy.CreateNoOp<ItemBaseClassService>(),
             templateTable,
             serverLoc);
         if (items.Count > 0)
@@ -627,7 +627,7 @@ public static class SptDatabaseLoader
             itemBaseClassService.HydrateItemBaseClassCache();
         }
 
-        ItemConfig itemConfig = (ItemConfig)RuntimeHelpers.GetUninitializedObject(typeof(ItemConfig));
+        ItemConfig itemConfig = TestReflectionHelpers.CreateUninitialized<ItemConfig>();
         itemConfig.Blacklist = [];
         itemConfig.LootableItemBlacklist = [];
         ItemFilterService itemFilterService = new(itemConfig);
@@ -638,7 +638,7 @@ public static class SptDatabaseLoader
         ItemHelper itemHelper = (ItemHelper)Activator.CreateInstance(
             typeof(ItemHelper),
             [
-                NoOpSptLogger.Create<ItemHelper>(),
+                TestLoggerProxy.CreateNoOp<ItemHelper>(),
                 templateTable,
                 randomUtil,
                 hbHelper,
@@ -649,23 +649,23 @@ public static class SptDatabaseLoader
                 cloner
             ])!;
 
-        PmcConfig pmcConfig = (PmcConfig)RuntimeHelpers.GetUninitializedObject(typeof(PmcConfig));
+        PmcConfig pmcConfig = TestReflectionHelpers.CreateUninitialized<PmcConfig>();
         pmcConfig.GlobalLootBlacklist = [];
 
-        BotTable botTable = (BotTable)RuntimeHelpers.GetUninitializedObject(typeof(BotTable));
-        SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
+        BotTable botTable = TestReflectionHelpers.CreateUninitialized<BotTable>();
+        TestReflectionHelpers.SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
 
-        SptMod boobsMod = (SptMod)RuntimeHelpers.GetUninitializedObject(typeof(SptMod));
-        SetInitProperty(boobsMod, nameof(SptMod.Directory), AppContext.BaseDirectory);
-        SetInitProperty(boobsMod, nameof(SptMod.ModMetadata), new ModMetadata());
-        SetInitProperty(boobsMod, nameof(SptMod.Assemblies), new List<Assembly> { typeof(BoobsConstants).Assembly });
+        SptMod boobsMod = TestReflectionHelpers.CreateUninitialized<SptMod>();
+        TestReflectionHelpers.SetInitProperty(boobsMod, nameof(SptMod.Directory), AppContext.BaseDirectory);
+        TestReflectionHelpers.SetInitProperty(boobsMod, nameof(SptMod.ModMetadata), new ModMetadata());
+        TestReflectionHelpers.SetInitProperty(boobsMod, nameof(SptMod.Assemblies), new List<Assembly> { typeof(BoobsConstants).Assembly });
 
         ModItemCacheService modItemCacheService = new(
-            NoOpSptLogger.Create<ModItemCacheService>(),
+            TestLoggerProxy.CreateNoOp<ModItemCacheService>(),
             [boobsMod]);
 
         CustomItemService customItemService = new(
-            NoOpSptLogger.Create<CustomItemService>(),
+            TestLoggerProxy.CreateNoOp<CustomItemService>(),
             templateTable,
             localeTable,
             botTable,
@@ -723,17 +723,9 @@ public static class SptDatabaseLoader
         }
     }
 
-    private static void SetInitProperty<TTarget>(TTarget target, string propertyName, object? value)
-        where TTarget : class
-    {
-        PropertyInfo prop = typeof(TTarget).GetProperty(propertyName)
-            ?? throw new InvalidOperationException($"Missing property '{propertyName}' on {typeof(TTarget).Name}.");
-        prop.SetValue(target, value);
-    }
-
     private static LocaleConfig CreateDefaultLocaleConfig()
     {
-        LocaleConfig cfg = (LocaleConfig)RuntimeHelpers.GetUninitializedObject(typeof(LocaleConfig));
+        LocaleConfig cfg = TestReflectionHelpers.CreateUninitialized<LocaleConfig>();
         cfg.GameLocale = "en";
         cfg.ServerLocale = "en";
         cfg.ServerSupportedLocales = ["en"];
@@ -761,36 +753,4 @@ public static class SptDatabaseLoader
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public static JsonUtil CreateSptJsonUtil() => SharedSptJsonUtil.Value;
-
-    private sealed class InMemoryServerLocalisationService(
-        RandomUtil rand,
-        LocaleService localeSvc,
-        JsonUtil jsonUtil,
-        Dictionary<string, string> enLocales)
-        : ServerLocalisationService(NoOpSptLogger.Create<ServerLocalisationService>(), rand, localeSvc, jsonUtil, null!)
-    {
-        protected override void LoadLocales()
-        {
-            LoadedLocales["en"] = new LazyLoad<Dictionary<string, string>>(() => new Dictionary<string, string>(enLocales), true);
-            LocalesHydrated = true;
-        }
-    }
-
-#pragma warning disable CA1852 // DispatchProxy.Create<T, TProxy> requires an unsealed proxy class at runtime.
-    private class NoOpSptLogger : DispatchProxy
-#pragma warning restore CA1852
-    {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            Type? ret = targetMethod?.ReturnType;
-            if (ret == null || ret == typeof(void))
-            {
-                return null;
-            }
-
-            return ret.IsValueType ? Activator.CreateInstance(ret) : null;
-        }
-
-        public static ISptLogger<T> Create<T>() => Create<ISptLogger<T>, NoOpSptLogger>();
-    }
 }

@@ -275,7 +275,7 @@ public sealed class CatalogAndBoxGenerationTests
             width: 4,
             height: 1);
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig()), repoRoot);
         var (logger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, logger);
@@ -346,7 +346,7 @@ public sealed class CatalogAndBoxGenerationTests
     public void AmmoCatalogService_LiveSptData_Discovers185PlayableAmmoAndRejects23NonPlayableItems()
     {
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment();
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig()), repoRoot);
         var (logger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, logger);
@@ -406,7 +406,7 @@ public sealed class CatalogAndBoxGenerationTests
             IncludedItems = [eventGrenadeId.ToString(), customRoundId.ToString(), reloadableLauncherWeaponId.ToString()]
         };
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(rawCfg), repoRoot);
         var (logger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, logger);
@@ -442,7 +442,7 @@ public sealed class CatalogAndBoxGenerationTests
             ConfigVersion = BoobsConstants.CurrentConfigVersion,
             Enabled = false
         };
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(disabledCfg), repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
@@ -550,7 +550,7 @@ public sealed class CatalogAndBoxGenerationTests
 
         Assert.Equal(213, donorSnapshots.Count);
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig()), repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         var (boxLogger, boxRecorder) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
@@ -683,7 +683,7 @@ public sealed class CatalogAndBoxGenerationTests
             IncludedItems = [optedInBoxMongoId.ToString()]
         };
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(cfg), repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
@@ -746,7 +746,7 @@ public sealed class CatalogAndBoxGenerationTests
         env.AddAmmoTemplate(flashId, "patron_10g_flash", "Caliber10Gauge", penetrationPower: 0, damage: 0.0, handbookPrice: 400.0, stackMaxSize: 20, projectileCount: 1.0, ammoType: "bullet", isLightAndSoundShot: true);
         env.AddWeaponTemplate(shotgunId, "weapon_mod_10g", "Caliber10Gauge", chamberAmmoIds: [buckshotId, slugId, flashId]);
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
         var (logger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, logger);
@@ -827,7 +827,7 @@ public sealed class CatalogAndBoxGenerationTests
         cleanSiblingDonor.Properties.Unlootable = false;
         cleanSiblingDonor.Properties.QuestItem = false;
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
@@ -927,7 +927,7 @@ public sealed class CatalogAndBoxGenerationTests
             bundlePath: "assets/mod/wide_only_2x1.bundle");
         wideOnlyDonor.Properties!.ExaminedByDefault = true;
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         var (boxLogger, _) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
@@ -1019,7 +1019,7 @@ public sealed class CatalogAndBoxGenerationTests
             () => throw new InvalidDataException("Simulated corrupted locale JSON"),
             false);
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
         var (boxLogger, boxRecorder) = TestLoggerProxy.CreateRecording<CustomAmmoBoxService>();
@@ -1084,7 +1084,7 @@ public sealed class CatalogAndBoxGenerationTests
             }, true);
         }
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig()), repoRoot);
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
         CustomAmmoBoxService boxSvc = new(
@@ -1149,7 +1149,7 @@ public sealed class CatalogAndBoxGenerationTests
     [Fact]
     public void AmmoCatalogService_PostLoadBallisticsRetiering_RetiersModifiedCuratedBoxesOnNonClassic_PreservesClassicParityAndBulletCounts()
     {
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
         CuratedAmmoBox sp5939 = curated.AmmoBoxesByKey["9x39_SP5"];       // Curated Tier = Crap (vanilla Pen=28 -> ClassifyAmmoTier=PenMedium)
         CuratedAmmoBox prs545 = curated.AmmoBoxesByKey["5_45x39_PRS"];    // Curated Tier = Crap, BulletCount = 30
@@ -1369,7 +1369,7 @@ public sealed class CatalogAndBoxGenerationTests
         env.AddAmmoTemplate(bore410SlugId, "patron_410_slug", "Caliber410Bore", penetrationPower: 22, damage: 125.0, handbookPrice: 450.0, stackMaxSize: 20, ammoType: "bullet");
         env.AddWeaponTemplate(bore410GunId, "weapon_saiga_410", "Caliber410Bore", chamberAmmoIds: [bore410SlugId]);
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
 
@@ -1461,7 +1461,7 @@ public sealed class CatalogAndBoxGenerationTests
             [$"{disk.BulletId} ShortName"] = "Dysk"
         }, false);
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true }), repoRoot);
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
         CustomAmmoBoxService boxSvc = new(
@@ -1524,7 +1524,7 @@ public sealed class CatalogAndBoxGenerationTests
             Type = "Item"
         };
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
         ConfigProvider configProvider = new(settings, repoRoot);
         var (catLogger, _) = TestLoggerProxy.CreateRecording<AmmoCatalogService>();
@@ -1632,7 +1632,7 @@ public sealed class CatalogAndBoxGenerationTests
             handbookPrice: null); // non-auto-eligible: no handbook price AND no weapon reference
 
         MongoId deterministicBoxId = DeterministicIdGenerator.ComputeHashId(orphanBulletId);
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
 
         // Control: without includedItems, orphanBulletId is rejected
         ResolvedSettings controlSettings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
@@ -1815,7 +1815,7 @@ public sealed class CatalogAndBoxGenerationTests
             }
         };
 
-        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string repoRoot = TestRepoHelper.RepoRoot;
         ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
         AmmoCatalogService catalog = new(
             new ConfigProvider(settings, repoRoot),

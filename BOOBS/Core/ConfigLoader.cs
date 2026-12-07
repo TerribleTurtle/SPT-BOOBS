@@ -28,12 +28,20 @@ public sealed class ConfigProvider : IConfigProvider
     public string ModDirectory { get; }
 
     public ConfigProvider(ISptLogger<ConfigProvider> logger)
+        : this(logger, ResolveDefaultModDirectory, ConfigLoader.Load)
+    {
+    }
+
+    internal ConfigProvider(
+        ISptLogger<ConfigProvider>? logger,
+        Func<string> resolveModDirectory,
+        Func<string, ISptLogger<ConfigProvider>?, ResolvedSettings> loadSettings)
     {
         try
         {
-            string? asmDir = Path.GetDirectoryName(typeof(ConfigProvider).Assembly.Location);
-            ModDirectory = !string.IsNullOrWhiteSpace(asmDir) ? asmDir : AppContext.BaseDirectory;
-            Settings = ConfigLoader.Load(ModDirectory, logger);
+            string? resolvedDir = resolveModDirectory();
+            ModDirectory = !string.IsNullOrWhiteSpace(resolvedDir) ? resolvedDir : AppContext.BaseDirectory;
+            Settings = loadSettings(ModDirectory, logger);
         }
         catch (Exception ex)
         {
@@ -48,6 +56,12 @@ public sealed class ConfigProvider : IConfigProvider
     {
         Settings = settings;
         ModDirectory = modDirectory;
+    }
+
+    private static string ResolveDefaultModDirectory()
+    {
+        string? asmDir = Path.GetDirectoryName(typeof(ConfigProvider).Assembly.Location);
+        return !string.IsNullOrWhiteSpace(asmDir) ? asmDir : AppContext.BaseDirectory;
     }
 }
 

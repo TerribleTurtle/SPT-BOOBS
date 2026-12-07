@@ -149,14 +149,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         AmmoCatalogService catalogService = new(
             cfgProvider,
             env.TemplateTable,
-            RecordingLogger<AmmoCatalogService>.Create(out _));
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
         CustomAmmoBoxService boxService = new(
             catalogService,
             env.TemplateTable,
             env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
-            RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator weightCalc = new(catalogService, boxService);
         StubSessionLevelTracker levelTracker = new(20);
         LooseLootTransformer transformer = new(
@@ -164,7 +164,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             weightCalc,
             levelTracker,
             env.TemplateTable,
-            RecordingLogger<LooseLootTransformer>.Create(out _));
+            TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
         LooseLoot originalLoose = CreateSimpleAmmoBoxLooseLoot("sp_disabled_customs");
         LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", originalLoose));
@@ -173,12 +173,12 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             cfgProvider,
             catalogService,
             boxService,
-            RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
+            TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
         BoobsPreSavePlugin preSave = new(
             cfgProvider,
             catalogService,
             boxService,
-            RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
+            TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
         BoobsLatePlugin late = new(
             cfgProvider,
             catalogService,
@@ -186,7 +186,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             weightCalc,
             transformer,
             locationTable,
-            RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+            TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         // 1. Early load (499,950): registers all 173 curated custom boxes even when enabled: false.
         await early.OnLoadAsync(CancellationToken.None);
@@ -258,20 +258,20 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 [bs545.BulletId.ToString()] = 3.0,       // cross-ID sibling conflict via AmmoBoxesByBulletId (box excluded)
                 [unresolvedOverrideId.ToString()] = 2.0  // absent from catalog
             }
-        }, RecordingLogger<ConfigProvider>.Create(out LogCapture configLogs));
+        }, TestLoggerProxy.CreateRecording<ConfigProvider>(out LogCapture configLogs));
         StubConfigProvider cfgProvider = new(settings);
 
         AmmoCatalogService catalogService = new(
             cfgProvider,
             env.TemplateTable,
-            RecordingLogger<AmmoCatalogService>.Create(out _));
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
         CustomAmmoBoxService boxService = new(
             catalogService,
             env.TemplateTable,
             env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
-            RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator weightCalc = new(catalogService, boxService);
         StubSessionLevelTracker levelTracker = new(24);
         LooseLootTransformer transformer = new(
@@ -279,7 +279,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             weightCalc,
             levelTracker,
             env.TemplateTable,
-            RecordingLogger<LooseLootTransformer>.Create(out _));
+            TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
         LooseLoot customsLoose = CreateSimpleAmmoBoxLooseLoot("sp_customs_box");
         LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", customsLoose));
@@ -288,12 +288,12 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             cfgProvider,
             catalogService,
             boxService,
-            RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
+            TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
         BoobsPreSavePlugin preSave = new(
             cfgProvider,
             catalogService,
             boxService,
-            RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
+            TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
         BoobsLatePlugin late = new(
             cfgProvider,
             catalogService,
@@ -301,7 +301,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             weightCalc,
             transformer,
             locationTable,
-            RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+            TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         // Phase 1: Early load (499,950)
         await early.OnLoadAsync(CancellationToken.None);
@@ -375,18 +375,18 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         StubConfigProvider cfgProvider = new(enabledSettings);
 
         ThrowingCatalogService throwingCatalog = new();
-        StubBoxService stubBoxes = new();
+        StubRegisteredBoxService stubBoxes = new();
 
         BoobsEarlyPlugin early = new(
             cfgProvider,
             throwingCatalog,
             stubBoxes,
-            RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
+            TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
         BoobsPreSavePlugin preSave = new(
             cfgProvider,
             throwingCatalog,
             stubBoxes,
-            RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
+            TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
 
         // Early and PreSave must never throw out of OnLoadAsync.
         await early.OnLoadAsync(CancellationToken.None);
@@ -410,7 +410,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             fallbackWeightCalc,
             flakyTransformer,
             locationTable,
-            RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+            TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         await late.OnLoadAsync(CancellationToken.None);
 
@@ -436,9 +436,9 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Location bigmap = LoadLiveLocation(sptDataRoot, "bigmap", jsonUtil);
         Location streets = LoadLiveLocation(sptDataRoot, "tarkovstreets", jsonUtil);
 
-        LocationTable locationTable = CreateUninitialized<LocationTable>();
-        SetInitProperty(locationTable, nameof(LocationTable.Bigmap), bigmap);
-        SetInitProperty(locationTable, nameof(LocationTable.TarkovStreets), streets);
+        LocationTable locationTable = TestReflectionHelpers.CreateUninitialized<LocationTable>();
+        TestReflectionHelpers.SetInitProperty(locationTable, nameof(LocationTable.Bigmap), bigmap);
+        TestReflectionHelpers.SetInitProperty(locationTable, nameof(LocationTable.TarkovStreets), streets);
 
         GlobalTable globalTable = jsonUtil.DeserializeFromFile<GlobalTable>(
             IoPath.Combine(sptDataRoot, "database", "globals.json"))
@@ -458,7 +458,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             IoPath.Combine(sptDataRoot, "configs", "item.json"))
             ?? throw new InvalidDataException("Failed to deserialize live configs/item.json.");
 
-        RandomUtil randomUtil = new(RecordingLogger<RandomUtil>.Create(out _), env.Cloner);
+        RandomUtil randomUtil = new(TestLoggerProxy.CreateRecording<RandomUtil>(out _), env.Cloner);
         InMemoryServerLocalisationService serverLoc = new(randomUtil, env.LocaleService, jsonUtil, env.EnglishLocales);
         ItemFilterService itemFilterService = new(itemConfig);
 
@@ -468,7 +468,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         ItemHelper itemHelper = (ItemHelper)Activator.CreateInstance(
             typeof(ItemHelper),
             [
-                RecordingLogger<ItemHelper>.Create(out _),
+                TestLoggerProxy.CreateRecording<ItemHelper>(out _),
                 env.TemplateTable,
                 randomUtil,
                 hbHelper,
@@ -481,11 +481,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
 
-        BotTable botTable = CreateUninitialized<BotTable>();
-        SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
+        BotTable botTable = TestReflectionHelpers.CreateUninitialized<BotTable>();
+        TestReflectionHelpers.SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
 
         SeasonalEventService seasonalEventService = new(
-            RecordingLogger<SeasonalEventService>.Create(out _),
+            TestLoggerProxy.CreateRecording<SeasonalEventService>(out _),
             env.LocaleTable,
             globalTable,
             botTable,
@@ -494,17 +494,17 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             null!,
             serverLoc,
             null!,
-            CreateUninitialized<HttpConfig>(),
+            TestReflectionHelpers.CreateUninitialized<HttpConfig>(),
             locationConfig,
-            CreateUninitialized<QuestConfig>(),
+            TestReflectionHelpers.CreateUninitialized<QuestConfig>(),
             seasonalEventConfig,
-            CreateUninitialized<WeatherConfig>(),
+            TestReflectionHelpers.CreateUninitialized<WeatherConfig>(),
             randomUtil);
 
         CounterTrackerHelper counterTrackerHelper = new();
 
         LocationLootGenerator lootGenerator = new(
-            RecordingLogger<LocationLootGenerator>.Create(out LogCapture generatorLogs),
+            TestLoggerProxy.CreateRecording<LocationLootGenerator>(out LogCapture generatorLogs),
             locationTable,
             randomUtil,
             itemHelper,
@@ -529,14 +529,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         AmmoCatalogService catalogService = new(
             cfgProvider,
             env.TemplateTable,
-            RecordingLogger<AmmoCatalogService>.Create(out _));
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
         CustomAmmoBoxService boxService = new(
             catalogService,
             env.TemplateTable,
             env.LocaleTable,
             env.LocaleService,
             env.CustomItemService,
-            RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator weightCalc = new(catalogService, boxService);
         StubSessionLevelTracker levelTracker = new(24);
         LooseLootTransformer transformer = new(
@@ -544,11 +544,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             weightCalc,
             levelTracker,
             env.TemplateTable,
-            RecordingLogger<LooseLootTransformer>.Create(out _));
+            TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
-        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
-        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
@@ -664,12 +664,12 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
         JsonUtil jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
 
-        LocationTable locationTable = CreateUninitialized<LocationTable>();
+        LocationTable locationTable = TestReflectionHelpers.CreateUninitialized<LocationTable>();
         List<(string MapId, Location Location)> loadedMaps = [];
         foreach ((string mapId, string propName) in all13Maps)
         {
             Location loc = LoadLiveLocation(sptDataRoot, mapId, jsonUtil);
-            SetInitProperty(locationTable, propName, loc);
+            TestReflectionHelpers.SetInitProperty(locationTable, propName, loc);
             loadedMaps.Add((mapId, loc));
         }
 
@@ -688,7 +688,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             IoPath.Combine(sptDataRoot, "configs", "item.json"))
             ?? throw new InvalidDataException("Failed to deserialize live configs/item.json.");
 
-        RandomUtil randomUtil = new(RecordingLogger<RandomUtil>.Create(out _), env.Cloner);
+        RandomUtil randomUtil = new(TestLoggerProxy.CreateRecording<RandomUtil>(out _), env.Cloner);
         InMemoryServerLocalisationService serverLoc = new(randomUtil, env.LocaleService, jsonUtil, env.EnglishLocales);
         ItemFilterService itemFilterService = new(itemConfig);
         Type hbHelperType = typeof(ItemHelper).GetConstructors()[0].GetParameters()[3].ParameterType;
@@ -696,7 +696,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         ItemHelper itemHelper = (ItemHelper)Activator.CreateInstance(
             typeof(ItemHelper),
             [
-                RecordingLogger<ItemHelper>.Create(out _),
+                TestLoggerProxy.CreateRecording<ItemHelper>(out _),
                 env.TemplateTable,
                 randomUtil,
                 hbHelper,
@@ -707,10 +707,10 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 env.Cloner
             ])!;
         PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
-        BotTable botTable = CreateUninitialized<BotTable>();
-        SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
+        BotTable botTable = TestReflectionHelpers.CreateUninitialized<BotTable>();
+        TestReflectionHelpers.SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
         SeasonalEventService seasonalEventService = new(
-            RecordingLogger<SeasonalEventService>.Create(out _),
+            TestLoggerProxy.CreateRecording<SeasonalEventService>(out _),
             env.LocaleTable,
             globalTable,
             botTable,
@@ -719,14 +719,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             null!,
             serverLoc,
             null!,
-            CreateUninitialized<HttpConfig>(),
+            TestReflectionHelpers.CreateUninitialized<HttpConfig>(),
             locationConfig,
-            CreateUninitialized<QuestConfig>(),
+            TestReflectionHelpers.CreateUninitialized<QuestConfig>(),
             seasonalEventConfig,
-            CreateUninitialized<WeatherConfig>(),
+            TestReflectionHelpers.CreateUninitialized<WeatherConfig>(),
             randomUtil);
         LocationLootGenerator lootGenerator = new(
-            RecordingLogger<LocationLootGenerator>.Create(out LogCapture generatorLogs),
+            TestLoggerProxy.CreateRecording<LocationLootGenerator>(out LogCapture generatorLogs),
             locationTable,
             randomUtil,
             itemHelper,
@@ -746,14 +746,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             EnableAutoDiscovery = true
         });
         StubConfigProvider cfgProvider = new(settings);
-        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator weightCalc = new(catalogService, boxService);
-        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
-        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
-        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
@@ -850,7 +850,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         AmmoCatalogService catalogService = new(
             new StubConfigProvider(settings),
             env.TemplateTable,
-            RecordingLogger<AmmoCatalogService>.Create(out LogCapture logs));
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>(out LogCapture logs));
 
         catalogService.HydrateOrCatchUp();
         Assert.Equal(AmmoTier.FleshMedium, catalogService.AmmoBoxesByBulletId[bulletA].Tier);
@@ -886,17 +886,17 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         });
         StubConfigProvider cfgProvider = new(settings);
 
-        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator weightCalc = new(catalogService, boxService);
-        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
         LooseLoot customsLoose = CreateSimpleAmmoBoxLooseLoot("sp_nodisc_customs");
         LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", customsLoose));
 
-        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
-        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         // Phase 1 (499,950): registers 173 curated + 1 early modded box template for Stash save safety.
         await early.OnLoadAsync(CancellationToken.None);
@@ -953,17 +953,17 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         });
         StubConfigProvider cfgProvider = new(settings);
 
-        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out LogCapture boxLogs));
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out LogCapture boxLogs));
         LootWeightCalculator weightCalc = new(catalogService, boxService);
-        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
         LooseLoot customsLoose = CreateSimpleAmmoBoxLooseLoot("sp_collided_customs");
         LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", customsLoose));
 
-        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out _));
-        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out _));
-        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs));
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out _));
+        BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
         await early.OnLoadAsync(CancellationToken.None);
         await preSave.OnLoadAsync(CancellationToken.None);
@@ -986,44 +986,33 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     public async Task Lifecycle_UserOverlayTyposInMapAndCaliberMultipliers_BlameConfigUserJsoncAtPostLoad()
     {
         BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
-        string tempModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_late_prov_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempModDir);
-        try
-        {
-            _ = ConfigLoader.Load(tempModDir);
-            File.WriteAllText(
-                IoPath.Combine(tempModDir, "config.user.jsonc"),
-                """
-                {
-                  "mapMultipliers": { "user_map_typo": 1.5 },
-                  "caliberMultipliers": { "user_cal_typo": 2.0 }
-                }
-                """);
-
-            ResolvedSettings settings = ConfigLoader.Load(tempModDir, RecordingLogger<ConfigProvider>.Create(out _));
-            StubConfigProvider cfgProvider = new(settings);
-
-            AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-            CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
-            LootWeightCalculator weightCalc = new(catalogService, boxService);
-            LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
-            LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_prov")));
-
-            await new BoobsEarlyPlugin(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
-            await new BoobsLatePlugin(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture lateLogs)).OnLoadAsync(CancellationToken.None);
-
-            Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_map_typo", StringComparison.Ordinal)
-                                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
-            Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_cal_typo", StringComparison.Ordinal)
-                                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
-        }
-        finally
-        {
-            if (Directory.Exists(tempModDir))
+        using TempDir tempModDir = new();
+        _ = ConfigLoader.Load(tempModDir.Path);
+        File.WriteAllText(
+            IoPath.Combine(tempModDir.Path, "config.user.jsonc"),
+            """
             {
-                Directory.Delete(tempModDir, recursive: true);
+              "mapMultipliers": { "user_map_typo": 1.5 },
+              "caliberMultipliers": { "user_cal_typo": 2.0 }
             }
-        }
+            """);
+
+        ResolvedSettings settings = ConfigLoader.Load(tempModDir.Path, TestLoggerProxy.CreateRecording<ConfigProvider>(out _));
+        StubConfigProvider cfgProvider = new(settings);
+
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
+        LootWeightCalculator weightCalc = new(catalogService, boxService);
+        LooseLootTransformer transformer = new(cfgProvider, weightCalc, new StubSessionLevelTracker(24), env.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
+        LocationTable locationTable = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_prov")));
+
+        await new BoobsEarlyPlugin(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs)).OnLoadAsync(CancellationToken.None);
+
+        Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_map_typo", StringComparison.Ordinal)
+                                                       && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(lateLogs.Warnings, static w => w.Contains("user_cal_typo", StringComparison.Ordinal)
+                                                       && w.Contains("config.user.jsonc", StringComparison.Ordinal));
     }
 
     // =========================================================================
@@ -1034,51 +1023,40 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     public async Task Lifecycle_DisabledInUserOverlay_AttributesConfigUserJsonc_AndGatesZeroDeltaCatchUpChatter()
     {
         BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
-        string tempModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_disabled_prov_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempModDir);
-        try
-        {
-            _ = ConfigLoader.Load(tempModDir);
-            File.WriteAllText(
-                IoPath.Combine(tempModDir, "config.user.jsonc"),
-                """
-                {
-                  "enabled": false,
-                  "debugLogs": true
-                }
-                """);
-
-            ResolvedSettings settings = ConfigLoader.Load(tempModDir, RecordingLogger<ConfigProvider>.Create(out _));
-            StubConfigProvider cfgProvider = new(settings);
-
-            AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-            CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
-
-            BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsEarlyPlugin>.Create(out LogCapture earlyLogs));
-            BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, RecordingLogger<BoobsPreSavePlugin>.Create(out LogCapture preSaveLogs));
-
-            await early.OnLoadAsync(CancellationToken.None);
-            string disabledWarn = Assert.Single(earlyLogs.Warnings);
-            Assert.Contains("disabled in config.user.jsonc (enabled: false)", disabledWarn, StringComparison.Ordinal);
-
-            // 0-delta pre-save pass must remain silent even when debugLogs is true
-            await preSave.OnLoadAsync(CancellationToken.None);
-            Assert.Empty(preSaveLogs.Infos);
-
-            // Adding 1 late modded round emits plain-English late modded box log without internal "Pre-save catch-up" jargon
-            _ = InjectModdedRifleAndAmmo(env, "late_user_disabled", "Caliber65Creedmoor", pen: 35, dmg: 70);
-            await preSave.OnLoadAsync(CancellationToken.None);
-            string catchUpInfo = Assert.Single(preSaveLogs.Infos);
-            Assert.Contains("1 late modded box", catchUpInfo, StringComparison.Ordinal);
-            Assert.DoesNotContain("Pre-save catch-up", catchUpInfo, StringComparison.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            if (Directory.Exists(tempModDir))
+        using TempDir tempModDir = new();
+        _ = ConfigLoader.Load(tempModDir.Path);
+        File.WriteAllText(
+            IoPath.Combine(tempModDir.Path, "config.user.jsonc"),
+            """
             {
-                Directory.Delete(tempModDir, recursive: true);
+              "enabled": false,
+              "debugLogs": true
             }
-        }
+            """);
+
+        ResolvedSettings settings = ConfigLoader.Load(tempModDir.Path, TestLoggerProxy.CreateRecording<ConfigProvider>(out _));
+        StubConfigProvider cfgProvider = new(settings);
+
+        AmmoCatalogService catalogService = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
+
+        BoobsEarlyPlugin early = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out LogCapture earlyLogs));
+        BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
+
+        await early.OnLoadAsync(CancellationToken.None);
+        string disabledWarn = Assert.Single(earlyLogs.Warnings);
+        Assert.Contains("disabled in config.user.jsonc (enabled: false)", disabledWarn, StringComparison.Ordinal);
+
+        // 0-delta pre-save pass must remain silent even when debugLogs is true
+        await preSave.OnLoadAsync(CancellationToken.None);
+        Assert.Empty(preSaveLogs.Infos);
+
+        // Adding 1 late modded round emits plain-English late modded box log without internal "Pre-save catch-up" jargon
+        _ = InjectModdedRifleAndAmmo(env, "late_user_disabled", "Caliber65Creedmoor", pen: 35, dmg: 70);
+        await preSave.OnLoadAsync(CancellationToken.None);
+        string catchUpInfo = Assert.Single(preSaveLogs.Infos);
+        Assert.Contains("1 late modded box", catchUpInfo, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pre-save catch-up", catchUpInfo, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -1086,14 +1064,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     {
         BoobsTestEnvironment envDefault = SptDatabaseLoader.CreateSyntheticEnvironment();
         StubConfigProvider defaultCfg = new(ConfigLoader.Resolve(new BoobsConfig()));
-        AmmoCatalogService defaultCatalog = new(defaultCfg, envDefault.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService defaultBoxes = new(defaultCatalog, envDefault.TemplateTable, envDefault.LocaleTable, envDefault.LocaleService, envDefault.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        AmmoCatalogService defaultCatalog = new(defaultCfg, envDefault.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService defaultBoxes = new(defaultCatalog, envDefault.TemplateTable, envDefault.LocaleTable, envDefault.LocaleService, envDefault.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator defaultCalc = new(defaultCatalog, defaultBoxes);
-        LooseLootTransformer defaultTransformer = new(defaultCfg, defaultCalc, new StubSessionLevelTracker(24), envDefault.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LooseLootTransformer defaultTransformer = new(defaultCfg, defaultCalc, new StubSessionLevelTracker(24), envDefault.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
         LocationTable defaultLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_ready_default")));
 
-        await new BoobsEarlyPlugin(defaultCfg, defaultCatalog, defaultBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
-        await new BoobsLatePlugin(defaultCfg, defaultCatalog, defaultBoxes, defaultCalc, defaultTransformer, defaultLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture defaultLateLogs)).OnLoadAsync(CancellationToken.None);
+        await new BoobsEarlyPlugin(defaultCfg, defaultCatalog, defaultBoxes, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(defaultCfg, defaultCatalog, defaultBoxes, defaultCalc, defaultTransformer, defaultLocations, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture defaultLateLogs)).OnLoadAsync(CancellationToken.None);
 
         string defaultReady = Assert.Single(defaultLateLogs.Successes);
         Assert.Contains("boxes: 173,", defaultReady, StringComparison.Ordinal);
@@ -1117,14 +1095,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             EnableFlares = false
         });
         StubConfigProvider customCfg = new(customSettings);
-        AmmoCatalogService customCatalog = new(customCfg, envCustom.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService customBoxes = new(customCatalog, envCustom.TemplateTable, envCustom.LocaleTable, envCustom.LocaleService, envCustom.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        AmmoCatalogService customCatalog = new(customCfg, envCustom.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService customBoxes = new(customCatalog, envCustom.TemplateTable, envCustom.LocaleTable, envCustom.LocaleService, envCustom.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator customCalc = new(customCatalog, customBoxes);
-        LooseLootTransformer customTransformer = new(customCfg, customCalc, new StubSessionLevelTracker(24), envCustom.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LooseLootTransformer customTransformer = new(customCfg, customCalc, new StubSessionLevelTracker(24), envCustom.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
         LocationTable customLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_ready_custom")));
 
-        await new BoobsEarlyPlugin(customCfg, customCatalog, customBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
-        await new BoobsLatePlugin(customCfg, customCatalog, customBoxes, customCalc, customTransformer, customLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture customLateLogs)).OnLoadAsync(CancellationToken.None);
+        await new BoobsEarlyPlugin(customCfg, customCatalog, customBoxes, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(customCfg, customCatalog, customBoxes, customCalc, customTransformer, customLocations, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture customLateLogs)).OnLoadAsync(CancellationToken.None);
 
         string customReady = Assert.Single(customLateLogs.Successes);
         Assert.Contains("boxes: 174 (173 active)", customReady, StringComparison.Ordinal);
@@ -1138,13 +1116,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     public async Task Lifecycle_PostLoadDiagnostics_SkipsBaselineCustomCaliberWeightFalsePositives_EmitsShellVsUglAndMapHints_AndAttributesPerItemSources()
     {
         // 1. Stress-test baseline false positives: preset Custom + disabled grenades/UGL/flares with untouched custom.caliberWeights -> 0 warnings!
-        string cleanModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_custom_clean_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(cleanModDir);
-        try
+        using (TempDir cleanModDir = new())
         {
-            _ = ConfigLoader.Load(cleanModDir);
+            _ = ConfigLoader.Load(cleanModDir.Path);
             File.WriteAllText(
-                IoPath.Combine(cleanModDir, "config.user.jsonc"),
+                IoPath.Combine(cleanModDir.Path, "config.user.jsonc"),
                 """
                 {
                   "preset": "Custom",
@@ -1155,41 +1131,32 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 """);
 
             BoobsTestEnvironment envClean = SptDatabaseLoader.CreateSyntheticEnvironment();
-            ResolvedSettings cleanSettings = ConfigLoader.Load(cleanModDir, RecordingLogger<ConfigProvider>.Create(out LogCapture cleanCfgLogs));
+            ResolvedSettings cleanSettings = ConfigLoader.Load(cleanModDir.Path, TestLoggerProxy.CreateRecording<ConfigProvider>(out LogCapture cleanCfgLogs));
             Assert.Empty(cleanCfgLogs.Warnings);
 
             StubConfigProvider cleanCfg = new(cleanSettings);
-            AmmoCatalogService cleanCatalog = new(cleanCfg, envClean.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-            CustomAmmoBoxService cleanBoxes = new(cleanCatalog, envClean.TemplateTable, envClean.LocaleTable, envClean.LocaleService, envClean.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            AmmoCatalogService cleanCatalog = new(cleanCfg, envClean.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+            CustomAmmoBoxService cleanBoxes = new(cleanCatalog, envClean.TemplateTable, envClean.LocaleTable, envClean.LocaleService, envClean.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
             LootWeightCalculator cleanCalc = new(cleanCatalog, cleanBoxes);
-            LooseLootTransformer cleanTransformer = new(cleanCfg, cleanCalc, new StubSessionLevelTracker(24), envClean.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+            LooseLootTransformer cleanTransformer = new(cleanCfg, cleanCalc, new StubSessionLevelTracker(24), envClean.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
             LocationTable cleanLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_custom_clean")));
 
-            await new BoobsEarlyPlugin(cleanCfg, cleanCatalog, cleanBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
-            await new BoobsLatePlugin(cleanCfg, cleanCatalog, cleanBoxes, cleanCalc, cleanTransformer, cleanLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture cleanLateLogs)).OnLoadAsync(CancellationToken.None);
+            await new BoobsEarlyPlugin(cleanCfg, cleanCatalog, cleanBoxes, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
+            await new BoobsLatePlugin(cleanCfg, cleanCatalog, cleanBoxes, cleanCalc, cleanTransformer, cleanLocations, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture cleanLateLogs)).OnLoadAsync(CancellationToken.None);
 
             Assert.Empty(cleanLateLogs.Warnings);
         }
-        finally
-        {
-            if (Directory.Exists(cleanModDir))
-            {
-                Directory.Delete(cleanModDir, recursive: true);
-            }
-        }
 
         // 2. Active user typos, explicit "shell" vs "UGL" hint, user-overlay disabled Flares in custom.caliberWeights, and mixed-file per-item attribution
-        string typoModDir = IoPath.Combine(IoPath.GetTempPath(), $"boobs_custom_typos_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(typoModDir);
-        try
+        using (TempDir typoModDir = new())
         {
             CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
             CuratedAmmoBox bp545 = curated.AmmoBoxesByKey["5_45x39_BP"];
             MongoId baseUnresolvedId = new("111111111111111111111111");
             MongoId userUnresolvedId = new("222222222222222222222222");
 
-            _ = ConfigLoader.Load(typoModDir);
-            string basePath = IoPath.Combine(typoModDir, "config.jsonc");
+            _ = ConfigLoader.Load(typoModDir.Path);
+            string basePath = IoPath.Combine(typoModDir.Path, "config.jsonc");
             string baseText = File.ReadAllText(basePath).Replace(
                 "\"excludedItems\": []",
                 $"\"excludedItems\": [\"{bp545.BulletId}\", \"{baseUnresolvedId}\"]",
@@ -1197,7 +1164,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             File.WriteAllText(basePath, baseText);
 
             File.WriteAllText(
-                IoPath.Combine(typoModDir, "config.user.jsonc"),
+                IoPath.Combine(typoModDir.Path, "config.user.jsonc"),
                 $$"""
                 {
                   "preset": "Custom",
@@ -1228,19 +1195,19 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 """);
 
             BoobsTestEnvironment envTypo = SptDatabaseLoader.CreateSyntheticEnvironment();
-            ResolvedSettings typoSettings = ConfigLoader.Load(typoModDir, RecordingLogger<ConfigProvider>.Create(out _));
+            ResolvedSettings typoSettings = ConfigLoader.Load(typoModDir.Path, TestLoggerProxy.CreateRecording<ConfigProvider>(out _));
             StubConfigProvider typoCfg = new(typoSettings);
-            AmmoCatalogService typoCatalog = new(typoCfg, envTypo.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-            CustomAmmoBoxService typoBoxes = new(typoCatalog, envTypo.TemplateTable, envTypo.LocaleTable, envTypo.LocaleService, envTypo.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+            AmmoCatalogService typoCatalog = new(typoCfg, envTypo.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+            CustomAmmoBoxService typoBoxes = new(typoCatalog, envTypo.TemplateTable, envTypo.LocaleTable, envTypo.LocaleService, envTypo.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
             LootWeightCalculator typoCalc = new(typoCatalog, typoBoxes);
-            LooseLootTransformer typoTransformer = new(typoCfg, typoCalc, new StubSessionLevelTracker(24), envTypo.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+            LooseLootTransformer typoTransformer = new(typoCfg, typoCalc, new StubSessionLevelTracker(24), envTypo.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
             LocationTable typoLocations = CreateLocationTableWith(
                 ("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo")),
                 ("Factory4Day", "factory4_day", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo_factory")),
                 ("Sandbox", "sandbox", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo_sandbox")));
 
-            await new BoobsEarlyPlugin(typoCfg, typoCatalog, typoBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
-            await new BoobsLatePlugin(typoCfg, typoCatalog, typoBoxes, typoCalc, typoTransformer, typoLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture typoLateLogs)).OnLoadAsync(CancellationToken.None);
+            await new BoobsEarlyPlugin(typoCfg, typoCatalog, typoBoxes, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
+            await new BoobsLatePlugin(typoCfg, typoCatalog, typoBoxes, typoCalc, typoTransformer, typoLocations, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture typoLateLogs)).OnLoadAsync(CancellationToken.None);
 
             // Map hints (including overarching "factory" and underscore-omitted "ground_zero")
             Assert.Contains(typoLateLogs.Warnings, static w => w.Contains("'factroy'", StringComparison.Ordinal)
@@ -1274,13 +1241,6 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                                                         && w.Contains("config.user.jsonc", StringComparison.Ordinal)
                                                         && w.Contains("config.jsonc", StringComparison.Ordinal));
         }
-        finally
-        {
-            if (Directory.Exists(typoModDir))
-            {
-                Directory.Delete(typoModDir, recursive: true);
-            }
-        }
     }
 
     [Fact]
@@ -1299,16 +1259,16 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             }
         });
         StubConfigProvider cfg = new(settings);
-        AmmoCatalogService catalog = new(cfg, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
-        CustomAmmoBoxService boxes = new(catalog, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        AmmoCatalogService catalog = new(cfg, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxes = new(catalog, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
         LootWeightCalculator calc = new(catalog, boxes);
-        LooseLootTransformer transformer = new(cfg, calc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+        LooseLootTransformer transformer = new(cfg, calc, new StubSessionLevelTracker(24), env.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
 
-        await new BoobsEarlyPlugin(cfg, catalog, boxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+        await new BoobsEarlyPlugin(cfg, catalog, boxes, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
 
         // 1. Only Bigmap (customs) loaded: 'cutoms' suggests 'customs', while 'factroy' and 'lbas' must NOT suggest unloaded 'factory'/'labs'.
         LocationTable bigmapOnly = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_only_bigmap")));
-        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, bigmapOnly, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture bigmapLogs)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, bigmapOnly, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture bigmapLogs)).OnLoadAsync(CancellationToken.None);
 
         Assert.Contains(bigmapLogs.Warnings, static w => w.Contains("'cutoms'", StringComparison.Ordinal)
                                                          && w.Contains("did you mean 'customs'?", StringComparison.Ordinal));
@@ -1322,7 +1282,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             ("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_all_bigmap")),
             ("Factory4Day", "factory4_day", CreateSimpleAmmoBoxLooseLoot("sp_all_factory")),
             ("Laboratory", "laboratory", CreateSimpleAmmoBoxLooseLoot("sp_all_labs")));
-        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, withFactoryAndLabs, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture allLogs)).OnLoadAsync(CancellationToken.None);
+        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, withFactoryAndLabs, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture allLogs)).OnLoadAsync(CancellationToken.None);
 
         Assert.Contains(allLogs.Warnings, static w => w.Contains("'factroy'", StringComparison.Ordinal)
                                                       && w.Contains("did you mean 'factory'?", StringComparison.Ordinal));
@@ -1346,10 +1306,10 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 IoPath.Combine(mapDir, "staticAmmo.json"))
             ?? [];
 
-        Location location = CreateUninitialized<Location>();
-        SetInitProperty(location, nameof(Location.Base), locationBase);
-        SetInitProperty(location, nameof(Location.LooseLoot), new LazyLoad<LooseLoot>(() => looseLoot, false));
-        SetInitProperty(location, nameof(Location.StaticAmmo), staticAmmo);
+        Location location = TestReflectionHelpers.CreateUninitialized<Location>();
+        TestReflectionHelpers.SetInitProperty(location, nameof(Location.Base), locationBase);
+        TestReflectionHelpers.SetInitProperty(location, nameof(Location.LooseLoot), new LazyLoad<LooseLoot>(() => looseLoot, false));
+        TestReflectionHelpers.SetInitProperty(location, nameof(Location.StaticAmmo), staticAmmo);
         return location;
     }
 
@@ -1425,41 +1385,19 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
     private static LocationTable CreateLocationTableWith(params (string PropertyName, string BaseId, LooseLoot LooseLoot)[] maps)
     {
-        LocationTable table = CreateUninitialized<LocationTable>();
+        LocationTable table = TestReflectionHelpers.CreateUninitialized<LocationTable>();
         foreach ((string propertyName, string baseId, LooseLoot looseLoot) in maps)
         {
-            LocationBase locBase = CreateUninitialized<LocationBase>();
+            LocationBase locBase = TestReflectionHelpers.CreateUninitialized<LocationBase>();
             locBase.Id = baseId;
 
-            Location location = CreateUninitialized<Location>();
-            SetInitProperty(location, nameof(Location.Base), locBase);
-            SetInitProperty(location, nameof(Location.LooseLoot), new LazyLoad<LooseLoot>(() => looseLoot, false));
-            SetInitProperty(table, propertyName, location);
+            Location location = TestReflectionHelpers.CreateUninitialized<Location>();
+            TestReflectionHelpers.SetInitProperty(location, nameof(Location.Base), locBase);
+            TestReflectionHelpers.SetInitProperty(location, nameof(Location.LooseLoot), new LazyLoad<LooseLoot>(() => looseLoot, false));
+            TestReflectionHelpers.SetInitProperty(table, propertyName, location);
         }
 
         return table;
-    }
-
-    private static T CreateUninitialized<T>() where T : class =>
-        (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
-
-    private static void SetInitProperty<TTarget>(TTarget target, string propertyName, object? value)
-        where TTarget : class
-    {
-        PropertyInfo prop = typeof(TTarget).GetProperty(propertyName)
-            ?? throw new InvalidOperationException($"Missing property '{propertyName}' on {typeof(TTarget).Name}.");
-        prop.SetValue(target, value);
-    }
-
-    private sealed class StubConfigProvider(ResolvedSettings settings) : IConfigProvider
-    {
-        public ResolvedSettings Settings => settings;
-        public string ModDirectory => AppContext.BaseDirectory;
-    }
-
-    private sealed class StubSessionLevelTracker(int? level) : ISessionLevelTracker
-    {
-        public int? GetCurrentPartyLevel() => level;
     }
 
     private sealed class ThrowingCatalogService : IAmmoCatalogService
@@ -1478,12 +1416,6 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             throw new InvalidOperationException("Simulated post-load refresh failure.");
     }
 
-    private sealed class StubBoxService : ICustomAmmoBoxService
-    {
-        public IReadOnlySet<MongoId> RegisteredBoxIds => FrozenSet<MongoId>.Empty;
-        public BoxRegistrationSummary RegisterPendingBoxes() => new(0, 0);
-    }
-
     private sealed class FlakyTransformer(string failMapId) : ILooseLootTransformer
     {
         public List<string> RegisteredMapIds { get; } = [];
@@ -1496,77 +1428,6 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             }
 
             RegisteredMapIds.Add(mapId);
-        }
-    }
-
-    private sealed class InMemoryServerLocalisationService(
-        RandomUtil rand,
-        LocaleService localeSvc,
-        JsonUtil jsonUtil,
-        Dictionary<string, string> enLocales)
-        : ServerLocalisationService(
-            RecordingLogger<ServerLocalisationService>.Create(out _),
-            rand,
-            localeSvc,
-            jsonUtil,
-            null!)
-    {
-        protected override void LoadLocales()
-        {
-            LoadedLocales["en"] = new LazyLoad<Dictionary<string, string>>(() => new Dictionary<string, string>(enLocales), true);
-            LocalesHydrated = true;
-        }
-    }
-
-    private sealed class LogCapture
-    {
-        public List<string> Infos { get; } = [];
-        public List<string> Warnings { get; } = [];
-        public List<string> Errors { get; } = [];
-        public List<string> Successes { get; } = [];
-    }
-
-#pragma warning disable CA1852 // DispatchProxy.Create<T, TProxy> requires an unsealed proxy class at runtime.
-    private class RecordingLogger<T> : DispatchProxy
-#pragma warning restore CA1852
-    {
-        private LogCapture _capture = new();
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            string message = args is { Length: > 0 } ? args[0]?.ToString() ?? string.Empty : string.Empty;
-            switch (targetMethod?.Name)
-            {
-                case "Info":
-                    _capture.Infos.Add(message);
-                    break;
-                case "Warning":
-                    _capture.Warnings.Add(message);
-                    break;
-                case "Error":
-                case "Critical":
-                    _capture.Errors.Add(message);
-                    break;
-                case "Success":
-                    _capture.Successes.Add(message);
-                    break;
-            }
-
-            Type? ret = targetMethod?.ReturnType;
-            if (ret == null || ret == typeof(void))
-            {
-                return null;
-            }
-
-            return ret.IsValueType ? Activator.CreateInstance(ret) : null;
-        }
-
-        public static ISptLogger<T> Create(out LogCapture capture)
-        {
-            ISptLogger<T> proxy = Create<ISptLogger<T>, RecordingLogger<T>>();
-            capture = new LogCapture();
-            ((RecordingLogger<T>)(object)proxy)._capture = capture;
-            return proxy;
         }
     }
 }

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,16 +14,13 @@ namespace BOOBS.Tests;
 
 public sealed partial class ConfigAndSchemaTests
 {
-    private const string LegacyBaselineCommit = "0c60c75";
-
-    private static string RepoRoot =>
-        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+    private static string RepoRoot => TestRepoHelper.RepoRoot;
 
     // =========================================================================
     // 1. 173/173 LEGACY PARITY & BIJECTION AGAINST 0c60c75 + LIVE SPT_DATA
     // =========================================================================
 
-    [Fact]
+    [GitCommitFact]
     public void CuratedCatalog_Preserves173LegacyAmmoBoxBijectionAgainst0c60c75()
     {
         CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
@@ -35,13 +31,13 @@ public sealed partial class ConfigAndSchemaTests
         Assert.Equal(173, diskCatalog.AmmoBoxes.Length);
 
         Dictionary<string, string> legacyMongoMap = JsonSerializer.Deserialize<Dictionary<string, string>>(
-            GitShow(LegacyBaselineCommit, "db/mongo_mappings.json"))!;
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/mongo_mappings.json"))!;
         Dictionary<string, List<LegacyAmmoBoxRecord>> legacyBoxesByCal = JsonSerializer.Deserialize<Dictionary<string, List<LegacyAmmoBoxRecord>>>(
-            GitShow(LegacyBaselineCommit, "db/ammo_boxes.json"))!;
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/ammo_boxes.json"))!;
         LegacyTiersRoot legacyAmmoTiers = JsonSerializer.Deserialize<LegacyTiersRoot>(
-            GitShow(LegacyBaselineCommit, "db/tiers_ammo_boxes.json"))!;
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/tiers_ammo_boxes.json"))!;
         LegacyBoxTypesRoot legacyBoxTypes = JsonSerializer.Deserialize<LegacyBoxTypesRoot>(
-            GitShow(LegacyBaselineCommit, "db/box_type_info.json"))!;
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/box_type_info.json"))!;
 
         Assert.Equal(173, legacyMongoMap.Count);
 
@@ -126,11 +122,11 @@ public sealed partial class ConfigAndSchemaTests
         Assert.Equal(173, seenBulletIds.Count);
     }
 
-    [Fact]
+    [GitCommitFact]
     public void ClassicPreset_Matches0c60c75ConfigWeightsAndMultipliers1To1()
     {
         LegacyConfigRoot legacy = JsonSerializer.Deserialize<LegacyConfigRoot>(
-            GitShow(LegacyBaselineCommit, "config.json"))!;
+            TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "config.json"))!;
 
         PresetDefinition classic = BoobsConstants.ClassicPreset;
         Assert.False(classic.EnableLevelScaling);
@@ -2044,30 +2040,95 @@ public sealed partial class ConfigAndSchemaTests
         }
     }
 
+    [Fact]
+    public void ConfigProvider_DiConstructor_LoadsModDirectoryAndResolvedSettings()
+    {
+        string expectedDir = Path.GetDirectoryName(typeof(ConfigProvider).Assembly.Location)
+            ?? AppContext.BaseDirectory;
+        string generatedUserConfig = Path.Combine(expectedDir, "config.user.jsonc");
+        bool existedBefore = File.Exists(generatedUserConfig);
+
+        try
+        {
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ConfigProvider provider = new(logger);
+
+            Assert.Equal(expectedDir, provider.ModDirectory);
+            Assert.NotNull(provider.Settings);
+            Assert.Equal(PresetName.Balanced, provider.Settings.Preset);
+            Assert.True(provider.Settings.Enabled);
+            Assert.Empty(recorder.Capture.Errors);
+        }
+        finally
+        {
+            if (!existedBefore && File.Exists(generatedUserConfig))
+            {
+                File.Delete(generatedUserConfig);
+            }
+        }
+
+        // Also verify clean directory bootstrap via ConfigLoader.Load in an isolated TempDir (independent of bin/ state)
+        using TempDir isolatedDir = new();
+        var (isolatedLogger, isolatedRecorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ConfigProvider isolatedProvider = new(isolatedLogger, () => isolatedDir.Path, ConfigLoader.Load);
+
+        Assert.Equal(isolatedDir.Path, isolatedProvider.ModDirectory);
+        Assert.Equal(PresetName.Balanced, isolatedProvider.Settings.Preset);
+        Assert.True(isolatedProvider.Settings.Enabled);
+        Assert.True(File.Exists(Path.Combine(isolatedDir.Path, "config.jsonc")));
+        Assert.True(File.Exists(Path.Combine(isolatedDir.Path, "config.user.jsonc")));
+        Assert.Empty(isolatedRecorder.Capture.Errors);
+    }
+
+    [Fact]
+    public void ConfigProvider_DiConstructorFallback_CatchesLoaderAndDirectoryExceptionsAndLogsError()
+    {
+        ResolvedSettings defaultBalanced = ConfigLoader.Resolve(new BoobsConfig());
+
+        // 1. ConfigLoader.Load throws after ModDirectory is resolved -> preserves ModDirectory, logs error, falls back to default Balanced
+        var (loadLogger, loadRecorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ConfigProvider loadFailureProvider = new(
+            loadLogger,
+            static () => @"C:\simulated\mod\dir",
+            static (_, _) => throw new IOException("Simulated loader boom"));
+
+        Assert.Equal(@"C:\simulated\mod\dir", loadFailureProvider.ModDirectory);
+        Assert.Equal(defaultBalanced.Preset, loadFailureProvider.Settings.Preset);
+        Assert.Equal(defaultBalanced.Enabled, loadFailureProvider.Settings.Enabled);
+        Assert.Equal(defaultBalanced.BaseSpawnChanceMultiplier, loadFailureProvider.Settings.BaseSpawnChanceMultiplier, precision: 12);
+        Assert.Equal(defaultBalanced.SpawnChanceMultiplier, loadFailureProvider.Settings.SpawnChanceMultiplier, precision: 12);
+        string loadErr = Assert.Single(loadRecorder.Capture.Errors);
+        Assert.Contains("Unhandled error initializing ConfigProvider", loadErr, StringComparison.Ordinal);
+        Assert.Contains("Simulated loader boom", loadErr, StringComparison.Ordinal);
+        Assert.Contains("falling back to default Balanced settings", loadErr, StringComparison.Ordinal);
+
+        // 2. Directory resolver throws before ModDirectory is set -> falls back ModDirectory to AppContext.BaseDirectory, logs error, resolves defaults
+        var (dirLogger, dirRecorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ConfigProvider dirFailureProvider = new(
+            dirLogger,
+            static () => throw new InvalidOperationException("Simulated assembly-dir boom"),
+            static (_, _) => throw new Xunit.Sdk.XunitException("loadSettings must not run when resolveModDirectory throws."));
+
+        Assert.Equal(AppContext.BaseDirectory, dirFailureProvider.ModDirectory);
+        Assert.Equal(PresetName.Balanced, dirFailureProvider.Settings.Preset);
+        Assert.True(dirFailureProvider.Settings.Enabled);
+        string dirErr = Assert.Single(dirRecorder.Capture.Errors);
+        Assert.Contains("Simulated assembly-dir boom", dirErr, StringComparison.Ordinal);
+
+        // 3. Null logger during exception -> never throws NullReferenceException and still falls back cleanly
+        ConfigProvider nullLoggerProvider = new(
+            logger: null,
+            static () => string.Empty,
+            static (_, _) => throw new InvalidOperationException("Null-logger boom"));
+
+        Assert.Equal(AppContext.BaseDirectory, nullLoggerProvider.ModDirectory);
+        Assert.Equal(PresetName.Balanced, nullLoggerProvider.Settings.Preset);
+        Assert.True(nullLoggerProvider.Settings.Enabled);
+    }
+
     // =========================================================================
     // HELPERS
     // =========================================================================
-
-    private static string GitShow(string commit, string relativePath)
-    {
-        ProcessStartInfo psi = new("git", $"show {commit}:{relativePath}")
-        {
-            WorkingDirectory = RepoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start git.");
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit();
-
-        Assert.True(proc.ExitCode == 0, $"git show {commit}:{relativePath} failed ({proc.ExitCode}): {stderr}");
-        return stdout;
-    }
 
     private static string StripJsoncToJson(string jsonc)
     {
@@ -2279,62 +2340,5 @@ public sealed partial class ConfigAndSchemaTests
         string stderr = proc.StandardError.ReadToEnd();
         proc.WaitForExit();
         return (proc.ExitCode, stdout + "\n" + stderr);
-    }
-
-    private sealed class TempDir : IDisposable
-    {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"boobs_test_{Guid.NewGuid():N}");
-
-        public TempDir()
-        {
-            Directory.CreateDirectory(Path);
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-    }
-
-    private sealed record LegacyAmmoBoxRecord(string BoxId, string BoxType, string BulletId, int BulletCount);
-    private sealed record LegacyBoxTypesRoot(List<LegacyBoxTypeRecord> Types);
-    private sealed record LegacyBoxTypeRecord(string Type, string BundlePath, int SizeH, int SizeV);
-    private sealed record LegacyTiersRoot(List<LegacyTierCategory> Categories);
-    private sealed record LegacyTierCategory(string Name, string Type, Dictionary<string, List<string>> Tiers);
-    private sealed record LegacyConfigRoot(
-        List<string> SpawnpointItemBlacklist,
-        double GlobalSpawnChanceMultiplier,
-        Dictionary<string, double> CaliberWeightMultipliers,
-        List<LegacyCategoryWeight> CategoryWeightMultipliers);
-    private sealed record LegacyCategoryWeight(string Type, Dictionary<string, double> Multipliers);
-}
-
-public class TestLoggerProxy : DispatchProxy
-{
-    public List<(string Level, string Message)> Entries { get; } = [];
-
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-    {
-        if (targetMethod != null && args is { Length: > 0 } && args[0] is string msg)
-        {
-            Entries.Add((targetMethod.Name, msg));
-        }
-
-        Type? ret = targetMethod?.ReturnType;
-        if (ret == null || ret == typeof(void))
-        {
-            return null;
-        }
-
-        return ret.IsValueType ? Activator.CreateInstance(ret) : null;
-    }
-
-    public static (ISptLogger<T> Logger, TestLoggerProxy Recorder) CreateRecording<T>()
-    {
-        ISptLogger<T> proxy = Create<ISptLogger<T>, TestLoggerProxy>();
-        return (proxy, (TestLoggerProxy)(object)proxy);
     }
 }

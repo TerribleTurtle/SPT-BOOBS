@@ -59,7 +59,7 @@ public sealed class LooseLootTransformerTests
         StubConfigProvider cfgProvider = new(settings);
         ThrowingWeightCalculator throwingCalc = new();
         StubSessionLevelTracker levelTracker = new(15);
-        ISptLogger<LooseLootTransformer> logger = CapturingLogger<LooseLootTransformer>.Create(out List<string> errors);
+        ISptLogger<LooseLootTransformer> logger = TestLoggerProxy.CreateCapturingWarningsAndErrors<LooseLootTransformer>(out List<string> errors);
 
         LooseLootTransformer transformer = new(cfgProvider, throwingCalc, levelTracker, env.TemplateTable, logger);
 
@@ -581,16 +581,16 @@ public sealed class LooseLootTransformerTests
         });
 
         StubConfigProvider cfgProvider = new(balanced);
-        AmmoCatalogService catalog = new(cfgProvider, env.TemplateTable, CapturingLogger<AmmoCatalogService>.Create(out _));
+        AmmoCatalogService catalog = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateNoOp<AmmoCatalogService>());
         catalog.HydrateOrCatchUp();
         LootWeightCalculator calculator = new(catalog);
-        StubSessionLevelTracker levelTracker = new(partyLevel: 1);
+        StubSessionLevelTracker levelTracker = new(level: 1);
         LooseLootTransformer transformer = new(
             cfgProvider,
             calculator,
             levelTracker,
             env.TemplateTable,
-            CapturingLogger<LooseLootTransformer>.Create(out _));
+            TestLoggerProxy.CreateNoOp<LooseLootTransformer>());
 
         LooseLoot sharedLoose = new()
         {
@@ -607,7 +607,7 @@ public sealed class LooseLootTransformerTests
         double hybridWeightL1 = FindWeightForBox(raid1.Spawnpoints!.Single(), hybridBoxId);
 
         // Raid 2 at Level 42 on same Location.LooseLoot
-        levelTracker.PartyLevel = 42;
+        levelTracker.Level = 42;
         LooseLoot raid2 = location.LooseLoot!.Value!;
         double prob2 = raid2.Spawnpoints!.Single().Probability!.Value;
         double hybridWeightL42 = FindWeightForBox(raid2.Spawnpoints!.Single(), hybridBoxId);
@@ -643,7 +643,7 @@ public sealed class LooseLootTransformerTests
         ResolvedSettings withLooseSettings = defaultSettings with { IncludeLooseAmmoSpawnpoints = true };
 
         StubConfigProvider cfgProvider = new(defaultSettings);
-        AmmoCatalogService catalog = new(cfgProvider, env.TemplateTable, CapturingLogger<AmmoCatalogService>.Create(out _));
+        AmmoCatalogService catalog = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateNoOp<AmmoCatalogService>());
         catalog.HydrateOrCatchUp();
         LootWeightCalculator calculator = new(catalog);
         LooseLootTransformer transformer = new(
@@ -651,7 +651,7 @@ public sealed class LooseLootTransformerTests
             calculator,
             new StubSessionLevelTracker(24),
             env.TemplateTable,
-            CapturingLogger<LooseLootTransformer>.Create(out _));
+            TestLoggerProxy.CreateNoOp<LooseLootTransformer>());
 
         TemplateTraversal traversal = new(env.TemplateTable.Items);
 
@@ -890,7 +890,7 @@ public sealed class LooseLootTransformerTests
         int? partyLevel = null)
     {
         StubConfigProvider cfgProvider = new(settings);
-        AmmoCatalogService catalog = new(cfgProvider, env.TemplateTable, CapturingLogger<AmmoCatalogService>.Create(out _));
+        AmmoCatalogService catalog = new(cfgProvider, env.TemplateTable, TestLoggerProxy.CreateNoOp<AmmoCatalogService>());
         catalog.HydrateOrCatchUp();
         LootWeightCalculator calculator = new(catalog);
         WeightedLootPool expectedPool = calculator.ComputePool(settings, partyLevel);
@@ -899,7 +899,7 @@ public sealed class LooseLootTransformerTests
             calculator,
             new StubSessionLevelTracker(partyLevel),
             env.TemplateTable,
-            CapturingLogger<LooseLootTransformer>.Create(out _));
+            TestLoggerProxy.CreateNoOp<LooseLootTransformer>());
         return (transformer, expectedPool);
     }
 
@@ -1110,57 +1110,9 @@ public sealed class LooseLootTransformerTests
         return dist.RelativeProbability!.Value;
     }
 
-    private sealed class StubConfigProvider(ResolvedSettings settings) : IConfigProvider
-    {
-        public ResolvedSettings Settings => settings;
-        public string ModDirectory => AppContext.BaseDirectory;
-    }
-
-    private sealed class StubSessionLevelTracker(int? partyLevel) : ISessionLevelTracker
-    {
-        public int? PartyLevel { get; set; } = partyLevel;
-        public int? GetCurrentPartyLevel() => PartyLevel;
-    }
-
     private sealed class ThrowingWeightCalculator : ILootWeightCalculator
     {
         public WeightedLootPool ComputePool(ResolvedSettings settings, int? partyLevel) =>
             throw new InvalidOperationException("Simulated calculator failure");
-    }
-
-#pragma warning disable CA1852
-    private class CapturingLogger<T> : DispatchProxy
-#pragma warning restore CA1852
-    {
-        private List<string> _messages = [];
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod != null
-                && (targetMethod.Name.Contains("Warning", StringComparison.OrdinalIgnoreCase)
-                    || targetMethod.Name.Contains("Error", StringComparison.OrdinalIgnoreCase))
-                && args is { Length: > 0 }
-                && args[0] is string msg)
-            {
-                _messages.Add(msg);
-            }
-
-            Type? ret = targetMethod?.ReturnType;
-            if (ret == null || ret == typeof(void))
-            {
-                return null;
-            }
-
-            return ret.IsValueType ? Activator.CreateInstance(ret) : null;
-        }
-
-        public static ISptLogger<T> Create(out List<string> messages)
-        {
-            ISptLogger<T> proxy = Create<ISptLogger<T>, CapturingLogger<T>>();
-            List<string> list = [];
-            ((CapturingLogger<T>)(object)proxy)._messages = list;
-            messages = list;
-            return proxy;
-        }
     }
 }
