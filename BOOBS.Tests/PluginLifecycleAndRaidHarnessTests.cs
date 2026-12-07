@@ -351,6 +351,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Contains("boxes: 174 (172 active)", readyLine, StringComparison.Ordinal);
         Assert.Contains("ordnance: 19", readyLine, StringComparison.Ordinal);
         Assert.Contains("locations: 1", readyLine, StringComparison.Ordinal);
+        Assert.Contains("disabled: flares", readyLine, StringComparison.Ordinal);
+        Assert.Contains("overrides: 2 maps/3 calibers/3 items/2 excluded/1 included", readyLine, StringComparison.Ordinal);
         Assert.Contains("retiered: 1", readyLine, StringComparison.Ordinal);
         Assert.DoesNotContain(lateLogs.Warnings, static w => w.Contains("LocationTable", StringComparison.Ordinal));
         Assert.DoesNotContain(lateLogs.Warnings, static w => w.Contains("hydrated AmmoCatalog", StringComparison.Ordinal));

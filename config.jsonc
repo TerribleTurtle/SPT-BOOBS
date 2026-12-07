@@ -36,15 +36,11 @@
 
   // ===========================================================================
   // 4. OPTIONAL OVERRIDES
-  //    - Multiplier maps merge case-insensitively with config.user.jsonc (set a key to null there to clear it).
-  //    - mapMultipliers keys: overarching "factory" (both day + night unless "factory_day" / "factory_night" is set)
-  //      plus all 13 canonical slugs: customs, factory_day, factory_night, ground_zero, ground_zero_high,
-  //      interchange, laboratory (or labs), labyrinth, lighthouse, reserve, shoreline, streets, woods.
-  //    - caliberMultipliers keys: any of the 28 keys in custom.caliberWeights below — use "UGL" for 40mm launcher
-  //      shells and "12x70" / "20x70" / "23x75" for shotgun shells ("shell" is the Section 5 tierMultipliers group).
-  //    - itemMultipliers / excludedItems / includedItems take 24-hex item IDs (bullet, ordnance & flare, or custom box;
-  //      includedItems keeps specific items spawn-eligible even when enableAutoDiscovery is false).
-  //    - spawnpointItemBlacklist arrays in config.user.jsonc union-merge onto these 4 defaults (null clears it).
+  //    - mapMultipliers: "factory" (day + night), customs, factory_day, factory_night, ground_zero,
+  //      ground_zero_high, interchange, laboratory (or labs), labyrinth, lighthouse, reserve, shoreline, streets, woods.
+  //    - caliberMultipliers: any key from Section 5 caliberWeights ("UGL" = 40mm shells; "12x70"/"20x70"/"23x75" = shotguns).
+  //    - itemMultipliers / excludedItems / includedItems: 24-hex IDs from data/ammo_catalog.jsonc or https://db.sp-tarkov.com/
+  //    - spawnpointItemBlacklist: config.user.jsonc entries append onto these 4 defaults (set to null to clear).
   // ===========================================================================
   "mapMultipliers": {},
   "caliberMultipliers": {},
@@ -68,14 +64,14 @@
     "enableLevelScaling": true,       // Scale AP rounds and High-tier ordnance with solo/FIKA PMC level
     "includeLooseAmmoSpawnpoints": false,
     "levelCurve": {
-      "minLevel": 1,           // Early-wipe floor PMC level (>= 1)
-      "fullLevel": 24,         // PMC level where scaled tiers reach 1.0x baseline weight
-      "maxLevel": 42,          // PMC level where PenHigh, PenVeryHigh & High ordnance reach highTierAtMax
-      "penMediumAtMin": 0.75,  // Linear ramp to 1.0x at fullLevel (capped at 1.0x above fullLevel)
-      "penHighAtMin": 0.25,    // 1.5-exponent ramp to 1.0x at fullLevel, then to highTierAtMax
-      "penVeryHighAtMin": 0.08,// Quadratic (2.0-exponent) ramp to 1.0x at fullLevel, then to highTierAtMax
-      "highLooseAtMin": 0.25,  // High-tier grenades/UGL/flares factor at minLevel
-      "highTierAtMax": 1.35    // Late-wipe multiplier at maxLevel for PenHigh, PenVeryHigh & High ordnance
+      "minLevel": 1,           // Starting PMC level for early-wipe scaling (>= 1)
+      "fullLevel": 24,         // PMC level where scaled ammo reaches 100% (1.0x) of its baseline weight
+      "maxLevel": 42,          // PMC level where top-tier AP & ordnance reach highTierAtMax
+      "penMediumAtMin": 0.75,  // Mid-pen odds at minLevel (0.75 = 75% of baseline, ramping steadily to 100% by fullLevel)
+      "penHighAtMin": 0.25,    // High-pen odds at minLevel (0.25 = 25% of baseline, ramping faster after mid-wipe)
+      "penVeryHighAtMin": 0.08,// Top-tier AP odds at minLevel (0.08 = 8% of baseline, rare early and opens up late-wipe)
+      "highLooseAtMin": 0.25,  // High-tier grenades/UGL/flares odds at minLevel (0.25 = 25% of baseline)
+      "highTierAtMax": 1.35    // Late-wipe multiplier at maxLevel for PenHigh, PenVeryHigh & High ordnance (1.35 = 135%)
     },
     "defaultModdedCaliberWeight": 0.70, // Fallback pool weight for uncurated third-party modded calibers
     "caliberWeights": {

@@ -223,6 +223,35 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Equal(100, AmmoTierClassifier.ComputeAutoBulletCount(stack200, AmmoTier.Crap, siblingMedianCapacity: null));
     }
 
+    [Theory]
+    [InlineData(10, 199.0, 0.0, false, LooseItemTier.High)]    // Zero-fuze impact HE UGL shell
+    [InlineData(15, 199.0, 0.05, false, LooseItemTier.High)]   // Short-fuze HE UGL (VOG-25 / M441)
+    [InlineData(10, 199.0, 0.26, false, LooseItemTier.Medium)] // Standard-fuze HE UGL (M406 / M433)
+    [InlineData(0, 200.0, 0.0, false, LooseItemTier.Medium)]   // Non-fragmenting heavy UGL shell stays Medium, not High
+    [InlineData(0, 160.0, 0.0, false, LooseItemTier.Low)]      // Buckshot UGL (M576)
+    [InlineData(10, 199.0, 0.04, true, LooseItemTier.Low)]     // Flash/light-and-sound UGL
+    public void AmmoTierClassifier_ClassifiesUglShellsByImpactFuzeAndFragments(
+        int fragments,
+        double damage,
+        double fuzeArmTimeSec,
+        bool isLightAndSound,
+        LooseItemTier expected)
+    {
+        TemplateItem uglShell = new()
+        {
+            Id = new MongoId("aa0000000000000000000006"),
+            Properties = new TemplateItemProperties
+            {
+                FragmentsCount = fragments,
+                Damage = damage,
+                FuzeArmTimeSec = fuzeArmTimeSec,
+                IsLightAndSoundShot = isLightAndSound
+            }
+        };
+
+        Assert.Equal(expected, AmmoTierClassifier.ClassifyLooseItemTier(uglShell, LooseItemCategory.UGL));
+    }
+
     // =========================================================================
     // 4. PLAYABLE AUTO-DISCOVERY, DELTA CATCH-UP & POST-LOAD REFRESH
     // =========================================================================

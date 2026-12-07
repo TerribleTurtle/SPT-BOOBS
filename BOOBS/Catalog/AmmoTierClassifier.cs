@@ -179,7 +179,7 @@ public static class AmmoTierClassifier
         }
 
         double fuze = props?.FuzeArmTimeSec ?? 0.26;
-        if (fuze > 0.0 && fuze <= 0.10)
+        if (fragments > 0 && fuze >= 0.0 && fuze <= 0.10)
         {
             return LooseItemTier.High;
         }

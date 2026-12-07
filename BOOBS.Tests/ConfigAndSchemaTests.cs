@@ -939,6 +939,11 @@ public sealed partial class ConfigAndSchemaTests
             Assert.Contains("\"debugLogs\": false", userTemplate, StringComparison.Ordinal);
             Assert.Contains("\"itemMultipliers\": {}", userTemplate, StringComparison.Ordinal);
             Assert.Contains("\"includedItems\": []", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("remove the leading //", userTemplate, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("data/ammo_catalog.jsonc", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("db.sp-tarkov.com", userTemplate, StringComparison.Ordinal);
+            Assert.Contains("null = inherit", userTemplate, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("config.jsonc", userTemplate, StringComparison.Ordinal);
 
             var legacyNotice = Assert.Single(
                 recorder.Entries,

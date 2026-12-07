@@ -77,10 +77,11 @@ public static partial class ConfigLoader
         {
           "$schema": "./schemas/config.user.schema.json",
 
-          // Personal BOOBS overrides (this file is never overwritten by mod updates).
-          // Uncomment any setting below to override config.jsonc, then restart the SPT server.
+          // Personal BOOBS overrides (never overwritten by mod updates).
+          // To enable any line below, remove the leading // and restart the SPT server.
+          // See config.jsonc for all map slugs, caliber keys, and the Section 5 "custom" block.
           //
-          // Presets: "Classic" (v3.2.1 static parity; scales if enableLevelScaling: true) | "Hardcore" | "Balanced" (default) | "Abundant" | "Custom"
+          // Presets: "Classic" (Jehree's v3.2.1 flat weights) | "Hardcore" | "Balanced" (default) | "Abundant" | "Custom"
           // "enabled": true,
           // "preset": "Hardcore",
           // "spawnChanceMultiplier": 1.0,
@@ -89,14 +90,18 @@ public static partial class ConfigLoader
           // "enableFlares": true,
           // "enableAutoDiscovery": true,
           // "debugLogs": false,
-          // "enableLevelScaling": true,
-          // "includeLooseAmmoSpawnpoints": false,
           //
-          // Map slugs: "factory" covers day + night unless overridden by "factory_day"/"factory_night" ("labs" == "laboratory").
+          // null = inherit the active preset (leave commented or null so Classic/Custom keep their own setting).
+          // "enableLevelScaling": null,
+          // "includeLooseAmmoSpawnpoints": null,
+          //
+          // Map overrides: "factory" covers day + night ("labs" == "laboratory"; set a key to null to clear a base entry).
           // "mapMultipliers": { "factory": 1.15, "reserve": 1.25 },
           //
-          // Caliber/category keys: use "UGL" for 40mm launcher shells and "12x70"/"20x70"/"23x75" for shotgun shells.
+          // Caliber/category overrides: "UGL" = 40mm launcher shells; "12x70"/"20x70"/"23x75" = shotgun shells.
           // "caliberMultipliers": { "5_45x39": 1.2 },
+          //
+          // Per-item 24-hex IDs (find IDs in data/ammo_catalog.jsonc or https://db.sp-tarkov.com/).
           // "itemMultipliers": {},
           // "excludedItems": [],
           // "includedItems": [],

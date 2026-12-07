@@ -311,8 +311,65 @@ public sealed class BoobsLatePlugin : IOnLoad
             sb.Append(", autoDiscovery: off");
         }
 
+        List<string>? disabledOrdnance = null;
+        if (!settings.EnableGrenades)
+        {
+            (disabledOrdnance ??= []).Add("grenades");
+        }
+
+        if (!settings.EnableUglShells)
+        {
+            (disabledOrdnance ??= []).Add("UGL");
+        }
+
+        if (!settings.EnableFlares)
+        {
+            (disabledOrdnance ??= []).Add("flares");
+        }
+
+        if (disabledOrdnance is { Count: > 0 })
+        {
+            sb.Append(", disabled: ");
+            sb.Append(string.Join('/', disabledOrdnance));
+        }
+
+        List<string>? overrides = null;
+        if (settings.MapMultipliers.Count > 0)
+        {
+            (overrides ??= []).Add(FormatCount(settings.MapMultipliers.Count, "map", "maps"));
+        }
+
+        if (settings.CaliberMultipliers.Count > 0)
+        {
+            (overrides ??= []).Add(FormatCount(settings.CaliberMultipliers.Count, "caliber", "calibers"));
+        }
+
+        if (settings.ItemMultipliers.Count > 0)
+        {
+            (overrides ??= []).Add(FormatCount(settings.ItemMultipliers.Count, "item", "items"));
+        }
+
+        if (settings.ExcludedItems.Count > 0)
+        {
+            (overrides ??= []).Add(string.Create(CultureInfo.InvariantCulture, $"{settings.ExcludedItems.Count} excluded"));
+        }
+
+        if (settings.IncludedItems.Count > 0)
+        {
+            (overrides ??= []).Add(string.Create(CultureInfo.InvariantCulture, $"{settings.IncludedItems.Count} included"));
+        }
+
+        if (overrides is { Count: > 0 })
+        {
+            sb.Append(", overrides: ");
+            sb.Append(string.Join('/', overrides));
+        }
+
         return sb.ToString();
     }
+
+    private static string FormatCount(int count, string singular, string plural) =>
+        string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? singular : plural)}");
 
     private static void LogOverrideDiagnostics(
         ResolvedSettings settings,
