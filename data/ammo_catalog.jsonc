@@ -41,7 +41,7 @@
     "Caliber9x39": "9x39"
   },
 
-  // All 173 curated Classic BOOBS ammo boxes with preserved v3.2.1 save-safe 24-hex MongoIDs.
+  // All 173 curated BOOBS ammo boxes with preserved v3.2.1 save-safe 24-hex item IDs (MongoIDs).
   "ammoBoxes": [
     // --- 45 ---
     { "key": "45_MATCHFMJ", "boxMongoId": "6761ec4be75d0da748000001", "bulletId": "5e81f423763d9f754677bf2e", "caliber": "45", "boxType": "Small", "bulletCount": 30, "tier": "PenMedium" },
@@ -267,7 +267,7 @@
     { "key": "Disk", "boxMongoId": "6761ec4be75d0da7480000a5", "bulletId": "6601546f86889319850bd566", "caliber": "Disk", "boxType": "Large", "bulletCount": 100, "tier": "Crap" }
   ],
 
-  // 31 curated loose explosives & flares (fixes 3 unfireable patron_rsp_* IDs to weapon_rsp30_* and adds V40 + ROP-30_WHITE).
+  // 31 curated ordnance & flares (fixes 3 unfireable patron_rsp_* IDs to weapon_rsp30_* and adds V40 + ROP-30_WHITE).
   "looseItems": [
     // --- Grenades ---
     { "key": "F1", "itemId": "5710c24ad2720bc3458b45a3", "category": "Grenades", "tier": "Medium" },
