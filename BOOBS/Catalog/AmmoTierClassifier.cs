@@ -34,8 +34,7 @@ public static class AmmoTierClassifier
                 return AmmoTier.PenMedium;
             }
 
-            double projectiles = Math.Max(1.0, props?.ProjectileCount ?? props?.BuckshotBullets ?? 1.0);
-            double totalDamage = damage * projectiles;
+            double totalDamage = ComputeEffectiveDamage(props, AmmoCategoryType.Shell);
             if (totalDamage >= 320.0)
             {
                 return AmmoTier.FleshHigh;
@@ -75,6 +74,20 @@ public static class AmmoTierClassifier
         }
 
         return AmmoTier.Crap;
+    }
+
+    internal static double ComputeEffectiveDamage(
+        TemplateItemProperties? props,
+        AmmoCategoryType categoryType)
+    {
+        double damage = props?.Damage ?? 0.0;
+        if (categoryType != AmmoCategoryType.Shell)
+        {
+            return damage;
+        }
+
+        double projectiles = Math.Max(1.0, props?.ProjectileCount ?? props?.BuckshotBullets ?? 1.0);
+        return damage * projectiles;
     }
 
     public static string ResolveBoxType(

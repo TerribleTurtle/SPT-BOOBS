@@ -50,8 +50,6 @@ public interface IAmmoCatalogService
     FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBoxId => AmmoBoxesByBoxId;
     FrozenDictionary<MongoId, ResolvedAmmoBox> AllTemplateAmmoBoxesByBulletId => AmmoBoxesByBulletId;
     FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId { get; }
-    IReadOnlySet<MongoId> PlayableAmmoIds { get; }
-    IReadOnlySet<MongoId> RejectedAmmoIds { get; }
     CatalogHydrationDelta HydrateOrCatchUp();
     int RefreshStatsAtPostLoad();
 }
@@ -957,13 +955,10 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
     {
         TemplateItemProperties? props = tpl.Properties;
         int pen = props?.PenetrationPower ?? 0;
-        double damage = props?.Damage ?? 0.0;
-        double projectiles = categoryType == AmmoCategoryType.Shell
-            ? Math.Max(1.0, props?.ProjectileCount ?? props?.BuckshotBullets ?? 1.0)
-            : 1.0;
+        double totalDamage = AmmoTierClassifier.ComputeEffectiveDamage(props, categoryType);
         bool isLightAndSound = props?.IsLightAndSoundShot == true;
         AmmoTier baselineAutoTier = AmmoTierClassifier.ClassifyAmmoTier(tpl, categoryType);
-        return new CuratedBulletBaseline(pen, damage * projectiles, isLightAndSound, baselineAutoTier);
+        return new CuratedBulletBaseline(pen, totalDamage, isLightAndSound, baselineAutoTier);
     }
 
     private static bool HasMaterialBallisticsChange(

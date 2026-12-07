@@ -27,12 +27,6 @@ public sealed record WeightedLootPool(
 public interface ILootWeightCalculator
 {
     WeightedLootPool ComputePool(ResolvedSettings settings, int? partyLevel);
-
-    WeightedLootPool ComputePool(
-        IReadOnlyList<ResolvedAmmoBox> ammoBoxes,
-        IReadOnlyList<ResolvedLooseItem> looseItems,
-        ResolvedSettings settings,
-        int? partyLevel);
 }
 
 /// <summary>
@@ -69,7 +63,7 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
         return ComputePoolCore(_ammoCatalog.AmmoBoxes, _ammoCatalog.LooseItems, settings, partyLevel, registeredBoxIds);
     }
 
-    public WeightedLootPool ComputePool(
+    internal static WeightedLootPool ComputePool(
         IReadOnlyList<ResolvedAmmoBox> ammoBoxes,
         IReadOnlyList<ResolvedLooseItem> looseItems,
         ResolvedSettings settings,

@@ -366,7 +366,7 @@ public static class CuratedCatalogLoader
                 throw new InvalidDataException($"Invalid bulletCount {entry.BulletCount} for box '{key}' in '{sourceLabel}'.");
             }
 
-            if (!TryParseNamedEnum(entry.Tier, out AmmoTier tier))
+            if (!ConfigLoader.TryParseNamedEnum(entry.Tier, ignoreCase: false, out AmmoTier tier))
             {
                 throw new InvalidDataException($"Unknown tier '{entry.Tier}' for box '{key}' in '{sourceLabel}'.");
             }
@@ -437,12 +437,12 @@ public static class CuratedCatalogLoader
                 throw new InvalidDataException($"Invalid itemId '{entry.ItemId}' for looseItem '{key}' in '{sourceLabel}'.");
             }
 
-            if (!TryParseNamedEnum(entry.Category, out LooseItemCategory category))
+            if (!ConfigLoader.TryParseNamedEnum(entry.Category, ignoreCase: false, out LooseItemCategory category))
             {
                 throw new InvalidDataException($"Unknown category '{entry.Category}' for looseItem '{key}' in '{sourceLabel}'.");
             }
 
-            if (!TryParseNamedEnum(entry.Tier, out LooseItemTier tier))
+            if (!ConfigLoader.TryParseNamedEnum(entry.Tier, ignoreCase: false, out LooseItemTier tier))
             {
                 throw new InvalidDataException($"Unknown tier '{entry.Tier}' for looseItem '{key}' in '{sourceLabel}'.");
             }
@@ -461,25 +461,6 @@ public static class CuratedCatalogLoader
         }
 
         return list;
-    }
-
-    private static bool TryParseNamedEnum<TEnum>(string? raw, out TEnum value)
-        where TEnum : struct, Enum
-    {
-        value = default;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        string trimmed = raw.Trim();
-        char first = trimmed[0];
-        if (char.IsAsciiDigit(first) || first is '+' or '-' || trimmed.Contains(',', StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return Enum.TryParse(trimmed, ignoreCase: false, out value) && Enum.IsDefined(value);
     }
 
     private static void LogExtensionKeys(

@@ -92,179 +92,91 @@
       "description": "Case-insensitive per-map spawn probability multipliers ('factory' covers both day and night Factory unless overridden by 'factory_day'/'factory_night'; set a key to null in config.user.jsonc to clear).",
       "properties": {
         "factory": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Overarching Factory multiplier covering both factory_day and factory_night unless overridden specifically (null clears in config.user.jsonc)."
         },
         "customs": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Customs (bigmap) spawn probability multiplier."
         },
         "factory_day": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Daytime Factory (factory4_day) spawn probability multiplier (overrides overarching 'factory' when set)."
         },
         "factory_night": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Nighttime Factory (factory4_night) spawn probability multiplier (overrides overarching 'factory' when set)."
         },
         "ground_zero": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Ground Zero levels 1-20 (sandbox) spawn probability multiplier."
         },
         "ground_zero_high": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Ground Zero level 21+ (sandbox_high) spawn probability multiplier."
         },
         "interchange": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Interchange spawn probability multiplier."
         },
         "laboratory": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "The Lab (laboratory; alias 'labs') spawn probability multiplier."
         },
         "labs": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Alias for 'laboratory' (The Lab) spawn probability multiplier."
         },
         "labyrinth": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "The Labyrinth spawn probability multiplier."
         },
         "lighthouse": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Lighthouse spawn probability multiplier."
         },
         "reserve": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Reserve (rezervbase) spawn probability multiplier."
         },
         "shoreline": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Shoreline spawn probability multiplier."
         },
         "streets": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Streets of Tarkov (tarkovstreets) spawn probability multiplier."
         },
         "woods": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Woods spawn probability multiplier."
         },
         "bigmap": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'customs' (Customs)."
         },
         "factory4_day": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'factory_day' (Daytime Factory)."
         },
         "factory4_night": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'factory_night' (Nighttime Factory)."
         },
         "rezervbase": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'reserve' (Reserve)."
         },
         "sandbox": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'ground_zero' (Ground Zero 1-20)."
         },
         "sandbox_high": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'ground_zero_high' (Ground Zero 21+)."
         },
         "tarkovstreets": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Internal EFT map ID alias for 'streets' (Streets of Tarkov)."
         }
       },
@@ -274,11 +186,7 @@
         "pattern": "^\\S(.*\\S)?$"
       },
       "additionalProperties": {
-        "type": [
-          "number",
-          "null"
-        ],
-        "minimum": 0.0
+        "$ref": "#/$defs/nullableNonNegativeNumber"
       }
     },
     "caliberMultipliers": {
@@ -290,227 +198,115 @@
       "description": "Case-insensitive per-caliber or ordnance-category ('Grenades', 'UGL' for 40mm launcher shells, 'Flares', '5_56x45', '12x70', etc.) weight multipliers (0.0 disables the caliber; null in config.user.jsonc clears a base entry).",
       "properties": {
         "Grenades": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Throwable hand grenades category multiplier (requires enableGrenades: true)."
         },
         "UGL": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "40mm underbarrel/launcher grenade shells category multiplier (requires enableUglShells: true; use '12x70'/'20x70'/'23x75' for shotgun shells)."
         },
         "Flares": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "26x75mm flare cartridges and handheld signal flares category multiplier (requires enableFlares: true)."
         },
         "7_62x25": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "7.62x25mm Tokarev caliber multiplier."
         },
         "7_62x39": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "7.62x39mm caliber multiplier."
         },
         "7_62x51": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "7.62x51mm NATO caliber multiplier."
         },
         "7_62x54R": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "7.62x54mmR caliber multiplier."
         },
         "6_8x51": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "6.8x51mm (.277 Fury) caliber multiplier."
         },
         "9x18": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "9x18mm Makarov caliber multiplier."
         },
         "9x19": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "9x19mm Parabellum caliber multiplier."
         },
         "9x21": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "9x21mm Gyurza caliber multiplier."
         },
         "9x39": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "9x39mm caliber multiplier."
         },
         "357": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".357 Magnum (9x33mmR) caliber multiplier."
         },
         "45": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".45 ACP (11.43x23mm) caliber multiplier."
         },
         "4_6x30": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "4.6x30mm HK caliber multiplier."
         },
         "5_7x28": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "5.7x28mm FN caliber multiplier."
         },
         "5_45x39": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "5.45x39mm caliber multiplier."
         },
         "5_56x45": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "5.56x45mm NATO caliber multiplier."
         },
         "300blk": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".300 Blackout (7.62x35mm) caliber multiplier."
         },
         "338lapua": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".338 Lapua Magnum (8.6x70mm) caliber multiplier."
         },
         "366tkm": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".366 TKM caliber multiplier."
         },
         "12_7x55": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "12.7x55mm STs-130 caliber multiplier."
         },
         "12x70": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "12/70 gauge shotgun shells caliber multiplier."
         },
         "20x70": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "20/70 gauge shotgun shells caliber multiplier."
         },
         "23x75": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "23x75mmR (KS-23) shotgun shells caliber multiplier."
         },
         "50ae": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".50 Action Express (12.7x33mm) caliber multiplier."
         },
         "50bmg": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".50 BMG (12.7x99mm) caliber multiplier."
         },
         "Disk": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "20x1mm toy disk (Blicky) caliber multiplier."
         }
       },
@@ -520,11 +316,7 @@
         "pattern": "^\\S(.*\\S)?$"
       },
       "additionalProperties": {
-        "type": [
-          "number",
-          "null"
-        ],
-        "minimum": 0.0
+        "$ref": "#/$defs/nullableNonNegativeNumber"
       }
     },
     "itemMultipliers": {
@@ -592,6 +384,14 @@
       "pattern": "^[0-9a-fA-F]{24}$",
       "description": "24-character hexadecimal EFT/SPT item ID (MongoID)."
     },
+    "nullableNonNegativeNumber": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0.0,
+      "description": "Non-negative finite number, or null to clear/inherit."
+    },
     "levelCurve": {
       "type": [
         "object",
@@ -625,43 +425,23 @@
           "description": "Late-wipe PMC level where PenHigh, PenVeryHigh, and High-tier ordnance reach highTierAtMax (clamped to >= fullLevel; PenMedium caps at 1.0x above fullLevel)."
         },
         "penMediumAtMin": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Multiplier applied to PenMedium ammo at minLevel, rising linearly to 1.0x at fullLevel (and capped at 1.0x above fullLevel)."
         },
         "penHighAtMin": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Multiplier applied to PenHigh ammo at minLevel, rising along a 1.5-exponent curve to 1.0x at fullLevel and to highTierAtMax at maxLevel."
         },
         "penVeryHighAtMin": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Multiplier applied to PenVeryHigh ammo at minLevel, rising along a quadratic (2.0-exponent) curve to 1.0x at fullLevel and to highTierAtMax at maxLevel."
         },
         "highLooseAtMin": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Multiplier applied to High-tier grenades, UGL shells, and special flares at minLevel, rising along a 1.5-exponent curve to 1.0x at fullLevel and to highTierAtMax at maxLevel."
         },
         "highTierAtMax": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Multiplier reached at maxLevel by PenHigh, PenVeryHigh, and High-tier ordnance (1.0 = no late-wipe boost above baseline)."
         }
       }
@@ -675,51 +455,27 @@
       "additionalProperties": false,
       "properties": {
         "Crap": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for low-penetration, low-flesh baseline rounds in standard calibers."
         },
         "FleshMedium": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for mid-damage flesh rounds in standard calibers."
         },
         "FleshHigh": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for high-damage hollow-point / RIP flesh rounds in standard calibers."
         },
         "PenMedium": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for mid-penetration general-purpose rounds in standard calibers."
         },
         "PenHigh": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for high-penetration AP rounds in standard calibers."
         },
         "PenVeryHigh": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for top-tier armor-piercing rounds in standard calibers."
         }
       }
@@ -733,51 +489,27 @@
       "additionalProperties": false,
       "properties": {
         "Crap": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for baseline buckshot and low-tier slugs in shotgun calibers."
         },
         "PenMedium": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for mid-penetration shotgun slugs and flechette/dart loads."
         },
         "FleshMedium": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for mid-tier high-damage buckshot and flesh slugs in shotgun calibers."
         },
         "FleshHigh": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for top flesh-damage shotgun shells (such as Magnum buckshot or RIP slugs)."
         },
         "PenHigh": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for top armor-piercing shotgun loads (such as AP-20 or .50 BMG slugs)."
         },
         "Util": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for utility/less-lethal shotgun shells (such as Zvezda flashbang rounds)."
         }
       }
@@ -791,27 +523,15 @@
       "additionalProperties": false,
       "properties": {
         "Low": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for Low-tier grenades, UGL shells, and standard illumination/signal flares."
         },
         "Medium": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for Medium-tier fragmentation grenades, UGL shells, and flares."
         },
         "High": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Relative tier weight for High-tier impact grenades, high-lethality UGL shells, and special airdrop/extract flares."
         }
       }
@@ -847,11 +567,7 @@
       "additionalProperties": false,
       "properties": {
         "baseSpawnChanceMultiplier": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Preset-level base multiplier on world loose-loot ammo spawnpoint probabilities before top-level spawnChanceMultiplier and mapMultipliers (null = Balanced 1.0)."
         },
         "enableLevelScaling": {
@@ -873,11 +589,7 @@
           "description": "PMC level breakpoints and early/late-wipe scaling factors used when level scaling is active on the Custom preset."
         },
         "defaultModdedCaliberWeight": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0.0,
+          "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Fallback caliber pool weight assigned to auto-discovered third-party modded calibers not listed in caliberWeights (null = Balanced 0.70)."
         },
         "caliberWeights": {
@@ -888,227 +600,115 @@
           "description": "Relative weights for canonical calibers and ordnance categories ('Grenades', 'UGL', 'Flares') merged over Balanced defaults (0.0 disables; null clears an override back to preset default).",
           "properties": {
             "Grenades": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "Throwable hand grenades base category weight (Balanced default: 0.4)."
             },
             "UGL": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "40mm underbarrel/launcher grenade shells base category weight (Balanced default: 0.1; use '12x70'/'20x70'/'23x75' for shotgun shells)."
             },
             "Flares": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "26x75mm flare cartridges and handheld signal flares base category weight (Balanced default: 0.2)."
             },
             "7_62x25": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "7.62x25mm Tokarev base caliber weight (Balanced default: 0.7)."
             },
             "7_62x39": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "7.62x39mm base caliber weight (Balanced default: 1.0)."
             },
             "7_62x51": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "7.62x51mm NATO base caliber weight (Balanced default: 0.8)."
             },
             "7_62x54R": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "7.62x54mmR base caliber weight (Balanced default: 0.8)."
             },
             "6_8x51": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "6.8x51mm (.277 Fury) base caliber weight (Balanced default: 0.25)."
             },
             "9x18": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "9x18mm Makarov base caliber weight (Balanced default: 0.7)."
             },
             "9x19": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "9x19mm Parabellum base caliber weight (Balanced default: 1.0)."
             },
             "9x21": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "9x21mm Gyurza base caliber weight (Balanced default: 0.65)."
             },
             "9x39": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "9x39mm base caliber weight (Balanced default: 0.65)."
             },
             "357": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".357 Magnum (9x33mmR) base caliber weight (Balanced default: 0.45)."
             },
             "45": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".45 ACP (11.43x23mm) base caliber weight (Balanced default: 0.85)."
             },
             "4_6x30": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "4.6x30mm HK base caliber weight (Balanced default: 0.55)."
             },
             "5_7x28": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "5.7x28mm FN base caliber weight (Balanced default: 0.65)."
             },
             "5_45x39": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "5.45x39mm base caliber weight (Balanced default: 1.0)."
             },
             "5_56x45": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "5.56x45mm NATO base caliber weight (Balanced default: 1.0)."
             },
             "300blk": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".300 Blackout (7.62x35mm) base caliber weight (Balanced default: 0.70)."
             },
             "338lapua": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".338 Lapua Magnum (8.6x70mm) base caliber weight (Balanced default: 0.30)."
             },
             "366tkm": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".366 TKM base caliber weight (Balanced default: 0.60)."
             },
             "12_7x55": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "12.7x55mm STs-130 base caliber weight (Balanced default: 0.35)."
             },
             "12x70": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "12/70 gauge shotgun shells base caliber weight (Balanced default: 1.0)."
             },
             "20x70": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "20/70 gauge shotgun shells base caliber weight (Balanced default: 0.70)."
             },
             "23x75": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "23x75mmR (KS-23) shotgun shells base caliber weight (Balanced default: 0.35)."
             },
             "50ae": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".50 Action Express (12.7x33mm) base caliber weight (Balanced default: 0.35)."
             },
             "50bmg": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".50 BMG (12.7x99mm) base caliber weight (Balanced default: 0.20)."
             },
             "Disk": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
+              "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "20x1mm toy disk (Blicky) base caliber weight (Balanced default: 0.05)."
             }
           },
@@ -1118,11 +718,7 @@
             "pattern": "^\\S(.*\\S)?$"
           },
           "additionalProperties": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0.0
+            "$ref": "#/$defs/nullableNonNegativeNumber"
           }
         },
         "tierMultipliers": {

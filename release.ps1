@@ -74,6 +74,9 @@ foreach ($schemaFile in @($configSchemaPath, $userConfigSchemaPath, $catalogSche
     }
     $schemaDoc = [System.Text.Json.JsonDocument]::Parse($schemaRaw)
     try {
+        if ($schemaDoc.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+            throw "Schema '$schemaFile' must have a JSON object root (found $($schemaDoc.RootElement.ValueKind))."
+        }
         $idProp = [System.Text.Json.JsonElement]::new()
         $schemaId = if ($schemaDoc.RootElement.TryGetProperty('$id', [ref]$idProp) -and $idProp.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
             $idProp.GetString()
@@ -95,6 +98,28 @@ foreach ($schemaFile in @($configSchemaPath, $userConfigSchemaPath, $catalogSche
     } finally {
         $schemaDoc.Dispose()
     }
+}
+
+$cfgSchemaNode = [System.Text.Json.Nodes.JsonNode]::Parse([System.IO.File]::ReadAllText($configSchemaPath, [System.Text.Encoding]::UTF8))
+$usrSchemaNode = [System.Text.Json.Nodes.JsonNode]::Parse([System.IO.File]::ReadAllText($userConfigSchemaPath, [System.Text.Encoding]::UTF8))
+if (-not ($cfgSchemaNode -is [System.Text.Json.Nodes.JsonObject]) -or -not ($usrSchemaNode -is [System.Text.Json.Nodes.JsonObject])) {
+    throw "Schema parity check failed: both '$configSchemaPath' and '$userConfigSchemaPath' must have JSON object roots."
+}
+$cfgPropsNode = $cfgSchemaNode['properties']
+$usrPropsNode = $usrSchemaNode['properties']
+if (-not ($cfgPropsNode -is [System.Text.Json.Nodes.JsonObject]) -or -not ($usrPropsNode -is [System.Text.Json.Nodes.JsonObject])) {
+    throw "Schema parity check failed: both '$configSchemaPath' and '$userConfigSchemaPath' must define object 'properties'."
+}
+if (-not [System.Text.Json.Nodes.JsonNode]::DeepEquals($cfgPropsNode, $usrPropsNode)) {
+    throw "Schema parity check failed: '$userConfigSchemaPath' properties drifted from '$configSchemaPath'."
+}
+$cfgDefsNode = $cfgSchemaNode['$defs']
+$usrDefsNode = $usrSchemaNode['$defs']
+if (-not ($cfgDefsNode -is [System.Text.Json.Nodes.JsonObject]) -or -not ($usrDefsNode -is [System.Text.Json.Nodes.JsonObject])) {
+    throw "Schema parity check failed: both '$configSchemaPath' and '$userConfigSchemaPath' must define object '`$defs'."
+}
+if (-not [System.Text.Json.Nodes.JsonNode]::DeepEquals($cfgDefsNode, $usrDefsNode)) {
+    throw "Schema parity check failed: '$userConfigSchemaPath' `$defs drifted from '$configSchemaPath'."
 }
 
 foreach ($pair in @(
@@ -196,6 +221,9 @@ foreach ($m in $changelogZipMatches) {
 }
 
 if (-not $SkipTests) {
+    if ([string]::IsNullOrWhiteSpace($env:SPT_DATA_PATH)) {
+        Write-Warning "SPT_DATA_PATH is not set; live SPT_Data integration tests will be skipped."
+    }
     Write-Host "3/6 Running Release test suite..."
     & dotnet @("test", $testCsprojPath, "-c", "Release")
     if ($LASTEXITCODE -ne 0) {
@@ -244,7 +272,7 @@ if ($forbiddenFiles.Count -gt 0) {
 }
 
 $seenEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-$entryPairs = @()
+$entryPairs = [System.Collections.Generic.List[PSCustomObject]]::new()
 foreach ($file in $stagedFiles) {
     if (-not $file.FullName.StartsWith($stagePrefix, [System.StringComparison]::Ordinal)) {
         throw "Staged file '$($file.FullName)' is outside '$stagePrefix'."
@@ -254,15 +282,19 @@ foreach ($file in $stagedFiles) {
         throw "Unexpected file staged in dist: '$relPosix'"
     }
     [void]$seenEntries.Add($relPosix)
-    $entryPairs += [PSCustomObject]@{
+    $entryPairs.Add([PSCustomObject]@{
         FullName  = $file.FullName
         EntryName = $relPosix
-    }
+    })
 }
 if ($seenEntries.Count -ne $expectedEntries.Count) {
     $missing = @($expectedEntries | Where-Object { -not $seenEntries.Contains($_) }) -join ", "
     throw "Incomplete staging tree in dist; missing required files: $missing"
 }
+$entryPairs.Sort([System.Comparison[PSCustomObject]]{
+    param($a, $b)
+    [System.StringComparer]::Ordinal.Compare($a.EntryName, $b.EntryName)
+})
 
 $builtDllPath = [System.IO.Path]::Combine($distModPath, "BOOBS.dll")
 $builtAsmVersion = [System.Reflection.AssemblyName]::GetAssemblyName($builtDllPath).Version
@@ -329,6 +361,7 @@ try {
         throw "Zip verification failed: expected $($expectedEntries.Count) entries, got $($verifyArchive.Entries.Count)."
     }
     $verifiedEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $previousEntryName = $null
     foreach ($entry in $verifyArchive.Entries) {
         if ($entry.FullName.Contains('\')) {
             throw "Zip verification failed: backslash found in archive entry '$($entry.FullName)'."
@@ -339,6 +372,10 @@ try {
         if (-not $expectedEntries.Contains($entry.FullName)) {
             throw "Zip verification failed: unexpected archive entry '$($entry.FullName)'."
         }
+        if ($null -ne $previousEntryName -and [System.StringComparer]::Ordinal.Compare($previousEntryName, $entry.FullName) -ge 0) {
+            throw "Zip verification failed: archive entries are not strictly sorted ordinally ('$previousEntryName' before '$($entry.FullName)')."
+        }
+        $previousEntryName = $entry.FullName
         [void]$verifiedEntries.Add($entry.FullName)
     }
     if ($verifiedEntries.Count -ne $expectedEntries.Count) {

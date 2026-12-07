@@ -1470,8 +1470,6 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId => FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty;
         public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId => FrozenDictionary<MongoId, ResolvedAmmoBox>.Empty;
         public FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId => FrozenDictionary<MongoId, ResolvedLooseItem>.Empty;
-        public IReadOnlySet<MongoId> PlayableAmmoIds => FrozenSet<MongoId>.Empty;
-        public IReadOnlySet<MongoId> RejectedAmmoIds => FrozenSet<MongoId>.Empty;
 
         public CatalogHydrationDelta HydrateOrCatchUp() =>
             throw new InvalidOperationException("Simulated catalog failure.");
@@ -1483,7 +1481,6 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     private sealed class StubBoxService : ICustomAmmoBoxService
     {
         public IReadOnlySet<MongoId> RegisteredBoxIds => FrozenSet<MongoId>.Empty;
-        public FrozenDictionary<MongoId, RegisteredBoxRecord> RegisteredBoxesById => FrozenDictionary<MongoId, RegisteredBoxRecord>.Empty;
         public BoxRegistrationSummary RegisterPendingBoxes() => new(0, 0);
     }
 
@@ -1500,13 +1497,6 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
             RegisteredMapIds.Add(mapId);
         }
-
-        public LooseLoot Transform(
-            string mapId,
-            LooseLoot looseLoot,
-            ResolvedSettings settings,
-            int? partyLevel,
-            string? fallbackMapKey = null) => looseLoot;
     }
 
     private sealed class InMemoryServerLocalisationService(

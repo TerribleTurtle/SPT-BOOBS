@@ -83,10 +83,16 @@ public sealed class DeterministicIdGenerator
                 CultureInfo.InvariantCulture,
                 $"{BoobsConstants.DeterministicIdNamespace}{normalizedBullet}:{collisionCounter}");
 
+        return new MongoId(ComputeSha256Hex24(payload));
+    }
+
+    internal static string ComputeSha256Hex24(string payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
         byte[] utf8 = Encoding.UTF8.GetBytes(payload);
         Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(utf8, digest);
-
-        return new MongoId(Convert.ToHexStringLower(digest[..12]));
+        return Convert.ToHexStringLower(digest[..12]);
     }
 }

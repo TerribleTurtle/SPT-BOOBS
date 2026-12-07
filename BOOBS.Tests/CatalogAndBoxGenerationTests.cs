@@ -1850,8 +1850,6 @@ public sealed class CatalogAndBoxGenerationTests
             System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(boxes, static b => b.BulletId);
         public System.Collections.Frozen.FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId =>
             System.Collections.Frozen.FrozenDictionary<MongoId, ResolvedLooseItem>.Empty;
-        public IReadOnlySet<MongoId> PlayableAmmoIds => System.Collections.Frozen.FrozenSet<MongoId>.Empty;
-        public IReadOnlySet<MongoId> RejectedAmmoIds => System.Collections.Frozen.FrozenSet<MongoId>.Empty;
         public CatalogHydrationDelta HydrateOrCatchUp() => new(0, 0, boxes.Count, 0);
         public int RefreshStatsAtPostLoad() => 0;
     }

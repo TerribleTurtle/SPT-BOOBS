@@ -1126,13 +1126,6 @@ public sealed class LooseLootTransformerTests
     {
         public WeightedLootPool ComputePool(ResolvedSettings settings, int? partyLevel) =>
             throw new InvalidOperationException("Simulated calculator failure");
-
-        public WeightedLootPool ComputePool(
-            IReadOnlyList<ResolvedAmmoBox> ammoBoxes,
-            IReadOnlyList<ResolvedLooseItem> looseItems,
-            ResolvedSettings settings,
-            int? partyLevel) =>
-            throw new InvalidOperationException("Simulated calculator failure");
     }
 
 #pragma warning disable CA1852

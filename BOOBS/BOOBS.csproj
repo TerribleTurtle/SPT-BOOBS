@@ -6,7 +6,8 @@
     <Version>4.0.0</Version>
     <Authors>Jehree, TerribleTurtle</Authors>
     <Copyright>Copyright (c) 2025 Jehree; Copyright (c) 2026 TerribleTurtle</Copyright>
-    <OutputPath>..\dist\SPT_Runtime\user\mods\BOOBS\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' == 'Release'">..\dist\SPT_Runtime\user\mods\BOOBS\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' != 'Release'">bin\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>

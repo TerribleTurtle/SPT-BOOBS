@@ -4,11 +4,12 @@
   // Mod source directories scanned for 24-hex item ID (MongoID) references (resolved from this file's folder).
   // Omitting "excludeDirs" keeps the defaults: .*, bin, obj, dist, node_modules, schemas, tools, tests, *Tests*.
   "scanDirs": ["."],
-  // Monitor Ammo, AmmoBox, and ThrowWeap subtrees for new rounds, vanilla ammo packs, and thrown ordnance/UGL/signal cartridges (handheld RSP-30 flares inherit from GrenadeLauncher).
+  // Monitor Ammo, AmmoBox, ThrowWeap, and GrenadeLauncher subtrees for new rounds, vanilla ammo packs, thrown ordnance/UGL/signal cartridges, and handheld RSP-30/ROP-30 signal flares.
   "watchedParents": [
     "Ammo",
     "AmmoBox",
-    "ThrowWeap"
+    "ThrowWeap",
+    "GrenadeLauncher"
   ],
   "watchedIds": [],
   // Curated BOOBS box 24-hex item IDs (MongoIDs) defined in data/ammo_catalog.jsonc (173 save-safe IDs).
@@ -195,7 +196,16 @@
     "StackMaxSize",
     "Width",
     "Height",
-    "CanSellOnRagfair"
+    "CanSellOnRagfair",
+    "IsLightAndSoundShot",
+    "ProjectileCount",
+    "buckshotBullets",
+    "ammoType",
+    "FragmentsCount",
+    "FuzeArmTimeSec",
+    "ExaminedByDefault",
+    "Unlootable",
+    "QuestItem"
   ],
   "watchedConfigs": [
     "item.json:blacklist",

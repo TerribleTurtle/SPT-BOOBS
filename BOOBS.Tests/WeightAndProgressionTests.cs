@@ -1289,7 +1289,7 @@ public sealed class WeightAndProgressionTests
         Assert.Single(partialPool.LooseItems);
 
         // 3. Direct overload taking IReadOnlyList<ResolvedAmmoBox> remains unaffected by service gate.
-        WeightedLootPool directOverloadPool = partialRegCalc.ComputePool([box1, box2Collided, box3FailedTier], [grenade], classic, partyLevel: null);
+        WeightedLootPool directOverloadPool = LootWeightCalculator.ComputePool([box1, box2Collided, box3FailedTier], [grenade], classic, partyLevel: null);
         Assert.Equal(3, directOverloadPool.AmmoBoxes.Length);
 
         // 4. Total registration failure (HasRunRegistration == true, RegisteredBoxIds empty, e.g. ProfilesLoaded lock):
@@ -1471,8 +1471,6 @@ public sealed class WeightAndProgressionTests
         public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId { get; } = boxes.ToFrozenDictionary(static b => b.BoxMongoId);
         public FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId { get; } = boxes.ToFrozenDictionary(static b => b.BulletId);
         public FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId { get; } = loose.ToFrozenDictionary(static i => i.ItemId);
-        public IReadOnlySet<MongoId> PlayableAmmoIds { get; } = FrozenSet<MongoId>.Empty;
-        public IReadOnlySet<MongoId> RejectedAmmoIds { get; } = FrozenSet<MongoId>.Empty;
         public CatalogHydrationDelta HydrateOrCatchUp() => new(0, 0, AmmoBoxes.Count, LooseItems.Count);
         public int RefreshStatsAtPostLoad() => 0;
     }
@@ -1481,7 +1479,6 @@ public sealed class WeightAndProgressionTests
     {
         public bool HasRunRegistration { get; } = hasRunRegistration;
         public IReadOnlySet<MongoId> RegisteredBoxIds { get; } = registeredIds.ToFrozenSet();
-        public FrozenDictionary<MongoId, RegisteredBoxRecord> RegisteredBoxesById { get; } = FrozenDictionary<MongoId, RegisteredBoxRecord>.Empty;
         public BoxRegistrationSummary RegisterPendingBoxes() => new(0, RegisteredBoxIds.Count);
     }
 

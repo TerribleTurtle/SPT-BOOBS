@@ -1,7 +1,5 @@
 using System.Collections.Frozen;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using BOOBS.Catalog;
 using BOOBS.Core;
 using SPTarkov.Common.Models.Logging;
@@ -43,7 +41,6 @@ public interface ICustomAmmoBoxService
 {
     bool HasRunRegistration => RegisteredBoxIds.Count > 0;
     IReadOnlySet<MongoId> RegisteredBoxIds { get; }
-    FrozenDictionary<MongoId, RegisteredBoxRecord> RegisteredBoxesById { get; }
     BoxRegistrationSummary RegisterPendingBoxes();
 }
 
@@ -125,7 +122,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
 
     public bool HasRunRegistration => Volatile.Read(ref _state).HasRunRegistration;
     public IReadOnlySet<MongoId> RegisteredBoxIds => Volatile.Read(ref _state).RegisteredIds;
-    public FrozenDictionary<MongoId, RegisteredBoxRecord> RegisteredBoxesById => Volatile.Read(ref _state).RecordsById;
+    internal FrozenDictionary<MongoId, RegisteredBoxRecord> RegisteredBoxesById => Volatile.Read(ref _state).RecordsById;
 
     public CustomAmmoBoxService(
         IAmmoCatalogService catalogService,
@@ -866,12 +863,7 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     private static string? NonEmptyOrNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static string ComputeDeterministicSlotId(MongoId boxMongoId)
-    {
-        string payload = string.Concat(StackSlotIdNamespace, boxMongoId.ToString().ToLowerInvariant());
-        byte[] utf8 = Encoding.UTF8.GetBytes(payload);
-        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
-        SHA256.HashData(utf8, digest);
-        return Convert.ToHexStringLower(digest[..12]);
-    }
+    private static string ComputeDeterministicSlotId(MongoId boxMongoId) =>
+        DeterministicIdGenerator.ComputeSha256Hex24(
+            string.Concat(StackSlotIdNamespace, boxMongoId.ToString().ToLowerInvariant()));
 }

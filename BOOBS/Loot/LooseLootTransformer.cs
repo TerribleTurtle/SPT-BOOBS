@@ -16,13 +16,6 @@ namespace BOOBS.Loot;
 public interface ILooseLootTransformer
 {
     void Register(string mapId, Location location, string? fallbackMapKey = null);
-
-    LooseLoot Transform(
-        string mapId,
-        LooseLoot looseLoot,
-        ResolvedSettings settings,
-        int? partyLevel,
-        string? fallbackMapKey = null);
 }
 
 /// <summary>
@@ -146,7 +139,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
         });
     }
 
-    public LooseLoot Transform(
+    internal LooseLoot Transform(
         string mapId,
         LooseLoot looseLoot,
         ResolvedSettings settings,

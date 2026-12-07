@@ -1112,6 +1112,20 @@ public sealed partial class ConfigAndSchemaTests
             Assert.Contains("$id", output, StringComparison.Ordinal);
         }
 
+        using (TempDir tempSchemaDriftRepo = CreateMinimalReleaseValidationFixture())
+        {
+            string userSchemaFile = Path.Combine(tempSchemaDriftRepo.Path, "schemas", "config.user.schema.json");
+            string tamperedUserSchema = File.ReadAllText(userSchemaFile, Encoding.UTF8).Replace(
+                "\"minimum\": 0.0,",
+                "\"minimum\": 0.1,",
+                StringComparison.Ordinal);
+            File.WriteAllText(userSchemaFile, tamperedUserSchema, new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempSchemaDriftRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("parity", output, StringComparison.OrdinalIgnoreCase);
+        }
+
         using (TempDir tempMissingChangelogVerRepo = CreateMinimalReleaseValidationFixture())
         {
             File.WriteAllText(
@@ -1679,15 +1693,16 @@ public sealed partial class ConfigAndSchemaTests
         expectedMapKeys.UnionWith(MapSlugResolver.PlayableLocationIdToFriendlySlug.Keys);
         Assert.Equal(22, expectedMapKeys.Count);
 
-        AssertTypedMultiplierObjectSchema(props["mapMultipliers"]!.AsObject(), expectedMapKeys, "mapMultipliers");
+        AssertTypedMultiplierObjectSchema(props["mapMultipliers"]!.AsObject(), cfgDefs, expectedMapKeys, "mapMultipliers");
 
         // Typed caliberMultipliers & custom.caliberWeights properties: all 28 canonical calibers & categories
         HashSet<string> expectedCaliberKeys = new(BoobsConstants.BalancedCaliberWeights.Keys, StringComparer.Ordinal);
         Assert.Equal(28, expectedCaliberKeys.Count);
 
-        AssertTypedMultiplierObjectSchema(props["caliberMultipliers"]!.AsObject(), expectedCaliberKeys, "caliberMultipliers");
+        AssertTypedMultiplierObjectSchema(props["caliberMultipliers"]!.AsObject(), cfgDefs, expectedCaliberKeys, "caliberMultipliers");
         AssertTypedMultiplierObjectSchema(
             cfgDefs["customPresetSettings"]!["properties"]!["caliberWeights"]!.AsObject(),
+            cfgDefs,
             expectedCaliberKeys,
             "custom.caliberWeights");
     }
@@ -2189,11 +2204,22 @@ public sealed partial class ConfigAndSchemaTests
 
     private static void AssertTypedMultiplierObjectSchema(
         JsonObject schemaObj,
+        JsonObject defs,
         HashSet<string> expectedKeys,
         string label)
     {
+        const string expectedRef = "#/$defs/nullableNonNegativeNumber";
+        JsonObject nullableNumberDef = defs["nullableNonNegativeNumber"]?.AsObject()
+            ?? throw new Xunit.Sdk.XunitException("Schema is missing '$defs.nullableNonNegativeNumber'.");
+        string[] defTypes = [.. nullableNumberDef["type"]!.AsArray().Select(static t => t!.GetValue<string>())];
+        Assert.Equal(["number", "null"], defTypes);
+        Assert.Equal(0.0, nullableNumberDef["minimum"]!.GetValue<double>());
+
         Assert.NotNull(schemaObj["propertyNames"]);
-        Assert.NotNull(schemaObj["additionalProperties"]);
+        JsonObject additionalProps = schemaObj["additionalProperties"]?.AsObject()
+            ?? throw new Xunit.Sdk.XunitException($"{label} is missing 'additionalProperties'.");
+        Assert.Equal(expectedRef, additionalProps["$ref"]?.GetValue<string>());
+
         JsonObject typedProps = schemaObj["properties"]?.AsObject()
             ?? throw new Xunit.Sdk.XunitException($"{label} is missing typed 'properties'.");
 
@@ -2203,9 +2229,7 @@ public sealed partial class ConfigAndSchemaTests
         foreach (string key in expectedKeys)
         {
             JsonObject entry = typedProps[key]!.AsObject();
-            string[] types = [.. entry["type"]!.AsArray().Select(static t => t!.GetValue<string>())];
-            Assert.Equal(["number", "null"], types);
-            Assert.Equal(0.0, entry["minimum"]!.GetValue<double>());
+            Assert.Equal(expectedRef, entry["$ref"]?.GetValue<string>());
             Assert.False(string.IsNullOrWhiteSpace(entry["description"]?.GetValue<string>()), $"{label}.properties.{key} is missing a description.");
         }
     }
