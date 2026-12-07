@@ -1,0 +1,69 @@
+name: Bug Report
+description: Report a bug, unexpected ammo spawn behavior, or mod conflict in BOOBS.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Include your SPT version, active preset, and any `[BOOBS]` lines from your server console so we can reproduce the problem.
+
+  - type: input
+    id: spt-version
+    attributes:
+      label: SPT Version
+      description: Shown in your SPT Launcher or SPT.Server window title (e.g. 4.1.6).
+      placeholder: "4.1.6"
+    validations:
+      required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: BOOBS Version
+      placeholder: "4.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Active Preset
+      options:
+        - Balanced (Default)
+        - Classic
+        - Hardcore
+        - Abundant
+        - Custom
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Play Mode
+      description: BOOBS installs on the SPT server only.
+      options:
+        - Solo SPT
+        - FIKA Co-op (Player-Hosted Raid)
+        - FIKA Co-op (Dedicated Headless Raid Host)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened & Steps to Reproduce
+      description: Which map, spawnpoint, ammo box, or ordnance & flare item was involved? List any other loot, weapon, or ballistics mods you have installed.
+      placeholder: "e.g. Loaded into Reserve on Balanced with WTT weapons enabled, checked..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server Console Log & Edited Config (Optional)
+      description: Paste any `[BOOBS]` lines from your server console (or `SPT_Runtime/user/logs/spt/spt*.log`) and any edited `config.jsonc` or `config.user.jsonc` settings.
+      render: text
+    validations:
+      required: false

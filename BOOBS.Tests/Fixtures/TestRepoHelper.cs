@@ -30,6 +30,7 @@ public static class TestRepoHelper
         "BOOBS",
         "BOOBS.Tests",
         "data",
+        "docs",
         "schemas"
     };
 
@@ -45,6 +46,7 @@ public static class TestRepoHelper
         ".gitattributes",
         ".gitignore",
         "CHANGELOG.md",
+        "CONTRIBUTING.md",
         "Directory.Build.props",
         "LICENSE.txt",
         "README.md",
