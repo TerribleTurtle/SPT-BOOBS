@@ -4,10 +4,10 @@
     Validates, builds, and packages BOOBS into a Forge-compliant local .zip archive.
 .DESCRIPTION
     Local packaging only (never pushes or publishes to GitHub or Forge):
-    1. Validates config.jsonc and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas.
-    2. Verifies SemVer, Forge Mod::GUID_REGEX, sp-mod.com URL, and README banner version parity.
+    1. Validates config.jsonc, config.user.schema.json, and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas.
+    2. Verifies SemVer, Forge Mod::GUID_REGEX, sp-mod.com URL, and README/CHANGELOG version + zip parity.
     3. Runs Release tests (unless -SkipTests is passed) and performs a clean Release build.
-    4. Verifies compiled BOOBS.dll PE version metadata and the exact 6-file SPT_Runtime staging allowlist.
+    4. Verifies compiled BOOBS.dll PE version metadata and the exact 7-file SPT_Runtime staging allowlist.
     5. Produces and re-verifies a deterministic POSIX-path BOOBS-<Version>.zip archive.
 #>
 param(
@@ -32,6 +32,7 @@ $distModPath = [System.IO.Path]::Combine($distRootPath, "SPT_Runtime", "user", "
 $configJsoncPath = [System.IO.Path]::Combine($repoRoot, "config.jsonc")
 $catalogJsoncPath = [System.IO.Path]::Combine($repoRoot, "data", "ammo_catalog.jsonc")
 $configSchemaPath = [System.IO.Path]::Combine($repoRoot, "schemas", "config.schema.json")
+$userConfigSchemaPath = [System.IO.Path]::Combine($repoRoot, "schemas", "config.user.schema.json")
 $catalogSchemaPath = [System.IO.Path]::Combine($repoRoot, "schemas", "ammo_catalog.schema.json")
 
 $semverPattern = '^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?$'
@@ -62,20 +63,14 @@ function ConvertFrom-JsoncToPureJson {
     }
 }
 
-Write-Host "1/6 Validating config.jsonc and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas..."
-foreach ($pair in @(
-    @{ Jsonc = $configJsoncPath; Schema = $configSchemaPath; Label = "config.jsonc" },
-    @{ Jsonc = $catalogJsoncPath; Schema = $catalogSchemaPath; Label = "data/ammo_catalog.jsonc" }
-)) {
-    if (-not (Test-Path -LiteralPath $pair.Jsonc)) {
-        throw "Required data file not found: $($pair.Jsonc)"
+Write-Host "1/6 Validating config.jsonc, config.user.schema.json, and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas..."
+foreach ($schemaFile in @($configSchemaPath, $userConfigSchemaPath, $catalogSchemaPath)) {
+    if (-not (Test-Path -LiteralPath $schemaFile)) {
+        throw "Required schema file not found: $schemaFile"
     }
-    if (-not (Test-Path -LiteralPath $pair.Schema)) {
-        throw "Required schema file not found: $($pair.Schema)"
-    }
-    $schemaRaw = [System.IO.File]::ReadAllText($pair.Schema, [System.Text.Encoding]::UTF8)
+    $schemaRaw = [System.IO.File]::ReadAllText($schemaFile, [System.Text.Encoding]::UTF8)
     if ($schemaRaw -match '\(\?[imsx-]+\)') {
-        throw "Non-ECMA-262 inline regex flag found in '$($pair.Schema)'; use standard ECMA-262 character classes."
+        throw "Non-ECMA-262 inline regex flag found in '$schemaFile'; use standard ECMA-262 character classes."
     }
     $schemaDoc = [System.Text.Json.JsonDocument]::Parse($schemaRaw)
     try {
@@ -85,18 +80,38 @@ foreach ($pair in @(
         } else {
             ""
         }
-        $expectedSchemaLeaf = [System.IO.Path]::GetFileName($pair.Schema)
+        $expectedSchemaLeaf = [System.IO.Path]::GetFileName($schemaFile)
         $expectedIdPattern = "^https://raw\.githubusercontent\.com/[^/]+/[^/]+/main/schemas/$([regex]::Escape($expectedSchemaLeaf))$"
         if ($schemaId -notmatch $expectedIdPattern) {
-            throw "Schema '$($pair.Schema)' `$id '$schemaId' must target the 'main' branch ('.../main/schemas/$expectedSchemaLeaf') with zero temporary feature-branch URLs."
+            throw "Schema '$schemaFile' `$id '$schemaId' must target the 'main' branch ('.../main/schemas/$expectedSchemaLeaf') with zero temporary feature-branch URLs."
+        }
+        if ($schemaFile -eq $userConfigSchemaPath) {
+            foreach ($refMatch in [regex]::Matches($schemaRaw, '"[$]ref"\s*:\s*"([^"]+)"')) {
+                if (-not $refMatch.Groups[1].Value.StartsWith('#/$defs/', [System.StringComparison]::Ordinal)) {
+                    throw "Schema '$schemaFile' must remain self-contained for offline Test-Json (disallowed cross-file `$ref '$($refMatch.Groups[1].Value)')."
+                }
+            }
         }
     } finally {
         $schemaDoc.Dispose()
+    }
+}
+
+foreach ($pair in @(
+    @{ Jsonc = $configJsoncPath; Schema = $configSchemaPath; Label = "config.jsonc" },
+    @{ Jsonc = $configJsoncPath; Schema = $userConfigSchemaPath; Label = "config.jsonc (via config.user.schema.json)" },
+    @{ Jsonc = $catalogJsoncPath; Schema = $catalogSchemaPath; Label = "data/ammo_catalog.jsonc" }
+)) {
+    if (-not (Test-Path -LiteralPath $pair.Jsonc)) {
+        throw "Required data file not found: $($pair.Jsonc)"
     }
     $pureJson = ConvertFrom-JsoncToPureJson -FilePath $pair.Jsonc
     if (-not (Test-Json -Json $pureJson -SchemaFile $pair.Schema)) {
         throw "JSON Schema validation failed for '$($pair.Label)' against '$($pair.Schema)'."
     }
+}
+if (-not (Test-Json -Json '{"$schema":"./schemas/config.user.schema.json"}' -SchemaFile $userConfigSchemaPath)) {
+    throw "JSON Schema validation failed for minimal partial config.user.jsonc overlay against '$userConfigSchemaPath'."
 }
 
 Write-Host "2/6 Verifying version, Forge ModGuid, URL, and README parity..."
@@ -152,12 +167,32 @@ foreach ($m in $bannerMatches) {
     }
 }
 
+$readmeZipMatches = [regex]::Matches($readmeText, 'BOOBS-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.zip')
+if ($readmeZipMatches.Count -eq 0) {
+    throw "README.md does not reference 'BOOBS-$version.zip'."
+}
+foreach ($m in $readmeZipMatches) {
+    if ($m.Groups[1].Value -ne $version) {
+        throw "README.md references stale archive '$($m.Value)' (expected 'BOOBS-$version.zip')."
+    }
+}
+
 if (-not (Test-Path -LiteralPath $changelogPath)) {
     throw "Required CHANGELOG.md not found at '$changelogPath'."
 }
 $changelogText = [System.IO.File]::ReadAllText($changelogPath, [System.Text.Encoding]::UTF8)
-if ($changelogText -notmatch "(?m)^## \[$([regex]::Escape($version))\](?:\s|$)") {
+$changelogSectionMatch = [regex]::Match($changelogText, "(?ms)^## \[$([regex]::Escape($version))\](?:\s[^\r\n]*)?\r?\n(.*?)(?=^## \[|\z)")
+if (-not $changelogSectionMatch.Success) {
     throw "CHANGELOG.md does not contain a matching '## [$version]' release heading."
+}
+$changelogZipMatches = [regex]::Matches($changelogSectionMatch.Groups[1].Value, 'BOOBS-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.zip')
+if ($changelogZipMatches.Count -eq 0) {
+    throw "CHANGELOG.md '## [$version]' section does not reference 'BOOBS-$version.zip'."
+}
+foreach ($m in $changelogZipMatches) {
+    if ($m.Groups[1].Value -ne $version) {
+        throw "CHANGELOG.md '## [$version]' section references stale archive '$($m.Value)' (expected 'BOOBS-$version.zip')."
+    }
 }
 
 if (-not $SkipTests) {
@@ -189,10 +224,11 @@ $expectedEntries = [System.Collections.Generic.HashSet[string]]::new([System.Str
     "SPT_Runtime/user/mods/BOOBS/config.jsonc",
     "SPT_Runtime/user/mods/BOOBS/data/ammo_catalog.jsonc",
     "SPT_Runtime/user/mods/BOOBS/schemas/config.schema.json",
+    "SPT_Runtime/user/mods/BOOBS/schemas/config.user.schema.json",
     "SPT_Runtime/user/mods/BOOBS/schemas/ammo_catalog.schema.json"
 ) | ForEach-Object { [void]$expectedEntries.Add($_) }
 
-Write-Host "5/6 Verifying 6-file Forge ServerModLocationCheck allowlist and compiled DLL PE metadata..."
+Write-Host "5/6 Verifying 7-file Forge ServerModLocationCheck allowlist and compiled DLL PE metadata..."
 $distRootFull = [System.IO.Path]::GetFullPath($distRootPath)
 $stagePrefix = $distRootFull.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $stagedFiles = @(Get-ChildItem -LiteralPath $distRootFull -File -Recurse | Sort-Object FullName)

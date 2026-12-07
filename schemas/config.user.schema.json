@@ -1,0 +1,1131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.user.schema.json",
+  "title": "BOOBS User Override Configuration Schema (v1)",
+  "description": "Partial user-override configuration schema for BOOBS config.user.jsonc (configVersion 1). Any omitted property inherits from config.jsonc.",
+  "type": "object",
+  "required": [],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Relative or URI reference to this JSON Schema."
+    },
+    "configVersion": {
+      "const": 1,
+      "description": "Configuration schema version (must be 1)."
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Master switch. When false, BOOBS skips LooseLoot modification while still registering custom ammo boxes so existing profiles remain save-safe."
+    },
+    "preset": {
+      "type": "string",
+      "enum": [
+        "Classic",
+        "Hardcore",
+        "Balanced",
+        "Abundant",
+        "Custom"
+      ],
+      "default": "Balanced",
+      "description": "Built-in balance preset ('Classic' for 3.2.1 static parity, 'Hardcore', 'Balanced', 'Abundant') or 'Custom' for full manual control."
+    },
+    "spawnChanceMultiplier": {
+      "type": "number",
+      "minimum": 0.0,
+      "default": 1.0,
+      "description": "Global multiplier applied to loose ammo spawnpoint probabilities on top of the active preset (1.0 = preset default)."
+    },
+    "enableGrenades": {
+      "type": "boolean",
+      "default": true,
+      "description": "Include throwable grenades in the BOOBS ammo-spawn pool."
+    },
+    "enableUglShells": {
+      "type": "boolean",
+      "default": true,
+      "description": "Include 40mm underbarrel/launcher shells in the BOOBS ammo-spawn pool."
+    },
+    "enableFlares": {
+      "type": "boolean",
+      "default": true,
+      "description": "Include 26x75mm flare cartridges and handheld RSP-30/ROP-30 signal flares in the BOOBS ammo-spawn pool."
+    },
+    "enableAutoDiscovery": {
+      "type": "boolean",
+      "default": true,
+      "description": "Automatically discover new playable EFT 4.1+ and third-party modded rounds, grenades, UGL shells, and flares at startup."
+    },
+    "debugLogs": {
+      "type": "boolean",
+      "default": false,
+      "description": "Emit verbose catalog, box registration, and raid weight diagnostics to the SPT server log."
+    },
+    "enableLevelScaling": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null,
+      "description": "Scales higher-penetration ammo and top-tier ordnance with solo/FIKA PMC level (null = inherit preset: false on Classic, true on Hardcore/Balanced/Abundant; true on Classic scales Classic weights along 1/24/42)."
+    },
+    "includeLooseAmmoSpawnpoints": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null,
+      "description": "When true, also replaces loose single-round spawnpoints in addition to ammo-box spawnpoints (null = inherit preset: false by default)."
+    },
+    "mapMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": {},
+      "description": "Case-insensitive per-map spawn probability multipliers ('factory' covers both day and night Factory unless overridden by 'factory_day'/'factory_night'; set a key to null in config.user.jsonc to clear).",
+      "properties": {
+        "factory": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Overarching Factory multiplier covering both factory_day and factory_night unless overridden specifically (null clears in config.user.jsonc)."
+        },
+        "customs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Customs (bigmap) spawn probability multiplier."
+        },
+        "factory_day": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Daytime Factory (factory4_day) spawn probability multiplier (overrides overarching 'factory' when set)."
+        },
+        "factory_night": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Nighttime Factory (factory4_night) spawn probability multiplier (overrides overarching 'factory' when set)."
+        },
+        "ground_zero": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Ground Zero levels 1-20 (sandbox) spawn probability multiplier."
+        },
+        "ground_zero_high": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Ground Zero level 21+ (sandbox_high) spawn probability multiplier."
+        },
+        "interchange": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Interchange spawn probability multiplier."
+        },
+        "laboratory": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "The Lab (laboratory; alias 'labs') spawn probability multiplier."
+        },
+        "labs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Alias for 'laboratory' (The Lab) spawn probability multiplier."
+        },
+        "labyrinth": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "The Labyrinth spawn probability multiplier."
+        },
+        "lighthouse": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Lighthouse spawn probability multiplier."
+        },
+        "reserve": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Reserve (rezervbase) spawn probability multiplier."
+        },
+        "shoreline": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Shoreline spawn probability multiplier."
+        },
+        "streets": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Streets of Tarkov (tarkovstreets) spawn probability multiplier."
+        },
+        "woods": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Woods spawn probability multiplier."
+        },
+        "bigmap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'customs' (Customs)."
+        },
+        "factory4_day": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'factory_day' (Daytime Factory)."
+        },
+        "factory4_night": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'factory_night' (Nighttime Factory)."
+        },
+        "rezervbase": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'reserve' (Reserve)."
+        },
+        "sandbox": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'ground_zero' (Ground Zero 1-20)."
+        },
+        "sandbox_high": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'ground_zero_high' (Ground Zero 21+)."
+        },
+        "tarkovstreets": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Internal EFT map ID alias for 'streets' (Streets of Tarkov)."
+        }
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(.*\\S)?$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.0
+      }
+    },
+    "caliberMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": {},
+      "description": "Case-insensitive per-caliber or ordnance-category ('Grenades', 'UGL' for 40mm launcher shells, 'Flares', '5_56x45', '12x70', etc.) weight multipliers (0.0 disables the caliber; null in config.user.jsonc clears a base entry).",
+      "properties": {
+        "Grenades": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Throwable hand grenades category multiplier (requires enableGrenades: true)."
+        },
+        "UGL": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "40mm underbarrel/launcher grenade shells category multiplier (requires enableUglShells: true; use '12x70'/'20x70'/'23x75' for shotgun shells)."
+        },
+        "Flares": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "26x75mm flare cartridges and handheld signal flares category multiplier (requires enableFlares: true)."
+        },
+        "7_62x25": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "7.62x25mm Tokarev caliber multiplier."
+        },
+        "7_62x39": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "7.62x39mm caliber multiplier."
+        },
+        "7_62x51": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "7.62x51mm NATO caliber multiplier."
+        },
+        "7_62x54R": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "7.62x54mmR caliber multiplier."
+        },
+        "6_8x51": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "6.8x51mm (.277 Fury) caliber multiplier."
+        },
+        "9x18": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "9x18mm Makarov caliber multiplier."
+        },
+        "9x19": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "9x19mm Parabellum caliber multiplier."
+        },
+        "9x21": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "9x21mm Gyurza caliber multiplier."
+        },
+        "9x39": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "9x39mm caliber multiplier."
+        },
+        "357": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".357 Magnum (9x33mmR) caliber multiplier."
+        },
+        "45": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".45 ACP (11.43x23mm) caliber multiplier."
+        },
+        "4_6x30": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "4.6x30mm HK caliber multiplier."
+        },
+        "5_7x28": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "5.7x28mm FN caliber multiplier."
+        },
+        "5_45x39": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "5.45x39mm caliber multiplier."
+        },
+        "5_56x45": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "5.56x45mm NATO caliber multiplier."
+        },
+        "300blk": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".300 Blackout (7.62x35mm) caliber multiplier."
+        },
+        "338lapua": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".338 Lapua Magnum (8.6x70mm) caliber multiplier."
+        },
+        "366tkm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".366 TKM caliber multiplier."
+        },
+        "12_7x55": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "12.7x55mm STs-130 caliber multiplier."
+        },
+        "12x70": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "12/70 gauge shotgun shells caliber multiplier."
+        },
+        "20x70": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "20/70 gauge shotgun shells caliber multiplier."
+        },
+        "23x75": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "23x75mmR (KS-23) shotgun shells caliber multiplier."
+        },
+        "50ae": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".50 Action Express (12.7x33mm) caliber multiplier."
+        },
+        "50bmg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": ".50 BMG (12.7x99mm) caliber multiplier."
+        },
+        "Disk": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "20x1mm toy disk (Blicky) caliber multiplier."
+        }
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(.*\\S)?$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.0
+      }
+    },
+    "itemMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": {},
+      "description": "Optional per-item weight multipliers keyed by 24-character hex template MongoId (bullet, loose item, or custom box ID; 0.0 excludes, null in config.user.jsonc clears a base entry).",
+      "propertyNames": {
+        "$ref": "#/$defs/mongoId"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.0,
+        "maximum": 1000.0
+      }
+    },
+    "excludedItems": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": [],
+      "uniqueItems": true,
+      "description": "24-character hex template MongoIds (bullet, loose item, or custom box ID) excluded from BOOBS loot pools across all presets.",
+      "items": {
+        "$ref": "#/$defs/mongoId"
+      }
+    },
+    "includedItems": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": [],
+      "uniqueItems": true,
+      "description": "24-character hex template MongoIds (bullet, custom box, or loose ordnance/flare ID) force-included during discovery and kept spawn-eligible even when enableAutoDiscovery is false.",
+      "items": {
+        "$ref": "#/$defs/mongoId"
+      }
+    },
+    "spawnpointItemBlacklist": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "uniqueItems": true,
+      "description": "Baseclass or item template MongoIds that protect a loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when omitted in config.jsonc; arrays in config.user.jsonc union-merge with base protections, while null in config.user.jsonc clears the blacklist).",
+      "items": {
+        "$ref": "#/$defs/mongoId"
+      }
+    },
+    "custom": {
+      "$ref": "#/$defs/customPresetSettings",
+      "description": "Full manual preset block used only when preset is 'Custom'. Keep top-level Section 3 toggles set to null so they do not override matching fields here."
+    }
+  },
+  "$defs": {
+    "mongoId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{24}$",
+      "description": "24-character hexadecimal EFT/SPT template MongoID."
+    },
+    "levelCurve": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "PMC level progression breakpoints and early/late-wipe scaling factors.",
+      "additionalProperties": false,
+      "properties": {
+        "minLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Starting PMC level for early-wipe AP and High-tier ordnance suppression (clamped to >= 1; default 1)."
+        },
+        "fullLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Mid-wipe PMC level where PenMedium, PenHigh, PenVeryHigh, and High-tier ordnance reach their 1.0x baseline tier weight (clamped to >= minLevel)."
+        },
+        "maxLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Late-wipe PMC level where PenHigh, PenVeryHigh, and High-tier ordnance reach highTierAtMax (clamped to >= fullLevel; PenMedium caps at 1.0x above fullLevel)."
+        },
+        "penMediumAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Multiplier applied to PenMedium ammo at minLevel, rising linearly to 1.0x at fullLevel (and capped at 1.0x above fullLevel)."
+        },
+        "penHighAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Multiplier applied to PenHigh ammo at minLevel, rising along a 1.5-exponent curve to 1.0x at fullLevel and to highTierAtMax at maxLevel."
+        },
+        "penVeryHighAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Multiplier applied to PenVeryHigh ammo at minLevel, rising along a quadratic (2.0-exponent) curve to 1.0x at fullLevel and to highTierAtMax at maxLevel."
+        },
+        "highLooseAtMin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Multiplier applied to High-tier grenades, UGL shells, and special flares at minLevel, rising along a 1.5-exponent curve to 1.0x at fullLevel and to highTierAtMax at maxLevel."
+        },
+        "highTierAtMax": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Multiplier reached at maxLevel by PenHigh, PenVeryHigh, and High-tier ordnance (1.0 = no late-wipe boost above baseline)."
+        }
+      }
+    },
+    "defaultTierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Within-caliber tier weights for standard (non-shotgun) calibers.",
+      "additionalProperties": false,
+      "properties": {
+        "Crap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for low-penetration, low-flesh baseline rounds in standard calibers."
+        },
+        "FleshMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for mid-damage flesh rounds in standard calibers."
+        },
+        "FleshHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for high-damage hollow-point / RIP flesh rounds in standard calibers."
+        },
+        "PenMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for mid-penetration general-purpose rounds in standard calibers."
+        },
+        "PenHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for high-penetration AP rounds in standard calibers."
+        },
+        "PenVeryHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for top-tier armor-piercing rounds in standard calibers."
+        }
+      }
+    },
+    "shellTierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Within-caliber tier weights for shotgun calibers (ordered descending by baseline weight).",
+      "additionalProperties": false,
+      "properties": {
+        "Crap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for baseline buckshot and low-tier slugs in shotgun calibers."
+        },
+        "PenMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for mid-penetration shotgun slugs and flechette/dart loads."
+        },
+        "FleshMedium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for mid-tier high-damage buckshot and flesh slugs in shotgun calibers."
+        },
+        "FleshHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for top flesh-damage shotgun shells (such as Magnum buckshot or RIP slugs)."
+        },
+        "PenHigh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for top armor-piercing shotgun loads (such as AP-20 or .50 BMG slugs)."
+        },
+        "Util": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for utility/less-lethal shotgun shells (such as Zvezda flashbang rounds)."
+        }
+      }
+    },
+    "looseItemTierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Within-category tier weights for throwable grenades, UGL shells, and signal flares.",
+      "additionalProperties": false,
+      "properties": {
+        "Low": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for Low-tier grenades, UGL shells, and standard illumination/signal flares."
+        },
+        "Medium": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for Medium-tier fragmentation grenades, UGL shells, and flares."
+        },
+        "High": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Relative tier weight for High-tier impact grenades, high-lethality UGL shells, and special airdrop/extract flares."
+        }
+      }
+    },
+    "tierMultipliers": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Rarity tier multiplier tables for standard calibers, shotgun shells, and loose ordnance/flares.",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/defaultTierMultipliers",
+          "description": "Within-caliber tier weights for standard rifle, pistol, SMG, and heavy calibers."
+        },
+        "shell": {
+          "$ref": "#/$defs/shellTierMultipliers",
+          "description": "Within-caliber tier weights for shotgun calibers ('12x70', '20x70', '23x75', and modded shotgun gauges)."
+        },
+        "looseItem": {
+          "$ref": "#/$defs/looseItemTierMultipliers",
+          "description": "Within-category tier weights for throwable grenades ('Grenades'), launcher shells ('UGL'), and flares ('Flares')."
+        }
+      }
+    },
+    "customPresetSettings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Manual balance parameters active when preset is 'Custom' (omitted fields inherit Balanced defaults).",
+      "additionalProperties": false,
+      "properties": {
+        "baseSpawnChanceMultiplier": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Preset-level base multiplier on loose ammo spawnpoint probabilities before top-level spawnChanceMultiplier and mapMultipliers (null = Balanced 1.0)."
+        },
+        "enableLevelScaling": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Enable solo/FIKA PMC level progression on the Custom preset when top-level Section 3 enableLevelScaling is null."
+        },
+        "includeLooseAmmoSpawnpoints": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also replace loose single-round spawnpoints on the Custom preset when top-level Section 3 includeLooseAmmoSpawnpoints is null."
+        },
+        "levelCurve": {
+          "$ref": "#/$defs/levelCurve",
+          "description": "PMC level breakpoints and early/late-wipe scaling factors used when level scaling is active on the Custom preset."
+        },
+        "defaultModdedCaliberWeight": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "description": "Fallback caliber pool weight assigned to auto-discovered third-party modded calibers not listed in caliberWeights (null = Balanced 0.70)."
+        },
+        "caliberWeights": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Relative weights for canonical calibers and ordnance categories ('Grenades', 'UGL', 'Flares') merged over Balanced defaults (0.0 disables; null clears an override back to preset default).",
+          "properties": {
+            "Grenades": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "Throwable hand grenades base category weight (Balanced default: 0.4)."
+            },
+            "UGL": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "40mm underbarrel/launcher grenade shells base category weight (Balanced default: 0.1; use '12x70'/'20x70'/'23x75' for shotgun shells)."
+            },
+            "Flares": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "26x75mm flare cartridges and handheld signal flares base category weight (Balanced default: 0.2)."
+            },
+            "7_62x25": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "7.62x25mm Tokarev base caliber weight (Balanced default: 0.7)."
+            },
+            "7_62x39": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "7.62x39mm base caliber weight (Balanced default: 1.0)."
+            },
+            "7_62x51": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "7.62x51mm NATO base caliber weight (Balanced default: 0.8)."
+            },
+            "7_62x54R": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "7.62x54mmR base caliber weight (Balanced default: 0.8)."
+            },
+            "6_8x51": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "6.8x51mm (.277 Fury) base caliber weight (Balanced default: 0.25)."
+            },
+            "9x18": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "9x18mm Makarov base caliber weight (Balanced default: 0.7)."
+            },
+            "9x19": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "9x19mm Parabellum base caliber weight (Balanced default: 1.0)."
+            },
+            "9x21": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "9x21mm Gyurza base caliber weight (Balanced default: 0.65)."
+            },
+            "9x39": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "9x39mm base caliber weight (Balanced default: 0.65)."
+            },
+            "357": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".357 Magnum (9x33mmR) base caliber weight (Balanced default: 0.45)."
+            },
+            "45": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".45 ACP (11.43x23mm) base caliber weight (Balanced default: 0.85)."
+            },
+            "4_6x30": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "4.6x30mm HK base caliber weight (Balanced default: 0.55)."
+            },
+            "5_7x28": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "5.7x28mm FN base caliber weight (Balanced default: 0.65)."
+            },
+            "5_45x39": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "5.45x39mm base caliber weight (Balanced default: 1.0)."
+            },
+            "5_56x45": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "5.56x45mm NATO base caliber weight (Balanced default: 1.0)."
+            },
+            "300blk": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".300 Blackout (7.62x35mm) base caliber weight (Balanced default: 0.70)."
+            },
+            "338lapua": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".338 Lapua Magnum (8.6x70mm) base caliber weight (Balanced default: 0.30)."
+            },
+            "366tkm": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".366 TKM base caliber weight (Balanced default: 0.60)."
+            },
+            "12_7x55": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "12.7x55mm STs-130 base caliber weight (Balanced default: 0.35)."
+            },
+            "12x70": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "12/70 gauge shotgun shells base caliber weight (Balanced default: 1.0)."
+            },
+            "20x70": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "20/70 gauge shotgun shells base caliber weight (Balanced default: 0.70)."
+            },
+            "23x75": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "23x75mmR (KS-23) shotgun shells base caliber weight (Balanced default: 0.35)."
+            },
+            "50ae": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".50 Action Express (12.7x33mm) base caliber weight (Balanced default: 0.35)."
+            },
+            "50bmg": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": ".50 BMG (12.7x99mm) base caliber weight (Balanced default: 0.20)."
+            },
+            "Disk": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.0,
+              "description": "20x1mm toy disk (Blicky) base caliber weight (Balanced default: 0.05)."
+            }
+          },
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$"
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.0
+          }
+        },
+        "tierMultipliers": {
+          "$ref": "#/$defs/tierMultipliers",
+          "description": "Within-caliber/category rarity tier multipliers merged over Balanced defaults when preset is 'Custom'."
+        }
+      }
+    }
+  }
+}

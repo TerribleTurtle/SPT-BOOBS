@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using BOOBS.Core;
+using BOOBS.Tests.Fixtures;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.Server.Core.DI;
 using SPTarkov.Server.Core.Models.Common;
@@ -219,15 +221,10 @@ public sealed partial class ConfigAndSchemaTests
         Assert.Equal("300blk", catalog.CaliberAliases["Caliber762x35"]);
     }
 
-    [Fact]
+    [SptDataFact]
     public void LiveSptData_ContainsAll173BulletIdsAnd31CuratedLooseItemIds()
     {
-        string? sptDataPath = Environment.GetEnvironmentVariable("SPT_DATA_PATH");
-        if (string.IsNullOrWhiteSpace(sptDataPath))
-        {
-            return;
-        }
-
+        string sptDataPath = Environment.GetEnvironmentVariable("SPT_DATA_PATH")!;
         string itemsPath = Path.Combine(sptDataPath, "database", "templates", "items.json");
         Assert.True(File.Exists(itemsPath), $"SPT_DATA_PATH was set but '{itemsPath}' does not exist.");
 
@@ -316,6 +313,7 @@ public sealed partial class ConfigAndSchemaTests
         string[] schemaPaths =
         [
             Path.Combine(RepoRoot, "schemas", "config.schema.json"),
+            Path.Combine(RepoRoot, "schemas", "config.user.schema.json"),
             Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json")
         ];
 
@@ -1057,12 +1055,19 @@ public sealed partial class ConfigAndSchemaTests
     [Fact]
     public void SchemasAndReleaseScript_EnforceMainBranchSchemaIds_ChangelogVersionGate_AndReadmeScopeDocs()
     {
-        // 1. Both schemas must point $id to main (zero feature-branch URLs).
+        // 1. All 3 schemas must point $id to main (zero feature-branch URLs).
         using (JsonDocument cfgSchemaDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "schemas", "config.schema.json"), Encoding.UTF8)))
         {
             Assert.Equal(
                 "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.schema.json",
                 cfgSchemaDoc.RootElement.GetProperty("$id").GetString());
+        }
+
+        using (JsonDocument userCfgSchemaDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "schemas", "config.user.schema.json"), Encoding.UTF8)))
+        {
+            Assert.Equal(
+                "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.user.schema.json",
+                userCfgSchemaDoc.RootElement.GetProperty("$id").GetString());
         }
 
         using (JsonDocument catSchemaDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json"), Encoding.UTF8)))
@@ -1078,7 +1083,7 @@ public sealed partial class ConfigAndSchemaTests
         Assert.Contains("static container", readme, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("trader", readme, StringComparison.OrdinalIgnoreCase);
 
-        // 3. release.ps1 must fail fast if a schema contains a feature-branch $id or if CHANGELOG.md lacks ## [<Version>].
+        // 3. release.ps1 must fail fast if a schema contains a feature-branch $id or if CHANGELOG.md / README.md drift on version or zip name.
         using (TempDir tempFeatureIdRepo = CreateMinimalReleaseValidationFixture())
         {
             string schemaFile = Path.Combine(tempFeatureIdRepo.Path, "schemas", "config.schema.json");
@@ -1093,6 +1098,20 @@ public sealed partial class ConfigAndSchemaTests
             Assert.Contains("$id", output, StringComparison.Ordinal);
         }
 
+        using (TempDir tempUserSchemaFeatureIdRepo = CreateMinimalReleaseValidationFixture())
+        {
+            string userSchemaFile = Path.Combine(tempUserSchemaFeatureIdRepo.Path, "schemas", "config.user.schema.json");
+            string tamperedUserSchema = File.ReadAllText(userSchemaFile, Encoding.UTF8).Replace(
+                "/main/schemas/config.user.schema.json",
+                "/feat/spt-4.1-rewrite/schemas/config.user.schema.json",
+                StringComparison.Ordinal);
+            File.WriteAllText(userSchemaFile, tamperedUserSchema, new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempUserSchemaFeatureIdRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("$id", output, StringComparison.Ordinal);
+        }
+
         using (TempDir tempMissingChangelogVerRepo = CreateMinimalReleaseValidationFixture())
         {
             File.WriteAllText(
@@ -1103,7 +1122,37 @@ public sealed partial class ConfigAndSchemaTests
             var (exitCode, output) = RunReleaseScriptValidation(tempMissingChangelogVerRepo.Path);
             Assert.NotEqual(0, exitCode);
             Assert.Contains("CHANGELOG.md", output, StringComparison.Ordinal);
-            Assert.Contains("4.0.0", output, StringComparison.Ordinal);
+            Assert.Contains(BoobsConstants.ModVersion, output, StringComparison.Ordinal);
+        }
+
+        using (TempDir tempStaleReadmeZipRepo = CreateMinimalReleaseValidationFixture())
+        {
+            string readmeFile = Path.Combine(tempStaleReadmeZipRepo.Path, "README.md");
+            string tamperedReadme = File.ReadAllText(readmeFile, Encoding.UTF8).Replace(
+                $"BOOBS-{BoobsConstants.ModVersion}.zip",
+                "BOOBS-3.9.9.zip",
+                StringComparison.Ordinal);
+            File.WriteAllText(readmeFile, tamperedReadme, new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempStaleReadmeZipRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("README.md", output, StringComparison.Ordinal);
+            Assert.Contains($"BOOBS-{BoobsConstants.ModVersion}.zip", output, StringComparison.Ordinal);
+        }
+
+        using (TempDir tempStaleChangelogZipRepo = CreateMinimalReleaseValidationFixture())
+        {
+            string changelogFile = Path.Combine(tempStaleChangelogZipRepo.Path, "CHANGELOG.md");
+            string tamperedChangelog = File.ReadAllText(changelogFile, Encoding.UTF8).Replace(
+                $"BOOBS-{BoobsConstants.ModVersion}.zip",
+                "BOOBS-3.9.9.zip",
+                StringComparison.Ordinal);
+            File.WriteAllText(changelogFile, tamperedChangelog, new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempStaleChangelogZipRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("CHANGELOG.md", output, StringComparison.Ordinal);
+            Assert.Contains($"BOOBS-{BoobsConstants.ModVersion}.zip", output, StringComparison.Ordinal);
         }
     }
 
@@ -1542,6 +1591,221 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     // =========================================================================
+    // 8. WAVE 3 SCHEMA PARITY, USER OVERLAY TEST-JSON & PRESET / STARTER GUARDS
+    // =========================================================================
+
+    [Fact]
+    public void Schemas_ConfigAndUserSchema_StayInStructuralParity_HaveTooltipsAndTypedKeys()
+    {
+        string configSchemaPath = Path.Combine(RepoRoot, "schemas", "config.schema.json");
+        string userSchemaPath = Path.Combine(RepoRoot, "schemas", "config.user.schema.json");
+        Assert.True(File.Exists(userSchemaPath), $"Expected self-contained user schema at '{userSchemaPath}'.");
+
+        JsonObject cfgRoot = JsonNode.Parse(File.ReadAllText(configSchemaPath, Encoding.UTF8))!.AsObject();
+        JsonObject usrRoot = JsonNode.Parse(File.ReadAllText(userSchemaPath, Encoding.UTF8))!.AsObject();
+
+        Assert.Equal("https://json-schema.org/draft/2020-12/schema", cfgRoot["$schema"]?.GetValue<string>());
+        Assert.Equal("https://json-schema.org/draft/2020-12/schema", usrRoot["$schema"]?.GetValue<string>());
+        Assert.Equal("https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.schema.json", cfgRoot["$id"]?.GetValue<string>());
+        Assert.Equal("https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/config.user.schema.json", usrRoot["$id"]?.GetValue<string>());
+        Assert.Equal("object", usrRoot["type"]?.GetValue<string>());
+        Assert.False(usrRoot["additionalProperties"]!.GetValue<bool>());
+
+        string[] cfgRequired = [.. cfgRoot["required"]!.AsArray().Select(static n => n!.GetValue<string>())];
+        string[] usrRequired = [.. usrRoot["required"]!.AsArray().Select(static n => n!.GetValue<string>())];
+        Assert.Equal(["configVersion", "enabled", "preset"], cfgRequired);
+        Assert.Empty(usrRequired);
+
+        // Zero cross-file $ref in either schema; every $ref must resolve inside local #/$defs/
+        foreach ((string label, JsonObject root) in new[] { ("config.schema.json", cfgRoot), ("config.user.schema.json", usrRoot) })
+        {
+            JsonObject defs = root["$defs"]!.AsObject();
+            List<string> refs = [];
+            CollectRefs(root, refs);
+            Assert.NotEmpty(refs);
+            foreach (string r in refs)
+            {
+                Assert.StartsWith("#/$defs/", r, StringComparison.Ordinal);
+                string defKey = r["#/$defs/".Length..];
+                Assert.True(defs.ContainsKey(defKey), $"{label} contains unresolved local $ref '{r}'.");
+            }
+        }
+
+        // Exact structural & tooltip parity across properties and $defs
+        Assert.True(
+            JsonNode.DeepEquals(cfgRoot["properties"], usrRoot["properties"]),
+            "schemas/config.user.schema.json 'properties' drifted from schemas/config.schema.json.");
+        Assert.True(
+            JsonNode.DeepEquals(cfgRoot["$defs"], usrRoot["$defs"]),
+            "schemas/config.user.schema.json '$defs' drifted from schemas/config.schema.json.");
+
+        // Every root property and every $defs object property must carry a non-empty description
+        JsonObject props = cfgRoot["properties"]!.AsObject();
+        foreach (var (propName, propNode) in props)
+        {
+            string? desc = propNode?["description"]?.GetValue<string>();
+            Assert.False(string.IsNullOrWhiteSpace(desc), $"Root property '{propName}' is missing a description.");
+        }
+
+        string includedDesc = props["includedItems"]!["description"]!.GetValue<string>();
+        Assert.Contains("enableAutoDiscovery", includedDesc, StringComparison.Ordinal);
+
+        JsonObject cfgDefs = cfgRoot["$defs"]!.AsObject();
+        string[] objectDefNames =
+        [
+            "levelCurve",
+            "defaultTierMultipliers",
+            "shellTierMultipliers",
+            "looseItemTierMultipliers",
+            "tierMultipliers",
+            "customPresetSettings"
+        ];
+        int describedDefProps = 0;
+        foreach (string defName in objectDefNames)
+        {
+            JsonObject defProps = cfgDefs[defName]!["properties"]!.AsObject();
+            foreach (var (subName, subNode) in defProps)
+            {
+                string? desc = subNode?["description"]?.GetValue<string>();
+                Assert.False(string.IsNullOrWhiteSpace(desc), $"$defs.{defName}.properties.{subName} is missing a description.");
+                describedDefProps++;
+            }
+        }
+        Assert.Equal(33, describedDefProps); // 32 newly documented + caliberWeights
+
+        // Typed mapMultipliers properties: overarching "factory" + all 13 canonical slugs + aliases (22 total)
+        HashSet<string> expectedMapKeys = new(StringComparer.Ordinal) { "factory", "labs" };
+        expectedMapKeys.UnionWith(MapSlugResolver.PlayableLocationIdToFriendlySlug.Values);
+        expectedMapKeys.UnionWith(MapSlugResolver.PlayableLocationIdToFriendlySlug.Keys);
+        Assert.Equal(22, expectedMapKeys.Count);
+
+        AssertTypedMultiplierObjectSchema(props["mapMultipliers"]!.AsObject(), expectedMapKeys, "mapMultipliers");
+
+        // Typed caliberMultipliers & custom.caliberWeights properties: all 28 canonical calibers & categories
+        HashSet<string> expectedCaliberKeys = new(BoobsConstants.BalancedCaliberWeights.Keys, StringComparer.Ordinal);
+        Assert.Equal(28, expectedCaliberKeys.Count);
+
+        AssertTypedMultiplierObjectSchema(props["caliberMultipliers"]!.AsObject(), expectedCaliberKeys, "caliberMultipliers");
+        AssertTypedMultiplierObjectSchema(
+            cfgDefs["customPresetSettings"]!["properties"]!["caliberWeights"]!.AsObject(),
+            expectedCaliberKeys,
+            "custom.caliberWeights");
+    }
+
+    [Fact]
+    public void UserSchema_PwshTestJson_AcceptsPartialSnippetsAndReadme_AndRejectsInvalidTypes()
+    {
+        string configSchema = Path.Combine(RepoRoot, "schemas", "config.schema.json");
+        string userSchema = Path.Combine(RepoRoot, "schemas", "config.user.schema.json");
+
+        string readme = File.ReadAllText(Path.Combine(RepoRoot, "README.md"), Encoding.UTF8);
+        Match snippetMatch = Regex.Match(readme, @"```jsonc\r?\n([\s\S]*?)```");
+        Assert.True(snippetMatch.Success, "Could not locate ```jsonc snippet in README.md.");
+        string readmeJson = StripJsoncToJson(snippetMatch.Groups[1].Value);
+
+        // Generated starter template (both untouched and with every commented setting uncommented)
+        using TempDir starterDir = new();
+        _ = ConfigLoader.Load(starterDir.Path);
+        string starterRaw = File.ReadAllText(Path.Combine(starterDir.Path, "config.user.jsonc"), Encoding.UTF8);
+        Assert.DoesNotContain("\r", starterRaw, StringComparison.Ordinal);
+        Assert.Contains("\"$schema\": \"./schemas/config.user.schema.json\"", starterRaw, StringComparison.Ordinal);
+        Assert.Contains("enableLevelScaling", starterRaw, StringComparison.Ordinal);
+        Assert.Contains("spawnpointItemBlacklist", starterRaw, StringComparison.Ordinal);
+        Assert.Contains("\"factory\"", starterRaw, StringComparison.Ordinal);
+
+        string starterUntouchedJson = StripJsoncToJson(starterRaw);
+        string starterUncommentedJsonc = Regex.Replace(starterRaw, @"(?m)^(\s*)//\s*(\""[A-Za-z0-9_$]+\""\s*:.*)$", "$1$2");
+        string starterUncommentedJson = StripJsoncToJson(starterUncommentedJsonc);
+
+        AssertPwshTestJsonCases(
+        [
+            ("empty object", "{}", userSchema, true),
+            ("bare $schema", """{"$schema":"./schemas/config.user.schema.json"}""", userSchema, true),
+            ("$schema + preset", """{"$schema":"./schemas/config.user.schema.json","preset":"Hardcore"}""", userSchema, true),
+            ("starter untouched", starterUntouchedJson, userSchema, true),
+            ("starter all uncommented", starterUncommentedJson, userSchema, true),
+            ("README snippet", readmeJson, userSchema, true),
+            ("null clearing + modded keys", """{"mapMultipliers":{"factory":1.15,"customs":null,"modded_map":1.5},"caliberMultipliers":{"UGL":0.75,"5_45x39":null,"modded_cal":0.8},"spawnpointItemBlacklist":null}""", userSchema, true),
+            ("partial custom block", """{"preset":"Custom","custom":{"levelCurve":{"maxLevel":50},"caliberWeights":{"12x70":1.1,"Disk":null}}}""", userSchema, true),
+            ("preset '2' in user schema", """{"preset":"2"}""", userSchema, false),
+            ("preset '2' in base schema", """{"configVersion":1,"enabled":true,"preset":"2"}""", configSchema, false),
+            ("declared map bad string (user)", """{"mapMultipliers":{"factory":"high"}}""", userSchema, false),
+            ("declared map bad string (base)", """{"configVersion":1,"enabled":true,"preset":"Balanced","mapMultipliers":{"factory":"high"}}""", configSchema, false),
+            ("declared map negative", """{"mapMultipliers":{"customs":-0.1}}""", userSchema, false),
+            ("declared caliber bad string", """{"caliberMultipliers":{"5_45x39":"lots"}}""", userSchema, false),
+            ("declared UGL negative", """{"caliberMultipliers":{"UGL":-0.5}}""", userSchema, false),
+            ("declared caliberWeights bool", """{"custom":{"caliberWeights":{"12x70":true}}}""", userSchema, false),
+            ("unknown root key", """{"typoKey":1}""", userSchema, false),
+            ("null spawnChanceMultiplier", """{"spawnChanceMultiplier":null}""", userSchema, false),
+            ("null enabled", """{"enabled":null}""", userSchema, false),
+            ("null preset", """{"preset":null}""", userSchema, false)
+        ]);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("2")]
+    [InlineData("3")]
+    [InlineData("4")]
+    [InlineData("-1")]
+    [InlineData("+2")]
+    [InlineData("99")]
+    [InlineData("Classic, Hardcore")]
+    public void ConfigLoader_RejectsNumericAndCommaPresetStrings_LogsWarningAndFallsBackToBalanced(string invalidPreset)
+    {
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings direct = ConfigLoader.Resolve(new BoobsConfig { ConfigVersion = 1, Preset = invalidPreset }, logger);
+        Assert.Equal(PresetName.Balanced, direct.Preset);
+        Assert.Contains(
+            recorder.Entries,
+            e => e.Level == "Warning"
+                 && e.Message.Contains("Unknown preset", StringComparison.Ordinal)
+                 && e.Message.Contains(invalidPreset, StringComparison.Ordinal));
+
+        using TempDir dir = new();
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.jsonc"),
+            """{"configVersion": 1, "enabled": true, "preset": "Classic"}""",
+            new UTF8Encoding(false));
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.user.jsonc"),
+            $$"""{"preset": "{{invalidPreset}}"}""",
+            new UTF8Encoding(false));
+
+        var (overlayLogger, overlayRecorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings fromDisk = ConfigLoader.Load(dir.Path, overlayLogger);
+        Assert.Equal(PresetName.Balanced, fromDisk.Preset);
+        Assert.Contains(
+            overlayRecorder.Entries,
+            e => e.Level == "Warning"
+                 && e.Message.Contains("Unknown preset", StringComparison.Ordinal)
+                 && e.Message.Contains("config.user.jsonc", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RepoConfigJsonc_PreservesShellTierOrder_AndDocumentsPresetsMapsAndUglVsShell()
+    {
+        string rawConfig = File.ReadAllText(Path.Combine(RepoRoot, "config.jsonc"), Encoding.UTF8);
+        Assert.DoesNotContain("\r", rawConfig, StringComparison.Ordinal);
+
+        // Offline reference comments: overarching "factory" + all 13 canonical slugs + "UGL" vs "shell"
+        Assert.Contains("\"factory\"", rawConfig, StringComparison.Ordinal);
+        foreach (string slug in MapSlugResolver.PlayableLocationIdToFriendlySlug.Values)
+        {
+            Assert.Contains(slug, rawConfig, StringComparison.Ordinal);
+        }
+        Assert.Contains("UGL", rawConfig, StringComparison.Ordinal);
+        Assert.Contains("12x70", rawConfig, StringComparison.Ordinal);
+
+        // Preserve exact tierMultipliers.shell key ordering (PenMedium before FleshMedium)
+        JsonObject root = JsonNode.Parse(StripJsoncToJson(rawConfig))!.AsObject();
+        JsonObject shellTiers = root["custom"]!["tierMultipliers"]!["shell"]!.AsObject();
+        string[] shellKeys = [.. shellTiers.Select(static kv => kv.Key)];
+        Assert.Equal(["Crap", "PenMedium", "FleshMedium", "FleshHigh", "PenHigh", "Util"], shellKeys);
+    }
+
+    // =========================================================================
     // HELPERS
     // =========================================================================
 
@@ -1604,6 +1868,49 @@ public sealed partial class ConfigAndSchemaTests
         }
     }
 
+    private static void AssertPwshTestJsonCases(IReadOnlyList<(string Label, string Json, string SchemaPath, bool ExpectedValid)> cases)
+    {
+        using TempDir batchDir = new();
+        StringBuilder script = new();
+        script.AppendLine("$ErrorActionPreference = 'SilentlyContinue'");
+        script.AppendLine("$failures = @()");
+
+        for (int i = 0; i < cases.Count; i++)
+        {
+            var (label, json, schemaPath, expected) = cases[i];
+            string jsonPath = Path.Combine(batchDir.Path, $"case_{i}.json");
+            File.WriteAllText(jsonPath, json, new UTF8Encoding(false));
+            string escapedJsonPath = jsonPath.Replace("'", "''", StringComparison.Ordinal);
+            string escapedSchemaPath = schemaPath.Replace("'", "''", StringComparison.Ordinal);
+            string escapedLabel = label.Replace("'", "''", StringComparison.Ordinal);
+            string expectedLiteral = expected ? "$true" : "$false";
+            script.AppendLine(CultureInfo.InvariantCulture, $"$ok = [bool](Test-Json -Path '{escapedJsonPath}' -SchemaFile '{escapedSchemaPath}')");
+            script.AppendLine(CultureInfo.InvariantCulture, $"if ($ok -ne {expectedLiteral}) {{ $failures += '{escapedLabel} (expected={expected}, actual=' + $ok + ')' }}");
+        }
+
+        script.AppendLine("if ($failures.Count -gt 0) { $failures -join '; '; exit 1 }");
+        string scriptPath = Path.Combine(batchDir.Path, "run_cases.ps1");
+        File.WriteAllText(scriptPath, script.ToString(), new UTF8Encoding(false));
+
+        ProcessStartInfo psi = new("pwsh")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-NoProfile");
+        psi.ArgumentList.Add("-NonInteractive");
+        psi.ArgumentList.Add("-File");
+        psi.ArgumentList.Add(scriptPath);
+
+        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed starting pwsh.");
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        Assert.True(proc.ExitCode == 0, $"pwsh Test-Json batch failed: {stdout} {stderr}".Trim());
+    }
+
     private static void CollectPatterns(JsonElement element, List<string> patterns)
     {
         switch (element.ValueKind)
@@ -1630,6 +1937,55 @@ public sealed partial class ConfigAndSchemaTests
         }
     }
 
+    private static void CollectRefs(JsonNode? node, List<string> refs)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (name, child) in obj)
+                {
+                    if (name == "$ref" && child is JsonValue val && val.TryGetValue<string>(out string? refStr))
+                    {
+                        refs.Add(refStr);
+                    }
+                    else
+                    {
+                        CollectRefs(child, refs);
+                    }
+                }
+                break;
+            case JsonArray arr:
+                foreach (JsonNode? item in arr)
+                {
+                    CollectRefs(item, refs);
+                }
+                break;
+        }
+    }
+
+    private static void AssertTypedMultiplierObjectSchema(
+        JsonObject schemaObj,
+        HashSet<string> expectedKeys,
+        string label)
+    {
+        Assert.NotNull(schemaObj["propertyNames"]);
+        Assert.NotNull(schemaObj["additionalProperties"]);
+        JsonObject typedProps = schemaObj["properties"]?.AsObject()
+            ?? throw new Xunit.Sdk.XunitException($"{label} is missing typed 'properties'.");
+
+        HashSet<string> actualKeys = [.. typedProps.Select(static kv => kv.Key)];
+        Assert.Equal(expectedKeys, actualKeys);
+
+        foreach (string key in expectedKeys)
+        {
+            JsonObject entry = typedProps[key]!.AsObject();
+            string[] types = [.. entry["type"]!.AsArray().Select(static t => t!.GetValue<string>())];
+            Assert.Equal(["number", "null"], types);
+            Assert.Equal(0.0, entry["minimum"]!.GetValue<double>());
+            Assert.False(string.IsNullOrWhiteSpace(entry["description"]?.GetValue<string>()), $"{label}.properties.{key} is missing a description.");
+        }
+    }
+
     private static string NormalizeLineEndings(string s) => s.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     private static TempDir CreateMinimalReleaseValidationFixture()
@@ -1643,6 +1999,7 @@ public sealed partial class ConfigAndSchemaTests
         File.Copy(Path.Combine(RepoRoot, "config.jsonc"), Path.Combine(dir.Path, "config.jsonc"));
         File.Copy(Path.Combine(RepoRoot, "data", "ammo_catalog.jsonc"), Path.Combine(dir.Path, "data", "ammo_catalog.jsonc"));
         File.Copy(Path.Combine(RepoRoot, "schemas", "config.schema.json"), Path.Combine(dir.Path, "schemas", "config.schema.json"));
+        File.Copy(Path.Combine(RepoRoot, "schemas", "config.user.schema.json"), Path.Combine(dir.Path, "schemas", "config.user.schema.json"));
         File.Copy(Path.Combine(RepoRoot, "schemas", "ammo_catalog.schema.json"), Path.Combine(dir.Path, "schemas", "ammo_catalog.schema.json"));
         File.Copy(Path.Combine(RepoRoot, "BOOBS", "BOOBS.csproj"), Path.Combine(dir.Path, "BOOBS", "BOOBS.csproj"));
         File.Copy(Path.Combine(RepoRoot, "BOOBS", "Core", "BoobsConstants.cs"), Path.Combine(dir.Path, "BOOBS", "Core", "BoobsConstants.cs"));

@@ -64,10 +64,12 @@ public static class ConfigLoader
 
     private const string DefaultUserConfigTemplate = """
         {
+          "$schema": "./schemas/config.user.schema.json",
+
           // Personal BOOBS overrides (this file is never overwritten by mod updates).
           // Uncomment any setting below to override config.jsonc, then restart the SPT server.
           //
-          // Presets: "Classic" (v3.2.1 flat) | "Hardcore" | "Balanced" (default) | "Abundant" | "Custom"
+          // Presets: "Classic" (v3.2.1 static parity; scales if enableLevelScaling: true) | "Hardcore" | "Balanced" (default) | "Abundant" | "Custom"
           // "enabled": true,
           // "preset": "Hardcore",
           // "spawnChanceMultiplier": 1.0,
@@ -76,12 +78,20 @@ public static class ConfigLoader
           // "enableFlares": true,
           // "enableAutoDiscovery": true,
           // "debugLogs": false,
+          // "enableLevelScaling": true,
           // "includeLooseAmmoSpawnpoints": false,
-          // "mapMultipliers": { "reserve": 1.25 },
+          //
+          // Map slugs: "factory" covers day + night unless overridden by "factory_day"/"factory_night" ("labs" == "laboratory").
+          // "mapMultipliers": { "factory": 1.15, "reserve": 1.25 },
+          //
+          // Caliber/category keys: use "UGL" for 40mm launcher shells and "12x70"/"20x70"/"23x75" for shotgun shells.
           // "caliberMultipliers": { "5_45x39": 1.2 },
           // "itemMultipliers": {},
           // "excludedItems": [],
-          // "includedItems": []
+          // "includedItems": [],
+          //
+          // Appends onto the 4 built-in key/keycard/container protections (set to null to clear completely).
+          // "spawnpointItemBlacklist": []
         }
         """;
 
@@ -105,7 +115,6 @@ public static class ConfigLoader
         string configPath = Path.Combine(modDirectory, BaseConfigFileName);
         string userConfigPath = Path.Combine(modDirectory, UserConfigFileName);
         string legacyConfigPath = Path.Combine(modDirectory, LegacyConfigFileName);
-        string defaultText = ReadEmbeddedDefaultConfig();
 
         if (File.Exists(legacyConfigPath))
         {
@@ -113,17 +122,18 @@ public static class ConfigLoader
                 $"[{BoobsConstants.ModName}] Legacy {LegacyConfigFileName} detected alongside {BaseConfigFileName}; BOOBS v4.0.0+ reads {BaseConfigFileName} and {UserConfigFileName} ({LegacyConfigFileName} is ignored and can be safely deleted).");
         }
 
-        (string baseText, BoobsConfig baseConfig) = LoadBaseConfig(configPath, defaultText, logger);
+        (JsonObject baseObj, BoobsConfig baseConfig) = LoadBaseConfig(configPath, logger);
         BoobsConfig effectiveConfig;
         ConfigOverlayProvenance provenance = ConfigOverlayProvenance.Empty;
         if (!File.Exists(userConfigPath))
         {
-            TryWriteFileUtf8NoBom(userConfigPath, DefaultUserConfigTemplate + Environment.NewLine, logger);
+            string userTemplateText = DefaultUserConfigTemplate.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
+            TryWriteFileUtf8NoBom(userConfigPath, userTemplateText, logger);
             effectiveConfig = baseConfig;
         }
         else
         {
-            (effectiveConfig, provenance) = TryApplyUserOverrides(baseText, baseConfig, userConfigPath, logger);
+            (effectiveConfig, provenance) = TryApplyUserOverrides(baseObj, baseConfig, userConfigPath, logger);
         }
 
         ResolvedSettings resolved = ResolveCore(effectiveConfig, provenance, logger);
@@ -150,15 +160,15 @@ public static class ConfigLoader
     internal static string GetCaliberMultiplierSourceFile(ResolvedSettings settings, string caliberKey) =>
         GetSettingSourceFile(settings, $"caliberMultipliers.{caliberKey.Trim()}");
 
-    private static (string BaseText, BoobsConfig BaseConfig) LoadBaseConfig(
+    private static (JsonObject BaseObj, BoobsConfig BaseConfig) LoadBaseConfig(
         string configPath,
-        string defaultText,
         ISptLogger<ConfigProvider>? logger)
     {
         if (!File.Exists(configPath))
         {
+            (JsonObject defaultObj, BoobsConfig defaultConfig) = LoadEmbeddedDefaultBase(out string defaultText);
             TryWriteFileUtf8NoBom(configPath, defaultText, logger);
-            return (defaultText, DeserializeDefault(defaultText));
+            return (defaultObj, defaultConfig);
         }
 
         string existingText;
@@ -170,24 +180,26 @@ public static class ConfigLoader
         {
             logger?.Error(
                 $"[{BoobsConstants.ModName}] Failed reading '{configPath}': {ex.Message}. Falling back to embedded default config.");
-            return (defaultText, DeserializeDefault(defaultText));
+            return LoadEmbeddedDefaultBase(out _);
         }
 
+        JsonObject baseObj;
         BoobsConfig? parsed;
         try
         {
-            if (JsonNode.Parse(existingText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject baseObj)
+            if (JsonNode.Parse(existingText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject parsedObj)
             {
                 throw new JsonException("Expected a JSON object at config root.");
             }
 
+            baseObj = parsedObj;
             parsed = baseObj.Deserialize<BoobsConfig>(JsoncOptions);
         }
         catch (Exception ex)
         {
             logger?.Warning(
                 $"[{BoobsConstants.ModName}] Malformed or invalid {BaseConfigFileName} ({FormatJsonParseError(ex)}); leaving file untouched and using default Balanced settings.");
-            return (defaultText, DeserializeDefault(defaultText));
+            return LoadEmbeddedDefaultBase(out _);
         }
 
         if (parsed == null || parsed.ConfigVersion != BoobsConstants.CurrentConfigVersion)
@@ -195,14 +207,22 @@ public static class ConfigLoader
             string verDesc = parsed?.ConfigVersion?.ToString(CultureInfo.InvariantCulture) ?? "missing";
             logger?.Warning(
                 $"[{BoobsConstants.ModName}] Unsupported or missing configVersion ({verDesc}, expected {BoobsConstants.CurrentConfigVersion}) in {BaseConfigFileName}; leaving file untouched and using default Balanced settings. Delete or rename {BaseConfigFileName} and restart the server to generate a fresh v{BoobsConstants.CurrentConfigVersion} file.");
-            return (defaultText, DeserializeDefault(defaultText));
+            return LoadEmbeddedDefaultBase(out _);
         }
 
-        return (existingText, parsed);
+        return (baseObj, parsed);
+    }
+
+    private static (JsonObject BaseObj, BoobsConfig BaseConfig) LoadEmbeddedDefaultBase(out string defaultText)
+    {
+        defaultText = ReadEmbeddedDefaultConfig();
+        JsonObject defaultObj = JsonNode.Parse(defaultText, nodeOptions: null, JsoncDocumentOptions) as JsonObject ?? [];
+        BoobsConfig defaultConfig = defaultObj.Deserialize<BoobsConfig>(JsoncOptions) ?? new BoobsConfig();
+        return (defaultObj, defaultConfig);
     }
 
     private static (BoobsConfig Config, ConfigOverlayProvenance Provenance) TryApplyUserOverrides(
-        string baseText,
+        JsonObject baseObj,
         BoobsConfig baseConfig,
         string userConfigPath,
         ISptLogger<ConfigProvider>? logger)
@@ -256,11 +276,6 @@ public static class ConfigLoader
 
         JsonObject sanitizedUserObj = SanitizeUserOverlayObject(userObj, scopeKey: "root", fieldPrefix: string.Empty, logger);
         if (!HasAnyEffectiveOverride(sanitizedUserObj))
-        {
-            return (baseConfig, ConfigOverlayProvenance.Empty);
-        }
-
-        if (JsonNode.Parse(baseText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject baseObj)
         {
             return (baseConfig, ConfigOverlayProvenance.Empty);
         }
@@ -422,13 +437,7 @@ public static class ConfigLoader
         }
         else if (baseOmitted || baseNode is null)
         {
-            foreach (MongoId defaultId in new[]
-                     {
-                         BoobsConstants.KeycardBaseclassId,
-                         BoobsConstants.KeyMechanicalBaseclassId,
-                         BoobsConstants.SimpleContainerBaseclassId,
-                         BoobsConstants.LockableContainerBaseclassId
-                     })
+            foreach (MongoId defaultId in BoobsConstants.DefaultSpawnpointItemBlacklist)
             {
                 string idStr = defaultId.ToString();
                 if (seen.Add(idStr))
@@ -464,10 +473,6 @@ public static class ConfigLoader
 
     private static bool IsCaseInsensitiveOverrideMap(string propertyName) =>
         propertyName is "mapMultipliers" or "caliberMultipliers" or "itemMultipliers" or "caliberWeights";
-
-    private static BoobsConfig DeserializeDefault(string defaultText) =>
-        JsonSerializer.Deserialize<BoobsConfig>(defaultText, JsoncOptions)
-        ?? new BoobsConfig();
 
     public static ResolvedSettings Resolve(BoobsConfig raw, ISptLogger<ConfigProvider>? logger = null) =>
         ResolveCore(raw, ConfigOverlayProvenance.Empty, logger);
@@ -634,29 +639,14 @@ public static class ConfigLoader
         ISptLogger<ConfigProvider>? logger)
     {
         string trimmed = rawPreset?.Trim() ?? string.Empty;
-        if (string.Equals(trimmed, nameof(PresetName.Classic), StringComparison.OrdinalIgnoreCase))
+        if (trimmed.Length > 0
+            && !char.IsAsciiDigit(trimmed[0])
+            && trimmed[0] is not ('+' or '-')
+            && !trimmed.Contains(',', StringComparison.Ordinal)
+            && Enum.TryParse(trimmed, ignoreCase: true, out PresetName parsedPreset)
+            && Enum.IsDefined(parsedPreset))
         {
-            return PresetName.Classic;
-        }
-
-        if (string.Equals(trimmed, nameof(PresetName.Hardcore), StringComparison.OrdinalIgnoreCase))
-        {
-            return PresetName.Hardcore;
-        }
-
-        if (string.Equals(trimmed, nameof(PresetName.Balanced), StringComparison.OrdinalIgnoreCase))
-        {
-            return PresetName.Balanced;
-        }
-
-        if (string.Equals(trimmed, nameof(PresetName.Abundant), StringComparison.OrdinalIgnoreCase))
-        {
-            return PresetName.Abundant;
-        }
-
-        if (string.Equals(trimmed, nameof(PresetName.Custom), StringComparison.OrdinalIgnoreCase))
-        {
-            return PresetName.Custom;
+            return parsedPreset;
         }
 
         string sourceFile = provenance.ResolveSourceFile("preset");
@@ -1223,14 +1213,7 @@ public static class ConfigLoader
     private static string FormatConfigNumber(double value) =>
         value.ToString("0.0###", CultureInfo.InvariantCulture);
 
-    private static readonly string[] ValidPresetNames =
-    [
-        nameof(PresetName.Classic),
-        nameof(PresetName.Hardcore),
-        nameof(PresetName.Balanced),
-        nameof(PresetName.Abundant),
-        nameof(PresetName.Custom)
-    ];
+    private static readonly string[] ValidPresetNames = Enum.GetNames<PresetName>();
 
     private enum OverlayFieldKind
     {

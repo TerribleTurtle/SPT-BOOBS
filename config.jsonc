@@ -4,8 +4,13 @@
 
   // ===========================================================================
   // 1. MASTER SWITCH & PRESET
-  //    Presets: "Classic" (v3.2.1 static parity) | "Hardcore" | "Balanced" | "Abundant" | "Custom"
-  //    Tip: Put personal tweaks in a sibling config.user.jsonc so updates never overwrite them.
+  //    Presets:
+  //      - "Classic"  : 1.0x spawn mult, v3.2.1 static parity by default (scales 1/24/42 if enableLevelScaling: true)
+  //      - "Hardcore" : 0.75x spawn mult, stricter early-wipe AP suppression, 1/30/48 level curve
+  //      - "Balanced" : 1.0x spawn mult, smooth solo/FIKA progression, 1/24/42 level curve (default)
+  //      - "Abundant" : 1.4x spawn mult, richer AP & ordnance odds, 1/18/36 level curve
+  //      - "Custom"   : full manual control via Section 5 "custom" block below
+  //    Tip: Put personal tweaks in sibling config.user.jsonc so mod updates never overwrite them.
   // ===========================================================================
   "enabled": true,
   "preset": "Balanced",
@@ -22,7 +27,7 @@
 
   // ===========================================================================
   // 3. DYNAMIC & SCOPE RULES (null = inherit active preset default)
-  //    - enableLevelScaling: false on Classic; true on Hardcore/Balanced/Abundant
+  //    - enableLevelScaling: false on Classic (set true to scale Classic weights); true on Hardcore/Balanced/Abundant
   //    - includeLooseAmmoSpawnpoints: false by default (targets ammo-box spots;
   //      set true to also replace loose single-round spawnpoints)
   // ===========================================================================
@@ -32,6 +37,13 @@
   // ===========================================================================
   // 4. OPTIONAL OVERRIDES
   //    - Multiplier maps merge case-insensitively with config.user.jsonc (set a key to null there to clear it).
+  //    - mapMultipliers keys: overarching "factory" (both day + night unless "factory_day" / "factory_night" is set)
+  //      plus all 13 canonical slugs: customs, factory_day, factory_night, ground_zero, ground_zero_high,
+  //      interchange, laboratory (or labs), labyrinth, lighthouse, reserve, shoreline, streets, woods.
+  //    - caliberMultipliers keys: any of the 28 keys in custom.caliberWeights below — use "UGL" for 40mm launcher
+  //      shells and "12x70" / "20x70" / "23x75" for shotgun shells ("shell" is the Section 5 tierMultipliers group).
+  //    - itemMultipliers / excludedItems / includedItems take 24-hex bullet, loose ordnance/flare, or custom box IDs
+  //      (includedItems keeps specific items spawn-eligible even when enableAutoDiscovery is false).
   //    - spawnpointItemBlacklist arrays in config.user.jsonc union-merge onto these 4 defaults (null clears it).
   // ===========================================================================
   "mapMultipliers": {},
@@ -49,26 +61,29 @@
   // ===========================================================================
   // 5. CUSTOM PRESET BLOCK (used only when "preset": "Custom")
   //    Keep Section 3 set to null so it does not override matching fields here.
+  //    Omitted fields in config.user.jsonc inherit Balanced defaults.
   // ===========================================================================
   "custom": {
-    "baseSpawnChanceMultiplier": 1.0,
-    "enableLevelScaling": true,
+    "baseSpawnChanceMultiplier": 1.0, // Preset base spawn probability multiplier (before spawnChanceMultiplier & mapMultipliers)
+    "enableLevelScaling": true,       // Scale AP rounds and High-tier ordnance with solo/FIKA PMC level
     "includeLooseAmmoSpawnpoints": false,
     "levelCurve": {
-      "minLevel": 1,
-      "fullLevel": 24,
-      "maxLevel": 42,
-      "penMediumAtMin": 0.75,
-      "penHighAtMin": 0.25,
-      "penVeryHighAtMin": 0.08,
-      "highLooseAtMin": 0.25,
-      "highTierAtMax": 1.35
+      "minLevel": 1,           // Early-wipe floor PMC level (>= 1)
+      "fullLevel": 24,         // PMC level where scaled tiers reach 1.0x baseline weight
+      "maxLevel": 42,          // PMC level where PenHigh, PenVeryHigh & High ordnance reach highTierAtMax
+      "penMediumAtMin": 0.75,  // Linear ramp to 1.0x at fullLevel (capped at 1.0x above fullLevel)
+      "penHighAtMin": 0.25,    // 1.5-exponent ramp to 1.0x at fullLevel, then to highTierAtMax
+      "penVeryHighAtMin": 0.08,// Quadratic (2.0-exponent) ramp to 1.0x at fullLevel, then to highTierAtMax
+      "highLooseAtMin": 0.25,  // High-tier grenades/UGL/flares factor at minLevel
+      "highTierAtMax": 1.35    // Late-wipe multiplier at maxLevel for PenHigh, PenVeryHigh & High ordnance
     },
-    "defaultModdedCaliberWeight": 0.70,
+    "defaultModdedCaliberWeight": 0.70, // Fallback pool weight for uncurated third-party modded calibers
     "caliberWeights": {
+      // Ordnance & flare categories (governed by enableGrenades / enableUglShells / enableFlares):
       "Grenades": 0.4,
       "UGL": 0.1,
       "Flares": 0.2,
+      // Canonical boxed ammo calibers (25 vanilla calibers; 0.0 disables, null in config.user.jsonc resets):
       "7_62x25": 0.7,
       "7_62x39": 1.0,
       "7_62x51": 0.8,
@@ -96,6 +111,7 @@
       "Disk": 0.05
     },
     "tierMultipliers": {
+      // Standard rifle, pistol, SMG & heavy calibers:
       "default": {
         "Crap": 1.0,
         "FleshMedium": 0.80,
@@ -104,6 +120,7 @@
         "PenHigh": 0.20,
         "PenVeryHigh": 0.08
       },
+      // Shotgun calibers (12x70, 20x70, 23x75 & modded gauges; ordered descending by baseline weight):
       "shell": {
         "Crap": 1.0,
         "PenMedium": 0.80,
@@ -112,6 +129,7 @@
         "PenHigh": 0.30,
         "Util": 0.10
       },
+      // Grenades, UGL shells & handheld/cartridge flares:
       "looseItem": {
         "Low": 1.0,
         "Medium": 0.60,
