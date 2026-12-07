@@ -104,6 +104,62 @@ public sealed class WeightAndProgressionTests
         Assert.Contains("labs", matchable);
     }
 
+    [Fact]
+    public void MapSlugResolver_OverarchingFactorySlug_CoversDayAndNightWhileSpecificDayNightWins()
+    {
+        Assert.Equal(13, MapSlugResolver.PlayableLocationIdToFriendlySlug.Count);
+        Assert.Equal("factory", MapSlugResolver.CanonicalizeMapSlug(" FACTORY "));
+        Assert.Equal("factory_day", MapSlugResolver.CanonicalizeMapSlug("factory4_day"));
+        Assert.Equal("factory_night", MapSlugResolver.CanonicalizeMapSlug("factory4_night"));
+
+        FrozenDictionary<string, double> factoryOnly = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["factory"] = 1.60
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory4_day", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory_day", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("FACTORY4_NIGHT", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("unknown_id", factoryOnly, fallbackMapKey: "factory4_night"), precision: 9);
+
+        // Specific day/night keys override overarching "factory" (including 0.0) while sibling keeps "factory"
+        FrozenDictionary<string, double> factoryWithNightOverride = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["factory"] = 1.60,
+            ["factory_night"] = 0.0
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory4_day", factoryWithNightOverride), precision: 9);
+        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory4_night", factoryWithNightOverride), precision: 9);
+        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryWithNightOverride), precision: 9);
+
+        FrozenDictionary<string, double> factoryWithInternalDayOverride = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["FACTORY"] = 1.40,
+            ["factory4_day"] = 2.20
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2.20, MapSlugResolver.ResolveMapMultiplier("factory_day", factoryWithInternalDayOverride), precision: 9);
+        Assert.Equal(1.40, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryWithInternalDayOverride), precision: 9);
+
+        // CollectMatchableMapSlugs registers "factory" only when a Factory location loads
+        HashSet<string> nonFactorySlugs = new(StringComparer.OrdinalIgnoreCase);
+        MapSlugResolver.CollectMatchableMapSlugs(nonFactorySlugs, "bigmap");
+        Assert.DoesNotContain("factory", nonFactorySlugs);
+
+        HashSet<string> dayFactorySlugs = new(StringComparer.OrdinalIgnoreCase);
+        MapSlugResolver.CollectMatchableMapSlugs(dayFactorySlugs, "factory4_day");
+        Assert.Contains("factory4_day", dayFactorySlugs);
+        Assert.Contains("factory_day", dayFactorySlugs);
+        Assert.Contains("factory", dayFactorySlugs);
+
+        HashSet<string> nightFactorySlugs = new(StringComparer.OrdinalIgnoreCase);
+        MapSlugResolver.CollectMatchableMapSlugs(nightFactorySlugs, "factory4_night");
+        Assert.Contains("factory4_night", nightFactorySlugs);
+        Assert.Contains("factory_night", nightFactorySlugs);
+        Assert.Contains("factory", nightFactorySlugs);
+    }
+
     // =========================================================================
     // 2. SESSION LEVEL TRACKER (SOLO + FIKA + HEADLESS EXCLUSION)
     // =========================================================================
@@ -377,6 +433,55 @@ public sealed class WeightAndProgressionTests
         Assert.Equal(4, expandedGrenadeMediumCount);
         Assert.Equal(5, expandedFlareLowCount);
         Assert.Equal(22, unchangedLooseCount);
+    }
+
+    [Fact]
+    public void LootWeightCalculator_ClassicPreset_OptInEnableLevelScaling_UsesBalancedCurveOnClassicWeights()
+    {
+        Assert.False(BoobsConstants.ClassicPreset.EnableLevelScaling);
+        Assert.Equal(BoobsConstants.BalancedPreset.LevelCurve, BoobsConstants.ClassicPreset.LevelCurve);
+
+        CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
+        List<ResolvedAmmoBox> boxes = catalog.AmmoBoxes
+            .Select(static b => new ResolvedAmmoBox(b.Key, b.BoxMongoId, b.BulletId, b.Caliber, b.BoxType, b.BulletCount, b.Tier, IsCurated: true))
+            .ToList();
+        List<ResolvedLooseItem> loose = catalog.LooseItems
+            .Select(static i => new ResolvedLooseItem(i.Key, i.ItemId, i.Category, i.Tier, IsCurated: true))
+            .ToList();
+
+        ResolvedSettings classicScaled = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Classic),
+            EnableLevelScaling = true
+        });
+
+        Assert.True(classicScaled.EnableLevelScaling);
+        Assert.Equal(BoobsConstants.DefaultCaliberWeights, classicScaled.CaliberWeights);
+        Assert.Equal(BoobsConstants.ClassicPreset.TierMultipliers, classicScaled.TierMultipliers);
+        Assert.Equal(BoobsConstants.BalancedPreset.LevelCurve, classicScaled.LevelCurve);
+
+        LootWeightCalculator calculator = CreateCalculator(boxes, loose);
+        WeightedLootPool poolL1 = calculator.ComputePool(classicScaled, partyLevel: 1);
+        WeightedLootPool poolL24 = calculator.ComputePool(classicScaled, partyLevel: 24);
+        WeightedLootPool poolL42 = calculator.ComputePool(classicScaled, partyLevel: 42);
+
+        double igolnikL1 = poolL1.AmmoBoxes.Single(static e => e.Box.Key == "5_45x39_IGOLNIK").Weight;
+        double igolnikL24 = poolL24.AmmoBoxes.Single(static e => e.Box.Key == "5_45x39_IGOLNIK").Weight;
+        double igolnikL42 = poolL42.AmmoBoxes.Single(static e => e.Box.Key == "5_45x39_IGOLNIK").Weight;
+        Assert.Equal(12.5, igolnikL1, precision: 9);
+        Assert.Equal(156.25, igolnikL24, precision: 9);
+        Assert.Equal((0.10 * 1.35 / 3.305) * 10_000.0 / 2.0, igolnikL42, precision: 9);
+        Assert.True(igolnikL1 < igolnikL24 && igolnikL24 < igolnikL42);
+
+        double ap20L1 = poolL1.AmmoBoxes.Single(static e => e.Box.Key == "12x70_AP20SLUG").Weight;
+        double ap20L24 = poolL24.AmmoBoxes.Single(static e => e.Box.Key == "12x70_AP20SLUG").Weight;
+        double ap20L42 = poolL42.AmmoBoxes.Single(static e => e.Box.Key == "12x70_AP20SLUG").Weight;
+        Assert.True(ap20L1 < ap20L24 && ap20L24 < ap20L42);
+
+        double highLooseL1 = poolL1.LooseItems.First(static e => e.Item.Tier == LooseItemTier.High).Weight;
+        double highLooseL24 = poolL24.LooseItems.First(static e => e.Item.Tier == LooseItemTier.High).Weight;
+        double highLooseL42 = poolL42.LooseItems.First(static e => e.Item.Tier == LooseItemTier.High).Weight;
+        Assert.True(highLooseL1 < highLooseL24 && highLooseL24 < highLooseL42);
     }
 
     // =========================================================================

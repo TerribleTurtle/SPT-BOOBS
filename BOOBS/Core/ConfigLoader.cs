@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -134,15 +135,20 @@ public static class ConfigLoader
         return resolved;
     }
 
-    internal static string GetMapMultiplierSourceFile(ResolvedSettings settings, string mapKey) =>
+    internal static bool IsSettingFromUserOverlay(ResolvedSettings settings, string fieldPath) =>
         ProvenanceBySettings.TryGetValue(settings, out ConfigOverlayProvenance? prov)
-            ? prov.ResolveSourceFile($"mapMultipliers.{mapKey.Trim()}")
+        && prov.IsFromOverlay(fieldPath);
+
+    internal static string GetSettingSourceFile(ResolvedSettings settings, string fieldPath) =>
+        IsSettingFromUserOverlay(settings, fieldPath)
+            ? UserConfigFileName
             : BaseConfigFileName;
 
+    internal static string GetMapMultiplierSourceFile(ResolvedSettings settings, string mapKey) =>
+        GetSettingSourceFile(settings, $"mapMultipliers.{mapKey.Trim()}");
+
     internal static string GetCaliberMultiplierSourceFile(ResolvedSettings settings, string caliberKey) =>
-        ProvenanceBySettings.TryGetValue(settings, out ConfigOverlayProvenance? prov)
-            ? prov.ResolveSourceFile($"caliberMultipliers.{caliberKey.Trim()}")
-            : BaseConfigFileName;
+        GetSettingSourceFile(settings, $"caliberMultipliers.{caliberKey.Trim()}");
 
     private static (string BaseText, BoobsConfig BaseConfig) LoadBaseConfig(
         string configPath,
@@ -180,7 +186,7 @@ public static class ConfigLoader
         catch (Exception ex)
         {
             logger?.Warning(
-                $"[{BoobsConstants.ModName}] Malformed or invalid {BaseConfigFileName} ({ex.Message}); leaving file untouched and using default Balanced settings.");
+                $"[{BoobsConstants.ModName}] Malformed or invalid {BaseConfigFileName} ({FormatJsonParseError(ex)}); leaving file untouched and using default Balanced settings.");
             return (defaultText, DeserializeDefault(defaultText));
         }
 
@@ -221,7 +227,7 @@ public static class ConfigLoader
         catch (Exception ex)
         {
             logger?.Warning(
-                $"[{BoobsConstants.ModName}] Malformed or invalid {UserConfigFileName} ({ex.Message}); leaving files untouched and using {BaseConfigFileName}.");
+                $"[{BoobsConstants.ModName}] Malformed or invalid {UserConfigFileName} ({FormatJsonParseError(ex)}); leaving files untouched and using {BaseConfigFileName}.");
             return (baseConfig, ConfigOverlayProvenance.Empty);
         }
 
@@ -232,31 +238,25 @@ public static class ConfigLoader
             return (baseConfig, ConfigOverlayProvenance.Empty);
         }
 
-        if (userObj.Count == 0)
-        {
-            return (baseConfig, ConfigOverlayProvenance.Empty);
-        }
-
         if (userObj.TryGetPropertyValue("configVersion", out JsonNode? userVerNode))
         {
-            if (userVerNode is not JsonValue verVal
-                || verVal.GetValueKind() != JsonValueKind.Number
-                || !verVal.TryGetValue<int>(out int verInt)
-                || verInt != BoobsConstants.CurrentConfigVersion)
+            if (!IsJsonInt32(userVerNode, out int verInt) || verInt != BoobsConstants.CurrentConfigVersion)
             {
-                string verDesc = userVerNode?.ToJsonString() ?? "null";
+                string verDesc = FormatJsonNodePreview(userVerNode);
                 logger?.Warning(
                     $"[{BoobsConstants.ModName}] Unsupported or invalid configVersion ({verDesc}, expected {BoobsConstants.CurrentConfigVersion}) in {UserConfigFileName}; leaving files untouched and using {BaseConfigFileName}.");
                 return (baseConfig, ConfigOverlayProvenance.Empty);
             }
         }
 
-        if (userObj.TryGetPropertyValue("preset", out JsonNode? userPresetNode)
-            && (userPresetNode is not JsonValue presetVal || presetVal.GetValueKind() != JsonValueKind.String))
+        if (!HasAnyEffectiveOverride(userObj))
         {
-            string presetDesc = userPresetNode?.ToJsonString() ?? "null";
-            logger?.Warning(
-                $"[{BoobsConstants.ModName}] Invalid preset value ({presetDesc}, expected string) in {UserConfigFileName}; leaving files untouched and using {BaseConfigFileName}.");
+            return (baseConfig, ConfigOverlayProvenance.Empty);
+        }
+
+        JsonObject sanitizedUserObj = SanitizeUserOverlayObject(userObj, scopeKey: "root", fieldPrefix: string.Empty, logger);
+        if (!HasAnyEffectiveOverride(sanitizedUserObj))
+        {
             return (baseConfig, ConfigOverlayProvenance.Empty);
         }
 
@@ -265,8 +265,8 @@ public static class ConfigLoader
             return (baseConfig, ConfigOverlayProvenance.Empty);
         }
 
-        ConfigOverlayProvenance provenance = ConfigOverlayProvenance.FromUserObject(userObj);
-        MergeJsonObject(baseObj, userObj, caseInsensitiveKeys: false);
+        ConfigOverlayProvenance provenance = ConfigOverlayProvenance.FromUserObject(sanitizedUserObj);
+        MergeJsonObject(baseObj, sanitizedUserObj, caseInsensitiveKeys: false);
 
         try
         {
@@ -293,7 +293,8 @@ public static class ConfigLoader
         JsonObject target,
         JsonObject overlay,
         bool caseInsensitiveKeys = false,
-        bool isRoot = true)
+        bool isRoot = true,
+        bool canonicalizeMapSlugs = false)
     {
         HashSet<string>? existingKeys = caseInsensitiveKeys
             ? target.Select(static kv => kv.Key).ToHashSet(StringComparer.Ordinal)
@@ -301,6 +302,11 @@ public static class ConfigLoader
 
         foreach (KeyValuePair<string, JsonNode?> kvp in overlay)
         {
+            if (isRoot && string.Equals(kvp.Key, "$schema", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             if (isRoot && string.Equals(kvp.Key, "spawnpointItemBlacklist", StringComparison.Ordinal))
             {
                 if (kvp.Value is null)
@@ -317,20 +323,44 @@ public static class ConfigLoader
                 }
             }
 
-            if (kvp.Value is JsonObject overlayChild && target[kvp.Key] is JsonObject targetChild)
+            if (kvp.Value is JsonObject overlayChild)
             {
                 bool childCaseInsensitive = IsCaseInsensitiveOverrideMap(kvp.Key);
-                MergeJsonObject(targetChild, overlayChild, childCaseInsensitive, isRoot: false);
+                bool childCanonicalizeMapSlugs = isRoot && string.Equals(kvp.Key, "mapMultipliers", StringComparison.Ordinal);
+
+                if (target[kvp.Key] is not JsonObject targetChild)
+                {
+                    if (!target.TryGetPropertyValue(kvp.Key, out JsonNode? existingNode) || existingNode is null)
+                    {
+                        targetChild = [];
+                        target[kvp.Key] = targetChild;
+                    }
+                    else
+                    {
+                        target[kvp.Key] = overlayChild.DeepClone();
+                        continue;
+                    }
+                }
+
+                MergeJsonObject(targetChild, overlayChild, childCaseInsensitive, isRoot: false, childCanonicalizeMapSlugs);
                 continue;
             }
 
             if (existingKeys != null)
             {
                 string trimmedOverlayKey = kvp.Key.Trim();
+                string overlayCanonical = canonicalizeMapSlugs
+                    ? MapSlugResolver.CanonicalizeMapSlug(trimmedOverlayKey)
+                    : trimmedOverlayKey;
+
                 List<string>? matches = null;
                 foreach (string existing in existingKeys)
                 {
-                    if (string.Equals(existing.Trim(), trimmedOverlayKey, StringComparison.OrdinalIgnoreCase))
+                    string existingComparable = canonicalizeMapSlugs
+                        ? MapSlugResolver.CanonicalizeMapSlug(existing)
+                        : existing.Trim();
+
+                    if (string.Equals(existingComparable, overlayCanonical, StringComparison.OrdinalIgnoreCase))
                     {
                         matches ??= [];
                         matches.Add(existing);
@@ -460,6 +490,11 @@ public static class ConfigLoader
         if (preset == PresetName.Custom)
         {
             LogCustomSection3Overrides(raw, provenance, logger);
+        }
+        else if (raw.Custom != null && provenance.IsFromOverlay("custom"))
+        {
+            logger?.Warning(
+                $"[{BoobsConstants.ModName}] 'custom' block in {UserConfigFileName} is ignored because active preset is '{preset}' (set \"preset\": \"Custom\" to activate 'custom.*' settings).");
         }
 
         double baseSpawnChance = custom?.BaseSpawnChanceMultiplier.HasValue == true
@@ -625,7 +660,10 @@ public static class ConfigLoader
         }
 
         string sourceFile = provenance.ResolveSourceFile("preset");
-        logger?.Warning($"[{BoobsConstants.ModName}] Unknown preset '{rawPreset}' in {sourceFile}; falling back to 'Balanced'.");
+        string? suggestion = SuggestClosestKey(trimmed, ValidPresetNames);
+        string didYouMean = suggestion != null ? $" (did you mean '{suggestion}'?)" : string.Empty;
+        logger?.Warning(
+            $"[{BoobsConstants.ModName}] Unknown preset '{rawPreset}' in {sourceFile}{didYouMean}; falling back to 'Balanced'. Valid presets: Classic, Hardcore, Balanced, Abundant, Custom.");
         return PresetName.Balanced;
     }
 
@@ -824,8 +862,12 @@ public static class ConfigLoader
             foreach (MongoId conflict in conflicts)
             {
                 included.Remove(conflict);
-                logger?.Warning(
-                    $"[{BoobsConstants.ModName}] Item '{conflict}' appears in both excludedItems and includedItems; excludedItems wins.");
+                string exclSrc = provenance.ResolveSourceFile($"excludedItems.{conflict}");
+                string inclSrc = provenance.ResolveSourceFile($"includedItems.{conflict}");
+                string conflictMessage = string.Equals(exclSrc, inclSrc, StringComparison.Ordinal)
+                    ? $"[{BoobsConstants.ModName}] Item '{conflict}' appears in both excludedItems and includedItems in {exclSrc}; excludedItems wins."
+                    : $"[{BoobsConstants.ModName}] Item '{conflict}' appears in both excludedItems ({exclSrc}) and includedItems ({inclSrc}); excludedItems wins.";
+                logger?.Warning(conflictMessage);
             }
         }
 
@@ -883,8 +925,11 @@ public static class ConfigLoader
                     resolvedMultipliers.Remove(id);
                     if (sanitized > 0.0 && warnedOverlaps.Add(id))
                     {
-                        logger?.Warning(
-                            $"[{BoobsConstants.ModName}] Item '{id}' appears in both excludedItems and itemMultipliers ({FormatConfigNumber(sanitized)}x); excludedItems wins and the multiplier is ignored.");
+                        string exclSrc = provenance.ResolveSourceFile($"excludedItems.{id}");
+                        string overlapMsg = string.Equals(exclSrc, entrySource, StringComparison.Ordinal)
+                            ? $"[{BoobsConstants.ModName}] Item '{id}' appears in both excludedItems and itemMultipliers ({FormatConfigNumber(sanitized)}x) in {entrySource}; excludedItems wins and the multiplier is ignored."
+                            : $"[{BoobsConstants.ModName}] Item '{id}' appears in both excludedItems ({exclSrc}) and itemMultipliers ({FormatConfigNumber(sanitized)}x in {entrySource}); excludedItems wins and the multiplier is ignored.";
+                        logger?.Warning(overlapMsg);
                     }
 
                     continue;
@@ -896,8 +941,11 @@ public static class ConfigLoader
                     foldedZeroExcluded.Add(id);
                     if (included.Remove(id))
                     {
-                        logger?.Warning(
-                            $"[{BoobsConstants.ModName}] Item '{id}' has itemMultipliers = 0 and also appears in includedItems; exclusion wins.");
+                        string inclSrc = provenance.ResolveSourceFile($"includedItems.{id}");
+                        string zeroConflictMsg = string.Equals(entrySource, inclSrc, StringComparison.Ordinal)
+                            ? $"[{BoobsConstants.ModName}] Item '{id}' has itemMultipliers = 0 and also appears in includedItems in {entrySource}; exclusion wins."
+                            : $"[{BoobsConstants.ModName}] Item '{id}' has itemMultipliers = 0 ({entrySource}) and also appears in includedItems ({inclSrc}); exclusion wins.";
+                        logger?.Warning(zeroConflictMsg);
                     }
                 }
                 else
@@ -941,9 +989,6 @@ public static class ConfigLoader
             return result;
         }
 
-        bool isBlacklist = string.Equals(fieldName, "spawnpointItemBlacklist", StringComparison.Ordinal);
-        string listSource = provenance.ResolveSourceFile(fieldName);
-
         bool warnedNullOrEmpty = false;
         HashSet<string> warnedMalformed = new(StringComparer.Ordinal);
         HashSet<MongoId> warnedDuplicates = [];
@@ -955,16 +1000,14 @@ public static class ConfigLoader
                 if (!warnedNullOrEmpty)
                 {
                     warnedNullOrEmpty = true;
-                    string blankSrc = isBlacklist ? provenance.ResolveBlacklistBlankSource() : listSource;
+                    string blankSrc = provenance.ResolveSourceFile($"{fieldName}.");
                     logger?.Warning($"[{BoobsConstants.ModName}] Ignoring null or empty entry in {fieldName} ({blankSrc}).");
                 }
 
                 continue;
             }
 
-            string entrySrc = isBlacklist
-                ? provenance.ResolveBlacklistEntrySource(entry)
-                : listSource;
+            string entrySrc = provenance.ResolveSourceFile($"{fieldName}.{entry.Trim()}");
 
             if (!TryParseMongoId(entry, out MongoId id))
             {
@@ -1012,25 +1055,42 @@ public static class ConfigLoader
             return;
         }
 
-        List<string> overrides = new(2);
-        bool anyFromUser = false;
+        List<string> baseOverrides = new(2);
+        List<string> userOverrides = new(2);
         if (raw.EnableLevelScaling.HasValue)
         {
-            overrides.Add("enableLevelScaling");
-            anyFromUser |= provenance.IsFromOverlay("enableLevelScaling");
+            if (provenance.IsFromOverlay("enableLevelScaling"))
+            {
+                userOverrides.Add("enableLevelScaling");
+            }
+            else
+            {
+                baseOverrides.Add("enableLevelScaling");
+            }
         }
 
         if (raw.IncludeLooseAmmoSpawnpoints.HasValue)
         {
-            overrides.Add("includeLooseAmmoSpawnpoints");
-            anyFromUser |= provenance.IsFromOverlay("includeLooseAmmoSpawnpoints");
+            if (provenance.IsFromOverlay("includeLooseAmmoSpawnpoints"))
+            {
+                userOverrides.Add("includeLooseAmmoSpawnpoints");
+            }
+            else
+            {
+                baseOverrides.Add("includeLooseAmmoSpawnpoints");
+            }
         }
 
-        if (overrides.Count > 0)
+        if (baseOverrides.Count > 0)
         {
-            string sourceFile = anyFromUser ? UserConfigFileName : BaseConfigFileName;
             logger.Warning(
-                $"[{BoobsConstants.ModName}] Preset is 'Custom', but top-level Section 3 setting(s) [{string.Join(", ", overrides)}] in {sourceFile} are non-null and override matching 'custom.*' values. Set them to null in Section 3 to use your 'custom' block values.");
+                $"[{BoobsConstants.ModName}] Preset is 'Custom', but top-level Section 3 setting(s) [{string.Join(", ", baseOverrides)}] in {BaseConfigFileName} are non-null and override matching 'custom.*' values. Set them to null in Section 3 to use your 'custom' block values.");
+        }
+
+        if (userOverrides.Count > 0)
+        {
+            logger.Warning(
+                $"[{BoobsConstants.ModName}] Preset is 'Custom', but top-level setting(s) [{string.Join(", ", userOverrides)}] in {UserConfigFileName} are non-null and override matching 'custom.*' values. Set them to null or remove them from {UserConfigFileName} to use your 'custom' block values.");
         }
     }
 
@@ -1046,18 +1106,24 @@ public static class ConfigLoader
             return;
         }
 
+        ImmutableArray<string> validScopeKeys = GetValidKeysForScope(scopeKey);
         List<string> baseKeys = [];
         List<string> overlayKeys = [];
 
         foreach (string key in extensionData.Keys.OrderBy(static k => k, StringComparer.Ordinal))
         {
+            string? suggestion = SuggestClosestKey(key, validScopeKeys);
+            string formatted = suggestion != null
+                ? $"{key} (did you mean '{suggestion}'?)"
+                : key;
+
             if (provenance.IsScopeKeyFromOverlay(scopeKey, key))
             {
-                overlayKeys.Add(key);
+                overlayKeys.Add(formatted);
             }
             else
             {
-                baseKeys.Add(key);
+                baseKeys.Add(formatted);
             }
         }
 
@@ -1157,6 +1223,514 @@ public static class ConfigLoader
     private static string FormatConfigNumber(double value) =>
         value.ToString("0.0###", CultureInfo.InvariantCulture);
 
+    private static readonly string[] ValidPresetNames =
+    [
+        nameof(PresetName.Classic),
+        nameof(PresetName.Hardcore),
+        nameof(PresetName.Balanced),
+        nameof(PresetName.Abundant),
+        nameof(PresetName.Custom)
+    ];
+
+    private enum OverlayFieldKind
+    {
+        IgnoredMeta,
+        ConfigVersion,
+        NonNullBool,
+        NullableBool,
+        NonNullString,
+        NonNullDouble,
+        NullableDouble,
+        NullableInt32,
+        NullableDoubleMap,
+        NullableStringList,
+        NestedObject
+    }
+
+    private readonly record struct OverlayFieldSpec(OverlayFieldKind Kind, string? ChildScope = null);
+
+    private static readonly FrozenDictionary<string, FrozenDictionary<string, OverlayFieldSpec>> ScopeFieldSpecs =
+        new Dictionary<string, FrozenDictionary<string, OverlayFieldSpec>>(StringComparer.Ordinal)
+        {
+            ["root"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["$schema"] = new(OverlayFieldKind.IgnoredMeta),
+                ["configVersion"] = new(OverlayFieldKind.ConfigVersion),
+                ["enabled"] = new(OverlayFieldKind.NonNullBool),
+                ["preset"] = new(OverlayFieldKind.NonNullString),
+                ["spawnChanceMultiplier"] = new(OverlayFieldKind.NonNullDouble),
+                ["enableGrenades"] = new(OverlayFieldKind.NonNullBool),
+                ["enableUglShells"] = new(OverlayFieldKind.NonNullBool),
+                ["enableFlares"] = new(OverlayFieldKind.NonNullBool),
+                ["enableAutoDiscovery"] = new(OverlayFieldKind.NonNullBool),
+                ["debugLogs"] = new(OverlayFieldKind.NonNullBool),
+                ["enableLevelScaling"] = new(OverlayFieldKind.NullableBool),
+                ["includeLooseAmmoSpawnpoints"] = new(OverlayFieldKind.NullableBool),
+                ["mapMultipliers"] = new(OverlayFieldKind.NullableDoubleMap),
+                ["caliberMultipliers"] = new(OverlayFieldKind.NullableDoubleMap),
+                ["itemMultipliers"] = new(OverlayFieldKind.NullableDoubleMap),
+                ["excludedItems"] = new(OverlayFieldKind.NullableStringList),
+                ["includedItems"] = new(OverlayFieldKind.NullableStringList),
+                ["spawnpointItemBlacklist"] = new(OverlayFieldKind.NullableStringList),
+                ["custom"] = new(OverlayFieldKind.NestedObject, "custom")
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ["custom"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["baseSpawnChanceMultiplier"] = new(OverlayFieldKind.NullableDouble),
+                ["enableLevelScaling"] = new(OverlayFieldKind.NullableBool),
+                ["includeLooseAmmoSpawnpoints"] = new(OverlayFieldKind.NullableBool),
+                ["levelCurve"] = new(OverlayFieldKind.NestedObject, "custom.levelCurve"),
+                ["defaultModdedCaliberWeight"] = new(OverlayFieldKind.NullableDouble),
+                ["caliberWeights"] = new(OverlayFieldKind.NullableDoubleMap),
+                ["tierMultipliers"] = new(OverlayFieldKind.NestedObject, "custom.tierMultipliers")
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ["custom.levelCurve"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["minLevel"] = new(OverlayFieldKind.NullableInt32),
+                ["fullLevel"] = new(OverlayFieldKind.NullableInt32),
+                ["maxLevel"] = new(OverlayFieldKind.NullableInt32),
+                ["penMediumAtMin"] = new(OverlayFieldKind.NullableDouble),
+                ["penHighAtMin"] = new(OverlayFieldKind.NullableDouble),
+                ["penVeryHighAtMin"] = new(OverlayFieldKind.NullableDouble),
+                ["highLooseAtMin"] = new(OverlayFieldKind.NullableDouble),
+                ["highTierAtMax"] = new(OverlayFieldKind.NullableDouble)
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ["custom.tierMultipliers"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["default"] = new(OverlayFieldKind.NestedObject, "custom.tierMultipliers.default"),
+                ["shell"] = new(OverlayFieldKind.NestedObject, "custom.tierMultipliers.shell"),
+                ["looseItem"] = new(OverlayFieldKind.NestedObject, "custom.tierMultipliers.looseItem")
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ["custom.tierMultipliers.default"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["Crap"] = new(OverlayFieldKind.NullableDouble),
+                ["FleshMedium"] = new(OverlayFieldKind.NullableDouble),
+                ["FleshHigh"] = new(OverlayFieldKind.NullableDouble),
+                ["PenMedium"] = new(OverlayFieldKind.NullableDouble),
+                ["PenHigh"] = new(OverlayFieldKind.NullableDouble),
+                ["PenVeryHigh"] = new(OverlayFieldKind.NullableDouble)
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ["custom.tierMultipliers.shell"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["Crap"] = new(OverlayFieldKind.NullableDouble),
+                ["PenMedium"] = new(OverlayFieldKind.NullableDouble),
+                ["FleshMedium"] = new(OverlayFieldKind.NullableDouble),
+                ["FleshHigh"] = new(OverlayFieldKind.NullableDouble),
+                ["PenHigh"] = new(OverlayFieldKind.NullableDouble),
+                ["Util"] = new(OverlayFieldKind.NullableDouble)
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ["custom.tierMultipliers.looseItem"] = new Dictionary<string, OverlayFieldSpec>(StringComparer.Ordinal)
+            {
+                ["Low"] = new(OverlayFieldKind.NullableDouble),
+                ["Medium"] = new(OverlayFieldKind.NullableDouble),
+                ["High"] = new(OverlayFieldKind.NullableDouble)
+            }.ToFrozenDictionary(StringComparer.Ordinal)
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static ImmutableArray<string> GetValidKeysForScope(string scopeKey) =>
+        ScopeFieldSpecs.TryGetValue(scopeKey, out FrozenDictionary<string, OverlayFieldSpec>? specs)
+            ? specs.Keys
+            : [];
+
+    private static bool HasAnyEffectiveOverride(JsonObject obj)
+    {
+        foreach (var (key, _) in obj)
+        {
+            if (!string.Equals(key, "$schema", StringComparison.Ordinal)
+                && !string.Equals(key, "configVersion", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static JsonObject SanitizeUserOverlayObject(
+        JsonObject source,
+        string scopeKey,
+        string fieldPrefix,
+        ISptLogger<ConfigProvider>? logger)
+    {
+        JsonObject sanitized = [];
+        ScopeFieldSpecs.TryGetValue(scopeKey, out FrozenDictionary<string, OverlayFieldSpec>? scopeSpecs);
+
+        foreach (var (key, value) in source)
+        {
+            string fieldPath = string.IsNullOrEmpty(fieldPrefix) ? key : $"{fieldPrefix}.{key}";
+            if (scopeSpecs == null || !scopeSpecs.TryGetValue(key, out OverlayFieldSpec spec))
+            {
+                // Preserve unrecognized keys so [JsonExtensionData] diagnostics can warn with "did you mean" hints.
+                sanitized[key] = value?.DeepClone();
+                continue;
+            }
+
+            switch (spec.Kind)
+            {
+                case OverlayFieldKind.IgnoredMeta:
+                    continue;
+
+                case OverlayFieldKind.ConfigVersion:
+                    sanitized[key] = value?.DeepClone();
+                    break;
+
+                case OverlayFieldKind.NonNullBool:
+                    if (IsJsonBool(value))
+                    {
+                        sanitized[key] = value!.DeepClone();
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "boolean", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NullableBool:
+                    if (value is null || IsJsonBool(value))
+                    {
+                        sanitized[key] = value?.DeepClone();
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "boolean or null", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NonNullString:
+                    if (IsJsonString(value))
+                    {
+                        sanitized[key] = value!.DeepClone();
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "string", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NonNullDouble:
+                    if (IsFiniteJsonDouble(value))
+                    {
+                        sanitized[key] = value!.DeepClone();
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "number", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NullableDouble:
+                    if (value is null || IsFiniteJsonDouble(value))
+                    {
+                        sanitized[key] = value?.DeepClone();
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "number or null", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NullableInt32:
+                    if (value is null || IsJsonInt32(value, out _))
+                    {
+                        sanitized[key] = value?.DeepClone();
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "integer or null", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NullableDoubleMap:
+                    if (value is null)
+                    {
+                        sanitized[key] = null;
+                    }
+                    else if (value is JsonObject mapObj)
+                    {
+                        JsonObject sanitizedMap = [];
+                        foreach (var (entryKey, entryVal) in mapObj)
+                        {
+                            string entryPath = $"{fieldPath}.{entryKey}";
+                            if (entryVal is null || IsFiniteJsonDouble(entryVal))
+                            {
+                                sanitizedMap[entryKey] = entryVal?.DeepClone();
+                            }
+                            else
+                            {
+                                LogDroppedUserField(entryPath, entryVal, "number or null", logger);
+                            }
+                        }
+
+                        if (mapObj.Count == 0 || sanitizedMap.Count > 0)
+                        {
+                            sanitized[key] = sanitizedMap;
+                        }
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "object or null", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NullableStringList:
+                    if (value is null)
+                    {
+                        sanitized[key] = null;
+                    }
+                    else if (value is JsonArray listArr)
+                    {
+                        JsonArray sanitizedArr = [];
+                        for (int i = 0; i < listArr.Count; i++)
+                        {
+                            JsonNode? item = listArr[i];
+                            if (item is null || IsJsonString(item))
+                            {
+                                sanitizedArr.Add(item?.DeepClone());
+                            }
+                            else
+                            {
+                                LogDroppedUserField($"{fieldPath}[{i.ToString(CultureInfo.InvariantCulture)}]", item, "string", logger);
+                            }
+                        }
+
+                        if (listArr.Count == 0 || sanitizedArr.Count > 0)
+                        {
+                            sanitized[key] = sanitizedArr;
+                        }
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "array of strings or null", logger);
+                    }
+                    break;
+
+                case OverlayFieldKind.NestedObject:
+                    if (value is null)
+                    {
+                        sanitized[key] = null;
+                    }
+                    else if (value is JsonObject childObj)
+                    {
+                        JsonObject sanitizedChild = SanitizeUserOverlayObject(
+                            childObj,
+                            scopeKey: spec.ChildScope!,
+                            fieldPrefix: fieldPath,
+                            logger: logger);
+                        if (childObj.Count == 0 || sanitizedChild.Count > 0)
+                        {
+                            sanitized[key] = sanitizedChild;
+                        }
+                    }
+                    else
+                    {
+                        LogDroppedUserField(fieldPath, value, "object or null", logger);
+                    }
+                    break;
+            }
+        }
+
+        return sanitized;
+    }
+
+    private static void LogDroppedUserField(
+        string fieldPath,
+        JsonNode? badValue,
+        string expectedType,
+        ISptLogger<ConfigProvider>? logger) =>
+        logger?.Warning(
+            $"[{BoobsConstants.ModName}] Invalid value for '{fieldPath}' ({FormatJsonNodePreview(badValue)}, expected {expectedType}) in {UserConfigFileName}; keeping {BaseConfigFileName} value.");
+
+    private static string FormatJsonNodePreview(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return "null";
+        }
+
+        string raw = node.ToJsonString();
+        return raw.Length <= 48 ? raw : $"{raw[..45]}...";
+    }
+
+    private static bool IsJsonBool(JsonNode? node) =>
+        node is JsonValue v && v.GetValueKind() is JsonValueKind.True or JsonValueKind.False;
+
+    private static bool IsJsonString(JsonNode? node) =>
+        node is JsonValue v && v.GetValueKind() == JsonValueKind.String;
+
+    private static bool IsJsonInt32(JsonNode? node, out int result)
+    {
+        result = 0;
+        if (node is not JsonValue v || v.GetValueKind() != JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        if (v.TryGetValue<JsonElement>(out JsonElement el))
+        {
+            return el.TryGetInt32(out result);
+        }
+
+        return v.TryGetValue(out result);
+    }
+
+    private static bool IsFiniteJsonDouble(JsonNode? node)
+    {
+        if (node is not JsonValue v || v.GetValueKind() != JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        if (v.TryGetValue<JsonElement>(out JsonElement el))
+        {
+            return el.TryGetDouble(out double d) && double.IsFinite(d);
+        }
+
+        if (v.TryGetValue<double>(out double direct))
+        {
+            return double.IsFinite(direct);
+        }
+
+        return v.TryGetValue<int>(out _) || v.TryGetValue<long>(out _);
+    }
+
+    private static string FormatJsonParseError(Exception ex)
+    {
+        if (ex is JsonException jsonEx && jsonEx.LineNumber.HasValue)
+        {
+            long line = jsonEx.LineNumber.Value + 1;
+            long column = (jsonEx.BytePositionInLine ?? 0) + 1;
+            string coreMessage = jsonEx.Message;
+            int lineIdx = coreMessage.IndexOf("LineNumber:", StringComparison.Ordinal);
+            if (lineIdx >= 0)
+            {
+                coreMessage = coreMessage[..lineIdx].TrimEnd(' ', '|');
+            }
+
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"line {line}, column {column}: {coreMessage}");
+        }
+
+        return ex.Message;
+    }
+
+    internal static string? SuggestClosestKey(string? rawInput, IEnumerable<string> candidates)
+    {
+        if (string.IsNullOrWhiteSpace(rawInput))
+        {
+            return null;
+        }
+
+        string trimmed = rawInput.Trim();
+        string normInput = NormalizeIdentifier(trimmed);
+        if (normInput.Length == 0)
+        {
+            return null;
+        }
+
+        string lowerInput = trimmed.ToLowerInvariant();
+        string? bestMatch = null;
+        int bestDistance = int.MaxValue;
+
+        foreach (string candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            string normCandidate = NormalizeIdentifier(candidate);
+            if (string.Equals(normInput, normCandidate, StringComparison.Ordinal))
+            {
+                return candidate;
+            }
+
+            string lowerCandidate = candidate.Trim().ToLowerInvariant();
+            int minLen = Math.Min(lowerInput.Length, lowerCandidate.Length);
+            if (minLen < 2)
+            {
+                continue;
+            }
+
+            int maxLen = Math.Max(lowerInput.Length, lowerCandidate.Length);
+            int maxAllowed = maxLen switch
+            {
+                <= 3 => 1,
+                <= 6 => 2,
+                <= 12 => 3,
+                _ => Math.Min(4, maxLen / 4)
+            };
+
+            if (Math.Abs(lowerInput.Length - lowerCandidate.Length) > maxAllowed)
+            {
+                continue;
+            }
+
+            int dist = ComputeDamerauLevenshtein(lowerInput, lowerCandidate);
+            if (dist <= maxAllowed && dist < bestDistance)
+            {
+                bestDistance = dist;
+                bestMatch = candidate;
+            }
+        }
+
+        return bestMatch;
+    }
+
+    private static string NormalizeIdentifier(string value)
+    {
+        StringBuilder sb = new(value.Length);
+        foreach (char ch in value)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(char.ToLowerInvariant(ch));
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static int ComputeDamerauLevenshtein(string a, string b)
+    {
+        int n = a.Length;
+        int m = b.Length;
+        int[,] dp = new int[n + 1, m + 1];
+
+        for (int i = 0; i <= n; i++)
+        {
+            dp[i, 0] = i;
+        }
+
+        for (int j = 0; j <= m; j++)
+        {
+            dp[0, j] = j;
+        }
+
+        for (int i = 1; i <= n; i++)
+        {
+            for (int j = 1; j <= m; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int best = Math.Min(
+                    Math.Min(dp[i - 1, j] + 1, dp[i, j - 1] + 1),
+                    dp[i - 1, j - 1] + cost);
+
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                {
+                    best = Math.Min(best, dp[i - 2, j - 2] + 1);
+                }
+
+                dp[i, j] = best;
+            }
+        }
+
+        return dp[n, m];
+    }
+
+    private static bool IsMongoIdListField(string propertyName) =>
+        propertyName is "excludedItems" or "includedItems" or "spawnpointItemBlacklist";
+
     private sealed class ConfigOverlayProvenance
     {
         public static readonly ConfigOverlayProvenance Empty = new();
@@ -1164,15 +1738,11 @@ public static class ConfigLoader
         private readonly HashSet<string> _exactFieldPaths = new(StringComparer.Ordinal);
         private readonly HashSet<string> _caseInsensitiveMapPaths = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, HashSet<string>> _scopeKeys = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _blacklistEntries = new(StringComparer.OrdinalIgnoreCase);
-        private bool _blacklistHasBlank;
 
         public bool IsEmpty =>
             _exactFieldPaths.Count == 0
             && _caseInsensitiveMapPaths.Count == 0
-            && _scopeKeys.Count == 0
-            && _blacklistEntries.Count == 0
-            && !_blacklistHasBlank;
+            && _scopeKeys.Count == 0;
 
         public static ConfigOverlayProvenance FromUserObject(JsonObject userObj)
         {
@@ -1190,46 +1760,50 @@ public static class ConfigLoader
         public bool IsScopeKeyFromOverlay(string scopeKey, string propertyName) =>
             _scopeKeys.TryGetValue(scopeKey, out HashSet<string>? keys) && keys.Contains(propertyName);
 
-        public string ResolveBlacklistEntrySource(string rawEntry) =>
-            _blacklistEntries.Contains(rawEntry.Trim()) ? UserConfigFileName : BaseConfigFileName;
-
-        public string ResolveBlacklistBlankSource() =>
-            _blacklistHasBlank ? UserConfigFileName : BaseConfigFileName;
-
         private void WalkObject(
             JsonObject obj,
             string scopePrefix,
             string fieldPrefix,
             bool caseInsensitiveChildren)
         {
-            if (!_scopeKeys.TryGetValue(scopePrefix, out HashSet<string>? keysAtScope))
-            {
-                keysAtScope = new HashSet<string>(StringComparer.Ordinal);
-                _scopeKeys[scopePrefix] = keysAtScope;
-            }
+            HashSet<string>? keysAtScope = null;
 
             foreach (var (key, node) in obj)
             {
+                if (string.IsNullOrEmpty(fieldPrefix) && string.Equals(key, "$schema", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (keysAtScope == null && !_scopeKeys.TryGetValue(scopePrefix, out keysAtScope))
+                {
+                    keysAtScope = new HashSet<string>(StringComparer.Ordinal);
+                    _scopeKeys[scopePrefix] = keysAtScope;
+                }
+
                 keysAtScope.Add(key);
                 string normalizedLeaf = caseInsensitiveChildren ? key.Trim() : key;
                 string dotted = string.IsNullOrEmpty(fieldPrefix)
                     ? normalizedLeaf
                     : $"{fieldPrefix}.{normalizedLeaf}";
 
-                if (caseInsensitiveChildren)
+                if (node is not null)
                 {
-                    _caseInsensitiveMapPaths.Add(dotted);
-                }
-                else
-                {
-                    _exactFieldPaths.Add(dotted);
+                    if (caseInsensitiveChildren)
+                    {
+                        _caseInsensitiveMapPaths.Add(dotted);
+                    }
+                    else
+                    {
+                        _exactFieldPaths.Add(dotted);
+                    }
                 }
 
                 if (string.IsNullOrEmpty(fieldPrefix)
-                    && string.Equals(key, "spawnpointItemBlacklist", StringComparison.Ordinal)
-                    && node is JsonArray blacklistArr)
+                    && IsMongoIdListField(key)
+                    && node is JsonArray idArr)
                 {
-                    foreach (JsonNode? item in blacklistArr)
+                    foreach (JsonNode? item in idArr)
                     {
                         if (item is JsonValue v
                             && v.GetValueKind() == JsonValueKind.String
@@ -1237,16 +1811,16 @@ public static class ConfigLoader
                         {
                             if (string.IsNullOrWhiteSpace(str))
                             {
-                                _blacklistHasBlank = true;
+                                _exactFieldPaths.Add($"{key}.");
                             }
                             else
                             {
-                                _blacklistEntries.Add(str.Trim());
+                                _caseInsensitiveMapPaths.Add($"{key}.{str.Trim()}");
                             }
                         }
                         else if (item is null)
                         {
-                            _blacklistHasBlank = true;
+                            _exactFieldPaths.Add($"{key}.");
                         }
                     }
 

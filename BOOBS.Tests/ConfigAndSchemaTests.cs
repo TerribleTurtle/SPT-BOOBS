@@ -1108,6 +1108,440 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     // =========================================================================
+    // 7. WAVE 1 UX POLISH: ALIAS MERGE, $SCHEMA, PER-FIELD SALVAGE, 1-BASED PARSE, PROVENANCE & HINTS
+    // =========================================================================
+
+    [Fact]
+    public void ConfigLoader_MergeMapMultipliers_DeduplicatesAll8CanonicalAliasPairs_AndPreservesOverarchingFactory()
+    {
+        using TempDir dir = new();
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.jsonc"),
+            """
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Balanced",
+              "mapMultipliers": {
+                "laboratory": 1.1,
+                "bigmap": 1.2,
+                "rezervbase": 1.3,
+                "tarkovstreets": 1.4,
+                "sandbox": 1.5,
+                "ground_zero_high": 1.6,
+                "factory4_day": 1.7,
+                "factory_night": 1.8
+              }
+            }
+            """,
+            new UTF8Encoding(false));
+
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.user.jsonc"),
+            """
+            {
+              "mapMultipliers": {
+                "labs": 2.1,
+                "customs": 2.2,
+                "reserve": 2.3,
+                "streets": 2.4,
+                "ground_zero": null,
+                "sandbox_high": null,
+                "factory_day": null,
+                "factory4_night": null
+              }
+            }
+            """,
+            new UTF8Encoding(false));
+
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings resolved = ConfigLoader.Load(dir.Path, logger);
+
+        Assert.Equal(4, resolved.MapMultipliers.Count);
+        Assert.Equal(2.1, MapSlugResolver.ResolveMapMultiplier("laboratory", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(2.2, MapSlugResolver.ResolveMapMultiplier("bigmap", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(2.3, MapSlugResolver.ResolveMapMultiplier("rezervbase", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(2.4, MapSlugResolver.ResolveMapMultiplier("tarkovstreets", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(1.0, MapSlugResolver.ResolveMapMultiplier("sandbox", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(1.0, MapSlugResolver.ResolveMapMultiplier("sandbox_high", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(1.0, MapSlugResolver.ResolveMapMultiplier("factory4_day", resolved.MapMultipliers), precision: 9);
+        Assert.Equal(1.0, MapSlugResolver.ResolveMapMultiplier("factory4_night", resolved.MapMultipliers), precision: 9);
+        Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+
+        // Overarching "factory" in base stays active for day while specific "factory_night" in user overrides night
+        using TempDir dirFactory = new();
+        File.WriteAllText(
+            Path.Combine(dirFactory.Path, "config.jsonc"),
+            """
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Balanced",
+              "mapMultipliers": { "factory": 1.5 }
+            }
+            """,
+            new UTF8Encoding(false));
+        File.WriteAllText(
+            Path.Combine(dirFactory.Path, "config.user.jsonc"),
+            """{ "mapMultipliers": { "factory_night": 2.2 } }""",
+            new UTF8Encoding(false));
+
+        ResolvedSettings factoryResolved = ConfigLoader.Load(dirFactory.Path);
+        Assert.Equal(1.5, MapSlugResolver.ResolveMapMultiplier("factory4_day", factoryResolved.MapMultipliers), precision: 9);
+        Assert.Equal(2.2, MapSlugResolver.ResolveMapMultiplier("factory4_night", factoryResolved.MapMultipliers), precision: 9);
+
+        // Also deduplicates aliases inside config.user.jsonc when base omitted mapMultipliers
+        using TempDir dirOmittedBase = new();
+        File.WriteAllText(
+            Path.Combine(dirOmittedBase.Path, "config.jsonc"),
+            """{ "configVersion": 1, "enabled": true, "preset": "Balanced" }""",
+            new UTF8Encoding(false));
+        File.WriteAllText(
+            Path.Combine(dirOmittedBase.Path, "config.user.jsonc"),
+            """{ "mapMultipliers": { "labs": 1.2, "laboratory": 1.9 } }""",
+            new UTF8Encoding(false));
+
+        ResolvedSettings omittedResolved = ConfigLoader.Load(dirOmittedBase.Path);
+        Assert.Single(omittedResolved.MapMultipliers);
+        Assert.Equal(1.9, MapSlugResolver.ResolveMapMultiplier("labs", omittedResolved.MapMultipliers), precision: 9);
+    }
+
+    [Fact]
+    public void ConfigLoader_SchemaPropertyInUserOverlay_IsIgnoredInEmptyCheckMergeAndProvenance()
+    {
+        foreach (string untouchedOverlay in new[]
+                 {
+                     """{ "$schema": "./schemas/config.user.schema.json" }""",
+                     """{ "$schema": "./schemas/config.user.schema.json", "configVersion": 1 }"""
+                 })
+        {
+            using TempDir dir = new();
+            _ = ConfigLoader.Load(dir.Path);
+            File.WriteAllText(Path.Combine(dir.Path, "config.user.jsonc"), untouchedOverlay, new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings resolved = ConfigLoader.Load(dir.Path, logger);
+
+            Assert.Equal(PresetName.Balanced, resolved.Preset);
+            Assert.False(ConfigLoader.IsSettingFromUserOverlay(resolved, "$schema"));
+            Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+            Assert.DoesNotContain(recorder.Entries, static e => e.Message.Contains("Applied user overrides", StringComparison.Ordinal));
+        }
+
+        using (TempDir dirActive = new())
+        {
+            _ = ConfigLoader.Load(dirActive.Path);
+            File.WriteAllText(
+                Path.Combine(dirActive.Path, "config.user.jsonc"),
+                """
+                {
+                  "$schema": "./schemas/config.user.schema.json",
+                  "preset": "Hardcore"
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings resolved = ConfigLoader.Load(dirActive.Path, logger);
+
+            Assert.Equal(PresetName.Hardcore, resolved.Preset);
+            Assert.False(ConfigLoader.IsSettingFromUserOverlay(resolved, "$schema"));
+            Assert.True(ConfigLoader.IsSettingFromUserOverlay(resolved, "preset"));
+            Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+            Assert.Contains(recorder.Entries, static e => e.Level == "Info" && e.Message.Contains("Applied user overrides", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void ConfigLoader_UserOverrides_PerFieldSalvage_DropsOnlyInvalidFieldsWhileKeepingValidSiblings()
+    {
+        string baseExclId = "56dff3afd2720bba668b4567";
+        string userInclId = "54527a984bdc2d4e668b4567";
+
+        using TempDir dir = new();
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.jsonc"),
+            $$"""
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Classic",
+              "spawnChanceMultiplier": 1.5,
+              "enableGrenades": true,
+              "mapMultipliers": { "woods": 1.25 },
+              "excludedItems": ["{{baseExclId}}"]
+            }
+            """,
+            new UTF8Encoding(false));
+
+        File.WriteAllText(
+            Path.Combine(dir.Path, "config.user.jsonc"),
+            $$"""
+            {
+              "$schema": "./schemas/config.user.schema.json",
+              "preset": "Custom",
+              "enabled": "not-a-bool",
+              "spawnChanceMultiplier": null,
+              "enableGrenades": false,
+              "enableLevelScaling": 123,
+              "mapMultipliers": {
+                "customs": 1.8,
+                "woods": "high"
+              },
+              "includedItems": ["{{userInclId}}", 999],
+              "excludedItems": [false],
+              "custom": {
+                "enableLevelScaling": false,
+                "baseSpawnChanceMultiplier": "bad",
+                "levelCurve": {
+                  "minLevel": 1.5,
+                  "maxLevel": 50
+                },
+                "tierMultipliers": {
+                  "default": {
+                    "PenHigh": "bad",
+                    "PenVeryHigh": 0.25
+                  }
+                }
+              }
+            }
+            """,
+            new UTF8Encoding(false));
+
+        var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+        ResolvedSettings resolved = ConfigLoader.Load(dir.Path, logger);
+
+        // Valid sibling overrides survived
+        Assert.Equal(PresetName.Custom, resolved.Preset);
+        Assert.False(resolved.EnableGrenades);
+        Assert.False(resolved.EnableLevelScaling);
+        Assert.Equal(1.8, resolved.MapMultipliers["customs"], precision: 9);
+        Assert.Contains(new MongoId(userInclId), (IReadOnlySet<MongoId>)resolved.IncludedItems);
+        Assert.Equal(50, resolved.LevelCurve.MaxLevel);
+        Assert.Equal(0.25, resolved.TierMultipliers.Default.PenVeryHigh, precision: 9);
+
+        // Invalid fields fell back cleanly to base / preset defaults
+        Assert.True(resolved.Enabled);
+        Assert.Equal(1.5, resolved.SpawnChanceMultiplier, precision: 9);
+        Assert.Equal(1.25, resolved.MapMultipliers["woods"], precision: 9);
+        Assert.Contains(new MongoId(baseExclId), (IReadOnlySet<MongoId>)resolved.ExcludedItems);
+        Assert.Equal(1, resolved.LevelCurve.MinLevel);
+        Assert.Equal(BoobsConstants.BalancedPreset.TierMultipliers.Default.PenHigh, resolved.TierMultipliers.Default.PenHigh, precision: 9);
+
+        List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+        Assert.Contains(warnings, static w => w.Contains("enabled", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("spawnChanceMultiplier", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("enableLevelScaling", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("mapMultipliers.woods", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("includedItems", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("excludedItems", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("custom.baseSpawnChanceMultiplier", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("custom.levelCurve.minLevel", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        Assert.Contains(warnings, static w => w.Contains("custom.tierMultipliers.default.PenHigh", StringComparison.Ordinal) && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ConfigLoader_MalformedJsonParseWarnings_Report1BasedLineAndColumn()
+    {
+        using (TempDir dirBase = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirBase.Path, "config.jsonc"),
+                "{\n  \"configVersion\": 1,\n  \"enabled\": tru\n}\n",
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirBase.Path, logger);
+
+            string warning = Assert.Single(recorder.Entries, static e => e.Level == "Warning").Message;
+            Assert.Contains("config.jsonc", warning, StringComparison.Ordinal);
+            Assert.Contains("line 3, column ", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("LineNumber:", warning, StringComparison.Ordinal);
+        }
+
+        using (TempDir dirUser = new())
+        {
+            _ = ConfigLoader.Load(dirUser.Path);
+            File.WriteAllText(
+                Path.Combine(dirUser.Path, "config.user.jsonc"),
+                "{\n  // comment\n  \"preset\": \"Hardcore\",\n  \"enabled\": tru\n}\n",
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirUser.Path, logger);
+
+            string warning = Assert.Single(recorder.Entries, static e => e.Level == "Warning").Message;
+            Assert.Contains("config.user.jsonc", warning, StringComparison.Ordinal);
+            Assert.Contains("line 4, column ", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("LineNumber:", warning, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ConfigLoader_ProvenanceWarningsAndDidYouMeanHints_CoverIgnoredCustomSection3SplitItemConflictsAndTypos()
+    {
+        string itemA = "56dff3afd2720bba668b4567";
+        string itemB = "54527a984bdc2d4e668b4567";
+        string itemC = "560d5e524bdc2d25448b4571";
+
+        // 1. Track provenance for enabled, custom.caliberWeights.*, excludedItems.*, includedItems.*, itemMultipliers.*
+        using (TempDir dirTrack = new())
+        {
+            _ = ConfigLoader.Load(dirTrack.Path);
+            File.WriteAllText(
+                Path.Combine(dirTrack.Path, "config.user.jsonc"),
+                $$"""
+                {
+                  "enabled": false,
+                  "preset": "Custom",
+                  "excludedItems": ["  {{itemA.ToUpperInvariant()}}  "],
+                  "includedItems": ["{{itemB.ToUpperInvariant()}}"],
+                  "itemMultipliers": { "{{itemC.ToUpperInvariant()}}": 2.0 },
+                  "custom": {
+                    "caliberWeights": { " 5_45X39 ": 1.4, "9x19": null }
+                  }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            ResolvedSettings tracked = ConfigLoader.Load(dirTrack.Path);
+            Assert.Equal("config.user.jsonc", ConfigLoader.GetSettingSourceFile(tracked, "enabled"));
+            Assert.Equal("config.jsonc", ConfigLoader.GetSettingSourceFile(tracked, "enableGrenades"));
+            Assert.Equal("config.user.jsonc", ConfigLoader.GetSettingSourceFile(tracked, "custom.caliberWeights.5_45x39"));
+            Assert.Equal("config.jsonc", ConfigLoader.GetSettingSourceFile(tracked, "custom.caliberWeights.9x19"));
+            Assert.False(ConfigLoader.IsSettingFromUserOverlay(tracked, "custom.caliberWeights.9x19"));
+            Assert.Equal("config.user.jsonc", ConfigLoader.GetSettingSourceFile(tracked, $"excludedItems.{itemA}"));
+            Assert.Equal("config.user.jsonc", ConfigLoader.GetSettingSourceFile(tracked, $"includedItems.{itemB}"));
+            Assert.Equal("config.user.jsonc", ConfigLoader.GetSettingSourceFile(tracked, $"itemMultipliers.{itemC}"));
+        }
+
+        // 2. Warn when preset != Custom and user overlay specifies "custom", but NOT when "custom": null or untouched base
+        using (TempDir dirIgnoredCustom = new())
+        {
+            _ = ConfigLoader.Load(dirIgnoredCustom.Path);
+            File.WriteAllText(
+                Path.Combine(dirIgnoredCustom.Path, "config.user.jsonc"),
+                """
+                {
+                  "preset": "Balanced",
+                  "custom": { "baseSpawnChanceMultiplier": 2.0 }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirIgnoredCustom.Path, logger);
+
+            Assert.Contains(
+                recorder.Entries,
+                static e => e.Level == "Warning"
+                            && e.Message.Contains("custom", StringComparison.Ordinal)
+                            && e.Message.Contains("config.user.jsonc", StringComparison.Ordinal)
+                            && e.Message.Contains("Balanced", StringComparison.Ordinal));
+
+            File.WriteAllText(
+                Path.Combine(dirIgnoredCustom.Path, "config.user.jsonc"),
+                """{ "preset": "Balanced", "custom": null }""",
+                new UTF8Encoding(false));
+            var (loggerNull, recorderNull) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirIgnoredCustom.Path, loggerNull);
+            Assert.DoesNotContain(recorderNull.Entries, static e => e.Level == "Warning");
+        }
+
+        // 3. Split LogCustomSection3Overrides per source file (config.jsonc keeps "Section 3", config.user.jsonc uses plain wording)
+        using (TempDir dirMixedSec3 = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirMixedSec3.Path, "config.jsonc"),
+                """
+                {
+                  "configVersion": 1,
+                  "enabled": true,
+                  "preset": "Custom",
+                  "enableLevelScaling": false,
+                  "includeLooseAmmoSpawnpoints": null,
+                  "custom": { "enableLevelScaling": true, "includeLooseAmmoSpawnpoints": false }
+                }
+                """,
+                new UTF8Encoding(false));
+            File.WriteAllText(
+                Path.Combine(dirMixedSec3.Path, "config.user.jsonc"),
+                """{ "includeLooseAmmoSpawnpoints": true }""",
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirMixedSec3.Path, logger);
+
+            List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+            string baseWarn = Assert.Single(warnings, static w => w.Contains("config.jsonc", StringComparison.Ordinal));
+            Assert.Contains("Section 3", baseWarn, StringComparison.Ordinal);
+            Assert.Contains("enableLevelScaling", baseWarn, StringComparison.Ordinal);
+            Assert.DoesNotContain("includeLooseAmmoSpawnpoints", baseWarn, StringComparison.Ordinal);
+
+            string userWarn = Assert.Single(warnings, static w => w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.DoesNotContain("Section 3", userWarn, StringComparison.Ordinal);
+            Assert.Contains("includeLooseAmmoSpawnpoints", userWarn, StringComparison.Ordinal);
+            Assert.DoesNotContain("enableLevelScaling", userWarn, StringComparison.Ordinal);
+        }
+
+        // 4. Per-item conflicts attribute source files, and unknown presets/keys emit "did you mean" hints
+        using (TempDir dirHints = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirHints.Path, "config.jsonc"),
+                $$"""
+                {
+                  "configVersion": 1,
+                  "enabled": true,
+                  "preset": "Balanced",
+                  "excludedItems": ["{{itemA}}", "{{itemB}}"],
+                  "includedItems": ["{{itemC}}"]
+                }
+                """,
+                new UTF8Encoding(false));
+            File.WriteAllText(
+                Path.Combine(dirHints.Path, "config.user.jsonc"),
+                $$"""
+                {
+                  "preset": "Balnced",
+                  "spwanChanceMultiplier": 1.5,
+                  "Preset": "Hardcore",
+                  "includedItems": ["{{itemA}}", "{{itemC}}"],
+                  "itemMultipliers": {
+                    "{{itemB}}": 2.0,
+                    "{{itemC}}": 0.0
+                  },
+                  "custom": {
+                    "levelCurve": { "maxLvl": 50 }
+                  }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dirHints.Path, logger);
+
+            List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+            Assert.Contains(warnings, static w => w.Contains("Balnced", StringComparison.Ordinal) && w.Contains("did you mean 'Balanced'", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("spwanChanceMultiplier (did you mean 'spawnChanceMultiplier'?)", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("Preset (did you mean 'preset'?)", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("maxLvl (did you mean 'maxLevel'?)", StringComparison.Ordinal));
+
+            Assert.Contains(warnings, w => w.Contains(itemA, StringComparison.Ordinal)
+                                           && w.Contains("excludedItems", StringComparison.Ordinal)
+                                           && w.Contains("config.jsonc", StringComparison.Ordinal)
+                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, w => w.Contains(itemB, StringComparison.Ordinal)
+                                           && w.Contains("itemMultipliers", StringComparison.Ordinal)
+                                           && w.Contains("config.jsonc", StringComparison.Ordinal)
+                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, w => w.Contains(itemC, StringComparison.Ordinal)
+                                           && w.Contains("includedItems", StringComparison.Ordinal)
+                                           && w.Contains("config.user.jsonc", StringComparison.Ordinal));
+        }
+    }
+
+    // =========================================================================
     // HELPERS
     // =========================================================================
 

@@ -165,21 +165,23 @@ public static class BoobsConstants
             ["Disk"] = 0.05
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Exact v3.2.1 static parity preset (level scaling disabled).</summary>
+    private static readonly LevelCurveSettings BalancedLevelCurve = new(
+        MinLevel: 1,
+        FullLevel: 24,
+        MaxLevel: 42,
+        PenMediumAtMin: 0.75,
+        PenHighAtMin: 0.25,
+        PenVeryHighAtMin: 0.08,
+        HighLooseAtMin: 0.25,
+        HighTierAtMax: 1.35);
+
+    /// <summary>Exact v3.2.1 static parity preset by default (<c>EnableLevelScaling = false</c>); uses <see cref="BalancedPreset"/>'s curve when opted into <c>enableLevelScaling: true</c>.</summary>
     public static readonly PresetDefinition ClassicPreset = new(
         Name: PresetName.Classic,
         BaseSpawnChanceMultiplier: 1.0,
         EnableLevelScaling: false,
         IncludeLooseAmmoSpawnpoints: false,
-        LevelCurve: new LevelCurveSettings(
-            MinLevel: 1,
-            FullLevel: 24,
-            MaxLevel: 42,
-            PenMediumAtMin: 1.0,
-            PenHighAtMin: 1.0,
-            PenVeryHighAtMin: 1.0,
-            HighLooseAtMin: 1.0,
-            HighTierAtMax: 1.0),
+        LevelCurve: BalancedLevelCurve,
         DefaultModdedCaliberWeight: 0.70,
         CaliberWeights: DefaultCaliberWeights,
         TierMultipliers: new TierMultipliersSettings(
@@ -245,15 +247,7 @@ public static class BoobsConstants
         BaseSpawnChanceMultiplier: 1.0,
         EnableLevelScaling: true,
         IncludeLooseAmmoSpawnpoints: false,
-        LevelCurve: new LevelCurveSettings(
-            MinLevel: 1,
-            FullLevel: 24,
-            MaxLevel: 42,
-            PenMediumAtMin: 0.75,
-            PenHighAtMin: 0.25,
-            PenVeryHighAtMin: 0.08,
-            HighLooseAtMin: 0.25,
-            HighTierAtMax: 1.35),
+        LevelCurve: BalancedLevelCurve,
         DefaultModdedCaliberWeight: 0.70,
         CaliberWeights: BalancedCaliberWeights,
         TierMultipliers: new TierMultipliersSettings(

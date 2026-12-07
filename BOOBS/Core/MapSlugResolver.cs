@@ -4,10 +4,12 @@ namespace BOOBS.Core;
 
 /// <summary>
 /// Resolves all 13 playable SPT 4.1.6 EFT location IDs, friendly config slugs, aliases (such as <c>labs</c>),
+/// overarching <c>factory</c> (covering both day and night Factory unless overridden specifically),
 /// and modded map IDs case-insensitively for <c>mapMultipliers</c> lookup and diagnostics.
 /// </summary>
 public static class MapSlugResolver
 {
+    private const string OverarchingFactorySlug = "factory";
     /// <summary>
     /// All 13 playable SPT 4.1.6 internal location IDs mapped to their canonical friendly config slugs.
     /// </summary>
@@ -34,6 +36,7 @@ public static class MapSlugResolver
         {
             ["bigmap"] = "customs",
             ["customs"] = "customs",
+            ["factory"] = OverarchingFactorySlug,
             ["factory4_day"] = "factory_day",
             ["factory_day"] = "factory_day",
             ["factory4_night"] = "factory_night",
@@ -116,6 +119,11 @@ public static class MapSlugResolver
                 slugs.Add(alias);
             }
         }
+
+        if (IsFactoryDayOrNightCanonicalSlug(canonical))
+        {
+            slugs.Add(OverarchingFactorySlug);
+        }
     }
 
     /// <summary>
@@ -145,6 +153,13 @@ public static class MapSlugResolver
             && TryResolveSingleMapMultiplier(fallbackMapKey, mapMultipliers, out double fallback))
         {
             return fallback;
+        }
+
+        if ((IsFactoryDayOrNightCanonicalSlug(CanonicalizeMapSlug(mapId))
+                || IsFactoryDayOrNightCanonicalSlug(CanonicalizeMapSlug(fallbackMapKey)))
+            && TryGetCaseInsensitive(mapMultipliers, OverarchingFactorySlug, out double factoryMultiplier))
+        {
+            return factoryMultiplier;
         }
 
         return BoobsConstants.NeutralMultiplier;
@@ -194,6 +209,10 @@ public static class MapSlugResolver
         multiplier = BoobsConstants.NeutralMultiplier;
         return false;
     }
+
+    private static bool IsFactoryDayOrNightCanonicalSlug(string canonicalSlug) =>
+        string.Equals(canonicalSlug, "factory_day", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(canonicalSlug, "factory_night", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryGetCaseInsensitive(
         FrozenDictionary<string, double> mapMultipliers,
