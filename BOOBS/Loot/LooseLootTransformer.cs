@@ -355,7 +355,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
                 Probability = newProbability,
                 Template = entry.Source.Template with
                 {
-                    Root = ResolvePreservedOrFallbackRoot(entry.Source.Template.Root, pureItems),
+                    Root = pureItems.Count > 0 ? pureItems[0].Id.ToString() : entry.Source.Template.Root,
                     Items = pureItems
                 },
                 ItemDistribution = pureDistribution
@@ -777,7 +777,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
             }
 
             TemplateTraversal built = new(items);
-            _cachedTraversal = new CachedTraversal(items, count, built);
+            Volatile.Write(ref _cachedTraversal, new CachedTraversal(items, count, built));
             return built;
         }
     }

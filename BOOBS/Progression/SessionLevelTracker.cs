@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using BOOBS.Core;
 using SPTarkov.Common.Models.Logging;
@@ -180,7 +181,9 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
         private readonly Dictionary<string, MongoId> _fikaHostByServer = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<MongoId, DateTimeOffset> _recentGameStarts = [];
 
-        private Func<DateTimeOffset> _utcNow = static () => DateTimeOffset.UtcNow;
+        private static readonly long MonotonicOrigin = Stopwatch.GetTimestamp();
+
+        private Func<DateTimeOffset> _utcNow = static () => DateTimeOffset.UnixEpoch.Add(Stopwatch.GetElapsedTime(MonotonicOrigin));
         private RaidMode _mode = RaidMode.None;
         private (MongoId SessionId, DateTimeOffset StartedUtc)? _soloSession;
         private string? _activeFikaServerId;
@@ -221,7 +224,8 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                         ? serverId.Trim()
                         : hostSession.ToString();
 
-                    EvictServersHostedByLocked(hostSession, exceptServerId: resolvedServerId);
+                    EvictServersHostedByLocked(hostSession);
+                    EvictFikaServerLocked(resolvedServerId);
                     _soloSession = null;
                     _mode = RaidMode.Fika;
                     _activeFikaServerId = resolvedServerId;
@@ -265,16 +269,22 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 {
                     _recentGameStarts[sessionId] = now;
 
-                    // In FIKA co-op, the host (human or Headless) also invokes /client/match/local/start
-                    // right after /fika/raid/create; preserve the active FIKA squad instead of demoting to solo.
-                    if (_mode == RaidMode.Fika && _fikaMembers.TryGetValue(sessionId, out FikaMemberEntry entry))
+                    // In FIKA co-op, the host (human or Headless) or a squadmate also invokes /client/match/local/start
+                    // right after /fika/raid/create or /fika/raid/join; preserve the active FIKA squad even if another
+                    // player's solo raid flipped _mode to RaidMode.Solo.
+                    if (_fikaMembers.TryGetValue(sessionId, out FikaMemberEntry entry))
                     {
                         _fikaMembers[sessionId] = entry with { LastSeenUtc = now };
+                        _soloSession = null;
+                        _mode = RaidMode.Fika;
+                        if (!string.IsNullOrWhiteSpace(entry.ServerId))
+                        {
+                            _activeFikaServerId = entry.ServerId;
+                        }
+
                         return;
                     }
 
-                    EvictServersHostedByLocked(sessionId);
-                    _fikaMembers.Remove(sessionId);
                     _mode = RaidMode.Solo;
                     _soloSession = (sessionId, now);
                     return;
@@ -579,9 +589,12 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
             _activeFikaServerId = bestServerId;
         }
 
+        private static bool IsExpired(DateTimeOffset now, DateTimeOffset recordedUtc, TimeSpan ttl) =>
+            (now - recordedUtc) > ttl;
+
         private void PruneExpiredLocked(DateTimeOffset now)
         {
-            if (_soloSession is { } solo && (now < solo.StartedUtc || (now - solo.StartedUtc) > SoloSessionTtl))
+            if (_soloSession is { } solo && IsExpired(now, solo.StartedUtc, SoloSessionTtl))
             {
                 _soloSession = null;
                 if (_mode == RaidMode.Solo)
@@ -595,7 +608,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 List<MongoId>? expiredMembers = null;
                 foreach (var (memberId, entry) in _fikaMembers)
                 {
-                    if (now < entry.LastSeenUtc || (now - entry.LastSeenUtc) > FikaSessionTtl)
+                    if (IsExpired(now, entry.LastSeenUtc, FikaSessionTtl))
                     {
                         expiredMembers ??= [];
                         expiredMembers.Add(memberId);
@@ -640,7 +653,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 List<MongoId>? expiredStarts = null;
                 foreach (var (sessionId, startedUtc) in _recentGameStarts)
                 {
-                    if (now < startedUtc || (now - startedUtc) > RecentGameStartWindow)
+                    if (IsExpired(now, startedUtc, RecentGameStartWindow))
                     {
                         expiredStarts ??= [];
                         expiredStarts.Add(sessionId);

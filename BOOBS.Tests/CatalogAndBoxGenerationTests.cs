@@ -1562,4 +1562,297 @@ public sealed class CatalogAndBoxGenerationTests
         WeightedLootPool pool = new LootWeightCalculator(catalogSvc, boxSvc).ComputePool(settings, partyLevel: 24);
         Assert.DoesNotContain(pool.AmmoBoxes, e => e.Box.BoxMongoId == collidedBp.BoxMongoId);
     }
+
+    [Fact]
+    public void CustomAmmoBoxService_PartialAndTotalRegistrationExceptions_PublishStateAndNeverFailOpen()
+    {
+        CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
+        CuratedAmmoBox bp545 = curated.AmmoBoxesByKey["5_45x39_BP"];
+        CuratedAmmoBox bs545 = curated.AmmoBoxesByKey["5_45x39_BS"];
+        ResolvedAmmoBox box1 = new(bp545.Key, bp545.BoxMongoId, bp545.BulletId, bp545.Caliber, bp545.BoxType, bp545.BulletCount, bp545.Tier, IsCurated: true);
+        ResolvedAmmoBox box2 = new(bs545.Key, bs545.BoxMongoId, bs545.BulletId, bs545.Caliber, bs545.BoxType, bs545.BulletCount, bs545.Tier, IsCurated: true);
+
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { Preset = nameof(PresetName.Balanced) });
+
+        // 1. Total failure before any box registers: HasRunRegistration must STILL become true
+        //    so LootWeightCalculator.ComputePool returns 0 boxes instead of failing open.
+        BoobsTestEnvironment envTotal = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ThrowingCatalogStub throwingCatalog = new(curated, [box1, box2], throwOnCuratedCatalog: true);
+        CustomAmmoBoxService totalFailSvc = new(
+            throwingCatalog,
+            envTotal.TemplateTable,
+            envTotal.LocaleTable,
+            envTotal.LocaleService,
+            envTotal.CustomItemService,
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>().Logger);
+
+        Assert.Throws<InvalidOperationException>(() => totalFailSvc.RegisterPendingBoxes());
+        Assert.True(totalFailSvc.HasRunRegistration);
+        Assert.Empty(totalFailSvc.RegisteredBoxIds);
+
+        WeightedLootPool totalFailPool = new LootWeightCalculator(throwingCatalog, totalFailSvc).ComputePool(settings, partyLevel: 24);
+        Assert.Empty(totalFailPool.AmmoBoxes);
+
+        // 2. Partial failure mid-loop: box1 succeeds, then box2 throws during registration.
+        //    HasRunRegistration must become true with ONLY box1 published, and ComputePool must emit only box1.
+        BoobsTestEnvironment envPartial = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ResolvedAmmoBox throwingBox2 = box2 with { BoxType = null! };
+        ThrowingCatalogStub partialCatalog = new(curated, [box1, throwingBox2], throwOnCuratedCatalog: false);
+        CustomAmmoBoxService partialFailSvc = new(
+            partialCatalog,
+            envPartial.TemplateTable,
+            envPartial.LocaleTable,
+            envPartial.LocaleService,
+            envPartial.CustomItemService,
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>().Logger);
+
+        Assert.Throws<ArgumentNullException>(() => partialFailSvc.RegisterPendingBoxes());
+        Assert.True(partialFailSvc.HasRunRegistration);
+        MongoId soleRegisteredId = Assert.Single(partialFailSvc.RegisteredBoxIds);
+        Assert.Equal(box1.BoxMongoId, soleRegisteredId);
+        Assert.True(partialFailSvc.RegisteredBoxesById.ContainsKey(box1.BoxMongoId));
+        Assert.False(partialFailSvc.RegisteredBoxesById.ContainsKey(box2.BoxMongoId));
+
+        WeightedLootPool partialPool = new LootWeightCalculator(partialCatalog, partialFailSvc).ComputePool(settings, partyLevel: 24);
+        WeightedAmmoBoxEntry solePoolEntry = Assert.Single(partialPool.AmmoBoxes);
+        Assert.Equal(box1.BoxMongoId, solePoolEntry.Box.BoxMongoId);
+    }
+
+    [Fact]
+    public void AmmoCatalogService_IncludedItemsByDeterministicBoxMongoId_OptsInNonAutoEligibleAmmoEvenWhenAutoDiscoveryDisabled()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId orphanBulletId = new("e80000000000000000000001");
+        env.AddAmmoTemplate(
+            orphanBulletId,
+            "patron_orphan_optin_by_boxid",
+            "Caliber556x45NATO",
+            penetrationPower: 42,
+            damage: 54.0,
+            handbookPrice: null); // non-auto-eligible: no handbook price AND no weapon reference
+
+        MongoId deterministicBoxId = DeterministicIdGenerator.ComputeHashId(orphanBulletId);
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+
+        // Control: without includedItems, orphanBulletId is rejected
+        ResolvedSettings controlSettings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
+        AmmoCatalogService controlCatalog = new(
+            new ConfigProvider(controlSettings, repoRoot),
+            env.TemplateTable,
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        controlCatalog.HydrateOrCatchUp();
+        Assert.Contains(orphanBulletId, controlCatalog.RejectedAmmoIds);
+        Assert.False(controlCatalog.AllTemplateAmmoBoxesByBulletId.ContainsKey(orphanBulletId));
+
+        // Opt-in via deterministic BoxMongoId with enableAutoDiscovery: false must discover, register, and spawn it
+        ResolvedSettings optInSettings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            EnableAutoDiscovery = false,
+            IncludedItems = [deterministicBoxId.ToString()]
+        });
+        AmmoCatalogService optInCatalog = new(
+            new ConfigProvider(optInSettings, repoRoot),
+            env.TemplateTable,
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        CustomAmmoBoxService optInBoxes = new(
+            optInCatalog,
+            env.TemplateTable,
+            env.LocaleTable,
+            env.LocaleService,
+            env.CustomItemService,
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>().Logger);
+
+        optInCatalog.HydrateOrCatchUp();
+        optInBoxes.RegisterPendingBoxes();
+
+        Assert.Contains(orphanBulletId, optInCatalog.PlayableAmmoIds);
+        Assert.DoesNotContain(orphanBulletId, optInCatalog.RejectedAmmoIds);
+        Assert.True(optInCatalog.AmmoBoxesByBoxId.TryGetValue(deterministicBoxId, out ResolvedAmmoBox? resolvedBox));
+        Assert.Equal(orphanBulletId, resolvedBox.BulletId);
+        Assert.Contains(deterministicBoxId, optInBoxes.RegisteredBoxIds);
+
+        WeightedLootPool pool = new LootWeightCalculator(optInCatalog, optInBoxes).ComputePool(optInSettings, partyLevel: 24);
+        Assert.Contains(pool.AmmoBoxes, e => e.Box.BoxMongoId == deterministicBoxId);
+    }
+
+    [Fact]
+    public void AmmoCatalogService_SlotFilterNodeExpansion_DiscoversConcreteDescendantModsMagazinesLauncherModsAndAmmo()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+
+        MongoId customAmmoNodeId = new("e90000000000000000000001");
+        MongoId customMagAmmoNodeId = new("e90000000000000000000002");
+        MongoId customMagNodeId = new("e90000000000000000000003");
+        MongoId customModNodeId = new("e90000000000000000000004");
+        MongoId customLauncherNodeId = new("e90000000000000000000005");
+        MongoId launcherModBaseId = new("55818b014bdc2ddc698b456b");
+        MongoId modRootBaseId = new("5448fe124bdc2da5018b4567");
+
+        env.TemplateTable.Items[modRootBaseId] = new TemplateItem { Id = modRootBaseId, Name = "Mod", Parent = default, Type = "Node" };
+        env.TemplateTable.Items[launcherModBaseId] = new TemplateItem { Id = launcherModBaseId, Name = "Launcher", Parent = modRootBaseId, Type = "Node" };
+        env.TemplateTable.Items[customAmmoNodeId] = new TemplateItem { Id = customAmmoNodeId, Name = "CustomAmmoNode", Parent = BoobsConstants.AmmoBaseclassId, Type = "Node" };
+        env.TemplateTable.Items[customMagAmmoNodeId] = new TemplateItem { Id = customMagAmmoNodeId, Name = "CustomMagAmmoNode", Parent = BoobsConstants.AmmoBaseclassId, Type = "Node" };
+        env.TemplateTable.Items[customMagNodeId] = new TemplateItem { Id = customMagNodeId, Name = "CustomMagNode", Parent = BoobsConstants.MagazineBaseclassId, Type = "Node" };
+        env.TemplateTable.Items[customModNodeId] = new TemplateItem { Id = customModNodeId, Name = "CustomHandguardNode", Parent = modRootBaseId, Type = "Node" };
+        env.TemplateTable.Items[customLauncherNodeId] = new TemplateItem { Id = customLauncherNodeId, Name = "CustomLauncherModNode", Parent = launcherModBaseId, Type = "Node" };
+
+        MongoId chamberBulletId = new("e90000000000000000000011");
+        MongoId unlootableChamberBulletId = new("e90000000000000000000012");
+        MongoId magDirectBulletId = new("e90000000000000000000013");
+        MongoId magNodeBulletId = new("e90000000000000000000014");
+        MongoId unlootableMagBulletId = new("e90000000000000000000015");
+        MongoId uglNodeShellId = new("e90000000000000000000016");
+
+        TemplateItem chamberBullet = env.AddAmmoTemplate(chamberBulletId, "patron_node_chamber", "Caliber68x51Mod", 38, 62.0, handbookPrice: 500.0);
+        chamberBullet.Parent = customAmmoNodeId;
+        TemplateItem unlootableChamberBullet = env.AddAmmoTemplate(unlootableChamberBulletId, "patron_node_unlootable", "Caliber68x51Mod", 99, 99.0, handbookPrice: 500.0, unlootable: true);
+        unlootableChamberBullet.Parent = customAmmoNodeId;
+
+        env.AddAmmoTemplate(magDirectBulletId, "patron_node_mag_direct", "Caliber68x51Mod", 32, 68.0, handbookPrice: 400.0);
+        TemplateItem magNodeBullet = env.AddAmmoTemplate(magNodeBulletId, "patron_node_mag_nested", "Caliber68x51Mod", 45, 58.0, handbookPrice: 700.0);
+        magNodeBullet.Parent = customMagAmmoNodeId;
+        env.AddAmmoTemplate(unlootableMagBulletId, "patron_node_unlootable_mag", "Caliber68x51Mod", 50, 50.0, handbookPrice: 700.0);
+        env.AddAmmoTemplate(uglNodeShellId, "patron_node_ugl_shell", "Caliber40mmMod", 5, 180.0, handbookPrice: 3000.0);
+
+        // Concrete magazines under customMagNodeId (one valid referencing both direct bullet and customMagAmmoNodeId, one unlootable)
+        MongoId validMagId = new("e90000000000000000000021");
+        TemplateItem validMag = env.AddMagazineTemplate(validMagId, "mag_node_valid", [magDirectBulletId, customMagAmmoNodeId]);
+        validMag.Parent = customMagNodeId;
+
+        MongoId unlootableMagId = new("e90000000000000000000022");
+        TemplateItem unlootableMag = env.AddMagazineTemplate(unlootableMagId, "mag_node_unlootable", [unlootableMagBulletId], unlootable: true);
+        unlootableMag.Parent = customMagNodeId;
+
+        // Concrete handguard under customModNodeId whose slot references customLauncherNodeId
+        MongoId handguardId = new("e90000000000000000000031");
+        env.TemplateTable.Items[handguardId] = new TemplateItem
+        {
+            Id = handguardId,
+            Name = "handguard_node_descendant",
+            Parent = customModNodeId,
+            Type = "Item",
+            Properties = new TemplateItemProperties
+            {
+                Slots =
+                [
+                    new Slot
+                    {
+                        Name = "mod_launcher",
+                        Properties = new SlotProperties
+                        {
+                            Filters = [new SlotFilter { Filter = [customLauncherNodeId] }]
+                        }
+                    }
+                ]
+            }
+        };
+
+        // Concrete UGL attachment under customLauncherNodeId whose chamber references uglNodeShellId
+        MongoId uglAttachmentId = new("e90000000000000000000032");
+        env.TemplateTable.Items[uglAttachmentId] = new TemplateItem
+        {
+            Id = uglAttachmentId,
+            Name = "ugl_node_descendant",
+            Parent = customLauncherNodeId,
+            Type = "Item",
+            Properties = new TemplateItemProperties
+            {
+                Chambers =
+                [
+                    new Slot
+                    {
+                        Name = "patron_in_weapon",
+                        Properties = new SlotProperties
+                        {
+                            Filters = [new SlotFilter { Filter = [uglNodeShellId] }]
+                        }
+                    }
+                ]
+            }
+        };
+
+        // Modded rifle referencing ONLY Node IDs in Chambers and Slots
+        MongoId rifleId = new("e90000000000000000000041");
+        env.TemplateTable.Items[rifleId] = new TemplateItem
+        {
+            Id = rifleId,
+            Name = "weapon_modded_node_filters",
+            Parent = BoobsConstants.WeaponBaseclassId,
+            Type = "Item",
+            Properties = new TemplateItemProperties
+            {
+                AmmoCaliber = "Caliber68x51Mod",
+                Chambers =
+                [
+                    new Slot
+                    {
+                        Name = "patron_in_weapon",
+                        Properties = new SlotProperties
+                        {
+                            Filters = [new SlotFilter { Filter = [customAmmoNodeId] }]
+                        }
+                    }
+                ],
+                Slots =
+                [
+                    new Slot
+                    {
+                        Name = "mod_magazine",
+                        Properties = new SlotProperties
+                        {
+                            Filters = [new SlotFilter { Filter = [customMagNodeId] }]
+                        }
+                    },
+                    new Slot
+                    {
+                        Name = "mod_handguard",
+                        Properties = new SlotProperties
+                        {
+                            Filters = [new SlotFilter { Filter = [customModNodeId] }]
+                        }
+                    }
+                ]
+            }
+        };
+
+        string repoRoot = IoPath.GetFullPath(IoPath.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
+        AmmoCatalogService catalog = new(
+            new ConfigProvider(settings, repoRoot),
+            env.TemplateTable,
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+
+        catalog.HydrateOrCatchUp();
+
+        Assert.True(catalog.AmmoBoxesByBulletId.ContainsKey(chamberBulletId));
+        Assert.True(catalog.AmmoBoxesByBulletId.ContainsKey(magDirectBulletId));
+        Assert.True(catalog.AmmoBoxesByBulletId.ContainsKey(magNodeBulletId));
+        Assert.True(catalog.LooseItemsByItemId.TryGetValue(uglNodeShellId, out ResolvedLooseItem? resolvedUgl));
+        Assert.Equal(LooseItemCategory.UGL, resolvedUgl.Category);
+
+        Assert.Contains(unlootableChamberBulletId, catalog.RejectedAmmoIds);
+        Assert.Contains(unlootableMagBulletId, catalog.RejectedAmmoIds);
+    }
+
+    private sealed class ThrowingCatalogStub(
+        CuratedCatalog curated,
+        IReadOnlyList<ResolvedAmmoBox> boxes,
+        bool throwOnCuratedCatalog) : IAmmoCatalogService
+    {
+        public CuratedCatalog CuratedCatalog => throwOnCuratedCatalog
+            ? throw new InvalidOperationException("Simulated catalog failure")
+            : curated;
+        public IReadOnlyList<ResolvedAmmoBox> AmmoBoxes => boxes;
+        public IReadOnlyList<ResolvedLooseItem> LooseItems => [];
+        public System.Collections.Frozen.FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBoxId { get; } =
+            System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(boxes, static b => b.BoxMongoId);
+        public System.Collections.Frozen.FrozenDictionary<MongoId, ResolvedAmmoBox> AmmoBoxesByBulletId { get; } =
+            System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(boxes, static b => b.BulletId);
+        public System.Collections.Frozen.FrozenDictionary<MongoId, ResolvedLooseItem> LooseItemsByItemId =>
+            System.Collections.Frozen.FrozenDictionary<MongoId, ResolvedLooseItem>.Empty;
+        public IReadOnlySet<MongoId> PlayableAmmoIds => System.Collections.Frozen.FrozenSet<MongoId>.Empty;
+        public IReadOnlySet<MongoId> RejectedAmmoIds => System.Collections.Frozen.FrozenSet<MongoId>.Empty;
+        public CatalogHydrationDelta HydrateOrCatchUp() => new(0, 0, boxes.Count, 0);
+        public int RefreshStatsAtPostLoad() => 0;
+    }
 }

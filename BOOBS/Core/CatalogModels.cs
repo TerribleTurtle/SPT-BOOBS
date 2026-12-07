@@ -474,7 +474,7 @@ public static class CuratedCatalogLoader
 
         string trimmed = raw.Trim();
         char first = trimmed[0];
-        if (char.IsAsciiDigit(first) || first is '+' or '-')
+        if (char.IsAsciiDigit(first) || first is '+' or '-' || trimmed.Contains(',', StringComparison.Ordinal))
         {
             return false;
         }

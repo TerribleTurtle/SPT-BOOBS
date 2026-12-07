@@ -495,29 +495,31 @@ public sealed class BoobsLatePlugin : IOnLoad
         List<string> ordered = [];
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
 
-        void AddIfNew(string candidate)
+        void AddIfLoaded(string candidate)
         {
-            if (!string.IsNullOrWhiteSpace(candidate) && seen.Add(candidate))
+            if (!string.IsNullOrWhiteSpace(candidate)
+                && loadedMapSlugs.Contains(candidate)
+                && seen.Add(candidate))
             {
                 ordered.Add(candidate);
             }
         }
 
-        AddIfNew("factory");
-        AddIfNew("labs");
+        AddIfLoaded("factory");
+        AddIfLoaded("labs");
         foreach (string friendly in MapSlugResolver.PlayableLocationIdToFriendlySlug.Values.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase))
         {
-            AddIfNew(friendly);
+            AddIfLoaded(friendly);
         }
 
         foreach (string rawId in MapSlugResolver.PlayableLocationIdToFriendlySlug.Keys.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase))
         {
-            AddIfNew(rawId);
+            AddIfLoaded(rawId);
         }
 
         foreach (string loaded in loadedMapSlugs.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase))
         {
-            AddIfNew(loaded);
+            AddIfLoaded(loaded);
         }
 
         return ordered;

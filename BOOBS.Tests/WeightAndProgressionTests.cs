@@ -896,14 +896,18 @@ public sealed class WeightAndProgressionTests
             CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
         tracker.SetClockForTest(() => now);
 
-        // 1. Duplicate create + host self-join idempotency on same serverId preserves existing guests
+        // 1. Host self-join on same serverId preserves existing guests, while re-creating same serverId evicts stale guests
         await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-1\"}", hostA, "ok", CancellationToken.None);
         await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-1\"}", guest1, "ok", CancellationToken.None);
         Assert.Equal(19, tracker.GetCurrentPartyLevel()); // mean(10, 28) = 19
 
         now = now.AddSeconds(15);
-        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"SRV-1\"}", hostA, "ok", CancellationToken.None);
         await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-1\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"SRV-1\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(10, tracker.GetCurrentPartyLevel()); // stale guest1 evicted on fresh /fika/raid/create
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-1\"}", guest1, "ok", CancellationToken.None);
         Assert.Equal(19, tracker.GetCurrentPartyLevel());
 
         // 2. Crashed-lobby host raid-switch via FikaRaidCreateRoute:
@@ -976,16 +980,25 @@ public sealed class WeightAndProgressionTests
         await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-crashed\"}", guest1, "ok", CancellationToken.None);
         Assert.Equal(19, tracker.GetCurrentPartyLevel());
 
-        // soloC enters solo mode, then hostA switches from crashed FIKA host to solo raid -> evicts srv-crashed (preserving srv-keep!)
+        // soloC enters solo mode, then active FIKA hostA fires /client/match/local/start -> preserves srv-crashed (19)!
         now = now.AddMinutes(1);
         await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloC, "ok", CancellationToken.None);
         Assert.Equal(42, tracker.GetCurrentPartyLevel());
 
         now = now.AddMinutes(1);
         await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        // Ending hostA's FIKA raid evicts srv-crashed and restores surviving srv-keep (35);
+        // hostA can then start and end a solo raid (10) and still restore srv-keep (35).
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidEndRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(35, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", hostA, "ok", CancellationToken.None);
         Assert.Equal(10, tracker.GetCurrentPartyLevel());
 
-        // Ending hostA's solo raid restores surviving srv-keep (35), NOT newer srv-crashed (19/28)!
         now = now.AddMinutes(5);
         await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidEndRoute, "{}", hostA, "ok", CancellationToken.None);
         Assert.Equal(35, tracker.GetCurrentPartyLevel());
@@ -1003,6 +1016,95 @@ public sealed class WeightAndProgressionTests
         await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidEndRoute, "{}", soloC, "ok", CancellationToken.None);
         // With srv-orphan + guest1 pruned, mode is None and fallback averages recent starts (hostA=10, guest1=28, soloC=42 -> 80/3 = 27, NOT stuck on guest1=28)!
         Assert.Equal(27, tracker.GetCurrentPartyLevel());
+
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public async Task SessionLevelTracker_Wave1Fixes_SameServerRecreateEvictsStaleMembers_LocalStartPreservesFikaAcrossSolo_AndBackwardClockStepDoesNotWipe()
+    {
+        MongoId hostA = new("711111111111111111111111");
+        MongoId guest1 = new("722222222222222222222222");
+        MongoId soloC = new("733333333333333333333333");
+
+        Dictionary<MongoId, SptProfile> profiles = new()
+        {
+            [hostA] = CreateProfile("HostA", level: 10, MemberCategory.Default),
+            [guest1] = CreateProfile("Guest1", level: 30, MemberCategory.Default),
+            [soloC] = CreateProfile("SoloC", level: 44, MemberCategory.Default)
+        };
+
+        DateTimeOffset now = new(2026, 6, 10, 12, 0, 0, TimeSpan.Zero);
+        SessionLevelTracker tracker = new(
+            SptDatabaseLoader.CreateSptJsonUtil(),
+            () => profiles,
+            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+        tracker.SetClockForTest(() => now);
+
+        // 1. /fika/raid/create on the same resolvedServerId (explicit or defaulted to hostSession)
+        //    must evict stale squadmates from crashed raids immediately instead of letting them linger 6h.
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-reused\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-reused\"}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel()); // mean(10, 30) = 20
+
+        now = now.AddMinutes(10);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"SRV-REUSED\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(10, tracker.GetCurrentPartyLevel()); // guest1 evicted; only hostA (10) remains
+
+        // Omitted serverId (defaults to hostSession.ToString()) also evicts stale squadmates on re-create:
+        tracker.ResetForTest();
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(10, tracker.GetCurrentPartyLevel());
+
+        // 2. /client/match/local/start from an active FIKA host or member preserves their FIKA lobby
+        //    even after another player's solo raid flipped _mode to RaidMode.Solo.
+        tracker.ResetForTest();
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-live\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-live\"}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+
+        now = now.AddSeconds(30);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloC, "ok", CancellationToken.None);
+        Assert.Equal(44, tracker.GetCurrentPartyLevel());
+
+        now = now.AddSeconds(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel()); // FIKA squad srv-live preserved (NOT demoted to solo 10!)
+
+        // Also preserve when a FIKA guest fires /client/match/local/start after another player's solo start:
+        now = now.AddSeconds(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloC, "ok", CancellationToken.None);
+        Assert.Equal(44, tracker.GetCurrentPartyLevel());
+
+        now = now.AddSeconds(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+
+        // 3. Backward wall-clock (NTP) step must NOT wipe active FIKA squads, solo sessions, or recent game starts.
+        now = now.AddMinutes(-15); // NTP backward jump
+        Assert.Equal(20, tracker.GetCurrentPartyLevel());
+
+        // Active solo session also survives a backward clock step:
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloC, "ok", CancellationToken.None);
+        Assert.Equal(44, tracker.GetCurrentPartyLevel());
+        now = now.AddMinutes(-30);
+        Assert.Equal(44, tracker.GetCurrentPartyLevel());
+
+        // Recent game start fallback also survives a backward clock step:
+        tracker.ResetForTest();
+        now = new DateTimeOffset(2026, 6, 10, 14, 0, 0, TimeSpan.Zero);
+        await tracker.HandleStaticAsync(SessionLevelTracker.ClientGameStartRoute, "{}", guest1, "ok", CancellationToken.None);
+        now = now.AddHours(-2);
+        Assert.Equal(30, tracker.GetCurrentPartyLevel());
+
+        // Forward expiration (>6h past recorded timestamp) still prunes cleanly:
+        now = new DateTimeOffset(2026, 6, 10, 20, 1, 0, TimeSpan.Zero);
+        Assert.Null(tracker.GetCurrentPartyLevel());
 
         Assert.Empty(warnings);
     }

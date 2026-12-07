@@ -1234,7 +1234,10 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             CustomAmmoBoxService typoBoxes = new(typoCatalog, envTypo.TemplateTable, envTypo.LocaleTable, envTypo.LocaleService, envTypo.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
             LootWeightCalculator typoCalc = new(typoCatalog, typoBoxes);
             LooseLootTransformer typoTransformer = new(typoCfg, typoCalc, new StubSessionLevelTracker(24), envTypo.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
-            LocationTable typoLocations = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo")));
+            LocationTable typoLocations = CreateLocationTableWith(
+                ("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo")),
+                ("Factory4Day", "factory4_day", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo_factory")),
+                ("Sandbox", "sandbox", CreateSimpleAmmoBoxLooseLoot("sp_custom_typo_sandbox")));
 
             await new BoobsEarlyPlugin(typoCfg, typoCatalog, typoBoxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
             await new BoobsLatePlugin(typoCfg, typoCatalog, typoBoxes, typoCalc, typoTransformer, typoLocations, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture typoLateLogs)).OnLoadAsync(CancellationToken.None);
@@ -1278,6 +1281,53 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 Directory.Delete(typoModDir, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task BoobsLatePlugin_MapSuggestions_OnlySuggestLoadedMapsAndFactoryLabsOnlyWhenTargetsLoaded()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            ConfigVersion = 1,
+            Preset = "Balanced",
+            MapMultipliers = new Dictionary<string, double?>
+            {
+                ["factroy"] = 1.2,
+                ["lbas"] = 1.3,
+                ["cutoms"] = 1.4
+            }
+        });
+        StubConfigProvider cfg = new(settings);
+        AmmoCatalogService catalog = new(cfg, env.TemplateTable, RecordingLogger<AmmoCatalogService>.Create(out _));
+        CustomAmmoBoxService boxes = new(catalog, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, RecordingLogger<CustomAmmoBoxService>.Create(out _));
+        LootWeightCalculator calc = new(catalog, boxes);
+        LooseLootTransformer transformer = new(cfg, calc, new StubSessionLevelTracker(24), env.TemplateTable, RecordingLogger<LooseLootTransformer>.Create(out _));
+
+        await new BoobsEarlyPlugin(cfg, catalog, boxes, RecordingLogger<BoobsEarlyPlugin>.Create(out _)).OnLoadAsync(CancellationToken.None);
+
+        // 1. Only Bigmap (customs) loaded: 'cutoms' suggests 'customs', while 'factroy' and 'lbas' must NOT suggest unloaded 'factory'/'labs'.
+        LocationTable bigmapOnly = CreateLocationTableWith(("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_only_bigmap")));
+        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, bigmapOnly, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture bigmapLogs)).OnLoadAsync(CancellationToken.None);
+
+        Assert.Contains(bigmapLogs.Warnings, static w => w.Contains("'cutoms'", StringComparison.Ordinal)
+                                                         && w.Contains("did you mean 'customs'?", StringComparison.Ordinal));
+        Assert.Contains(bigmapLogs.Warnings, static w => w.Contains("'factroy'", StringComparison.Ordinal)
+                                                         && !w.Contains("did you mean 'factory'?", StringComparison.Ordinal));
+        Assert.Contains(bigmapLogs.Warnings, static w => w.Contains("'lbas'", StringComparison.Ordinal)
+                                                         && !w.Contains("did you mean 'labs'?", StringComparison.Ordinal));
+
+        // 2. When Factory4Day and Laboratory ARE loaded: 'factroy' suggests 'factory' and 'lbas' suggests 'labs'.
+        LocationTable withFactoryAndLabs = CreateLocationTableWith(
+            ("Bigmap", "bigmap", CreateSimpleAmmoBoxLooseLoot("sp_all_bigmap")),
+            ("Factory4Day", "factory4_day", CreateSimpleAmmoBoxLooseLoot("sp_all_factory")),
+            ("Laboratory", "laboratory", CreateSimpleAmmoBoxLooseLoot("sp_all_labs")));
+        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, withFactoryAndLabs, RecordingLogger<BoobsLatePlugin>.Create(out LogCapture allLogs)).OnLoadAsync(CancellationToken.None);
+
+        Assert.Contains(allLogs.Warnings, static w => w.Contains("'factroy'", StringComparison.Ordinal)
+                                                      && w.Contains("did you mean 'factory'?", StringComparison.Ordinal));
+        Assert.Contains(allLogs.Warnings, static w => w.Contains("'lbas'", StringComparison.Ordinal)
+                                                      && w.Contains("did you mean 'labs'?", StringComparison.Ordinal));
     }
 
     // =========================================================================

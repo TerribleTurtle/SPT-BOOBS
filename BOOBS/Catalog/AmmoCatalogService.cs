@@ -262,7 +262,8 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             }
 
             KeyValuePair<MongoId, TemplateItem>[] sortedItems = [.. items.OrderBy(static kv => kv.Key)];
-            List<(MongoId Id, TemplateItem Tpl, bool ExplicitlyIncluded)> uncuratedPlayableAmmo = [];
+            List<(MongoId Id, TemplateItem Tpl, bool ExplicitlyIncludedByBullet)> uncuratedPlayableAmmo = [];
+            bool hasIncludedItems = settings.IncludedItems.Count > 0;
 
             foreach (var (id, tpl) in sortedItems)
             {
@@ -271,8 +272,13 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     continue;
                 }
 
-                bool explicitlyIncluded = settings.IncludedItems.Contains(id);
-                bool eligible = explicitlyIncluded
+                bool explicitlyIncludedByBullet = hasIncludedItems && settings.IncludedItems.Contains(id);
+                bool explicitlyIncludedByBox = !explicitlyIncludedByBullet
+                    && hasIncludedItems
+                    && !IsLooseAmmoCaliberOrLauncherOnly(id, tpl, standardGunAmmo, launcherAmmo)
+                    && settings.IncludedItems.Contains(_idGenerator.PeekBoxId(id, items));
+                bool eligible = explicitlyIncludedByBullet
+                    || explicitlyIncludedByBox
                     || IsAutoEligiblePlayableAmmo(id, tpl, handbookPrices, standardGunAmmo, launcherAmmo);
 
                 if (!eligible)
@@ -297,16 +303,16 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     continue;
                 }
 
-                uncuratedPlayableAmmo.Add((id, tpl, explicitlyIncluded));
+                uncuratedPlayableAmmo.Add((id, tpl, explicitlyIncludedByBullet));
             }
 
             // 4. Route newly discovered playable AMMO to Flares, UGL, or boxed calibers.
-            foreach (var (bulletId, bulletTpl, explicitlyIncluded) in uncuratedPlayableAmmo)
+            foreach (var (bulletId, bulletTpl, explicitlyIncludedByBullet) in uncuratedPlayableAmmo)
             {
                 string rawCaliber = bulletTpl.Properties?.Caliber?.Trim() ?? string.Empty;
                 if (string.Equals(rawCaliber, "Caliber26x75", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (settings.EnableAutoDiscovery || explicitlyIncluded)
+                    if (settings.EnableAutoDiscovery || explicitlyIncludedByBullet)
                     {
                         AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.Flares));
                         newLoose++;
@@ -320,7 +326,7 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     || string.Equals(rawCaliber, "Caliber40mmRU", StringComparison.OrdinalIgnoreCase)
                     || isLauncherOnlyShell)
                 {
-                    if (settings.EnableAutoDiscovery || explicitlyIncluded)
+                    if (settings.EnableAutoDiscovery || explicitlyIncludedByBullet)
                     {
                         AddLooseItemLocked(BuildAutoLooseItem(bulletId, bulletTpl, LooseItemCategory.UGL));
                         newLoose++;
@@ -350,7 +356,7 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                     _usedBoxKeys);
 
                 bool includeInActivePool = settings.EnableAutoDiscovery
-                    || explicitlyIncluded
+                    || explicitlyIncludedByBullet
                     || settings.IncludedItems.Contains(boxMongoId);
 
                 AddBoxLocked(
@@ -733,73 +739,120 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
                         continue;
                     }
 
-                    TemplateItemProperties? candProps = candidateTpl.Properties;
-                    if (candProps?.Unlootable == true)
+                    if (TemplateTraversal.IsNode(candidateTpl))
                     {
+                        if (!TryEnterAttachmentAtDepth(ctx.VisitedModMinDepth, (candidateId, isLauncherWeapon, isShotgunWeapon), depth))
+                        {
+                            continue;
+                        }
+
+                        foreach (MongoId descendantId in ctx.Traversal.GetConcreteDescendantsOf(candidateId))
+                        {
+                            if (ctx.Items.TryGetValue(descendantId, out TemplateItem? descTpl))
+                            {
+                                ProcessWeaponSlotCandidate(
+                                    descendantId,
+                                    descTpl,
+                                    in ctx,
+                                    isLauncherWeapon,
+                                    isShotgunWeapon,
+                                    depth,
+                                    targetAmmoSet,
+                                    classAmmoSet);
+                            }
+                        }
+
                         continue;
                     }
 
-                    if (ctx.Traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.MagazineBaseclassId))
-                    {
-                        if (ctx.CompatibleMagazines.TryGetValue(candidateId, out bool existingLauncherOnly))
-                        {
-                            ctx.CompatibleMagazines[candidateId] = existingLauncherOnly && isLauncherWeapon;
-                        }
-                        else
-                        {
-                            ctx.CompatibleMagazines[candidateId] = isLauncherWeapon;
-                        }
-
-                        if (!isLauncherWeapon)
-                        {
-                            if (isShotgunWeapon)
-                            {
-                                ctx.ShotgunMagazines.Add(candidateId);
-                            }
-                            else
-                            {
-                                ctx.NonShotgunMagazines.Add(candidateId);
-                            }
-                        }
-                    }
-                    else if (ctx.Traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, LauncherModBaseclassId))
-                    {
-                        ctx.CompatibleLauncherMods.Add(candidateId);
-                        if (depth < MaxWeaponSlotTraversalDepth
-                            && candProps?.Slots != null
-                            && TryEnterAttachmentAtDepth(ctx.VisitedModMinDepth, (candidateId, true, false), depth))
-                        {
-                            WalkWeaponAttachmentSlots(
-                                candProps.Slots,
-                                in ctx,
-                                isLauncherWeapon: true,
-                                isShotgunWeapon: false,
-                                depth: depth + 1);
-                        }
-                    }
-                    else if (ctx.Traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
-                    {
-                        targetAmmoSet.Add(candidateId);
-                        classAmmoSet?.Add(candidateId);
-                    }
-                    else
-                    {
-                        CollectSlotFilterAmmo(candProps?.Chambers, ctx.Items, ctx.Traversal, targetAmmoSet, classAmmoSet);
-                        CollectSlotFilterAmmo(candProps?.Cartridges, ctx.Items, ctx.Traversal, targetAmmoSet, classAmmoSet);
-
-                        if (depth < MaxWeaponSlotTraversalDepth
-                            && candProps?.Slots != null
-                            && TryEnterAttachmentAtDepth(ctx.VisitedModMinDepth, (candidateId, isLauncherWeapon, isShotgunWeapon), depth))
-                        {
-                            WalkWeaponAttachmentSlots(
-                                candProps.Slots,
-                                in ctx,
-                                isLauncherWeapon,
-                                isShotgunWeapon,
-                                depth: depth + 1);
-                        }
-                    }
+                    ProcessWeaponSlotCandidate(
+                        candidateId,
+                        candidateTpl,
+                        in ctx,
+                        isLauncherWeapon,
+                        isShotgunWeapon,
+                        depth,
+                        targetAmmoSet,
+                        classAmmoSet);
                 }
+            }
+        }
+    }
+
+    private static void ProcessWeaponSlotCandidate(
+        MongoId candidateId,
+        TemplateItem candidateTpl,
+        in WeaponSlotWalkContext ctx,
+        bool isLauncherWeapon,
+        bool isShotgunWeapon,
+        int depth,
+        HashSet<MongoId> targetAmmoSet,
+        HashSet<MongoId>? classAmmoSet)
+    {
+        TemplateItemProperties? candProps = candidateTpl.Properties;
+        if (candProps?.Unlootable == true || candProps?.IsStationaryWeapon == true)
+        {
+            return;
+        }
+
+        if (ctx.Traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.MagazineBaseclassId))
+        {
+            if (ctx.CompatibleMagazines.TryGetValue(candidateId, out bool existingLauncherOnly))
+            {
+                ctx.CompatibleMagazines[candidateId] = existingLauncherOnly && isLauncherWeapon;
+            }
+            else
+            {
+                ctx.CompatibleMagazines[candidateId] = isLauncherWeapon;
+            }
+
+            if (!isLauncherWeapon)
+            {
+                if (isShotgunWeapon)
+                {
+                    ctx.ShotgunMagazines.Add(candidateId);
+                }
+                else
+                {
+                    ctx.NonShotgunMagazines.Add(candidateId);
+                }
+            }
+        }
+        else if (ctx.Traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, LauncherModBaseclassId))
+        {
+            ctx.CompatibleLauncherMods.Add(candidateId);
+            if (depth < MaxWeaponSlotTraversalDepth
+                && candProps?.Slots != null
+                && TryEnterAttachmentAtDepth(ctx.VisitedModMinDepth, (candidateId, true, false), depth))
+            {
+                WalkWeaponAttachmentSlots(
+                    candProps.Slots,
+                    in ctx,
+                    isLauncherWeapon: true,
+                    isShotgunWeapon: false,
+                    depth: depth + 1);
+            }
+        }
+        else if (ctx.Traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
+        {
+            targetAmmoSet.Add(candidateId);
+            classAmmoSet?.Add(candidateId);
+        }
+        else
+        {
+            CollectSlotFilterAmmo(candProps?.Chambers, ctx.Items, ctx.Traversal, targetAmmoSet, classAmmoSet);
+            CollectSlotFilterAmmo(candProps?.Cartridges, ctx.Items, ctx.Traversal, targetAmmoSet, classAmmoSet);
+
+            if (depth < MaxWeaponSlotTraversalDepth
+                && candProps?.Slots != null
+                && TryEnterAttachmentAtDepth(ctx.VisitedModMinDepth, (candidateId, isLauncherWeapon, isShotgunWeapon), depth))
+            {
+                WalkWeaponAttachmentSlots(
+                    candProps.Slots,
+                    in ctx,
+                    isLauncherWeapon,
+                    isShotgunWeapon,
+                    depth: depth + 1);
             }
         }
     }
@@ -847,16 +900,55 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
 
                 foreach (MongoId candidateId in filter.Filter)
                 {
-                    if (items.TryGetValue(candidateId, out TemplateItem? candidateTpl)
-                        && traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
+                    if (!items.TryGetValue(candidateId, out TemplateItem? candidateTpl))
                     {
-                        targetAmmoSet.Add(candidateId);
-                        secondaryAmmoSet?.Add(candidateId);
-                        tertiaryAmmoSet?.Add(candidateId);
+                        continue;
+                    }
+
+                    if (traversal.IsConcreteItemDescendantOf(candidateId, candidateTpl, BoobsConstants.AmmoBaseclassId))
+                    {
+                        AddAmmoToSets(candidateId, targetAmmoSet, secondaryAmmoSet, tertiaryAmmoSet);
+                        continue;
+                    }
+
+                    if (TemplateTraversal.IsNode(candidateTpl))
+                    {
+                        foreach (MongoId descendantId in traversal.GetConcreteDescendantsOf(candidateId))
+                        {
+                            if (items.TryGetValue(descendantId, out TemplateItem? descTpl)
+                                && traversal.IsConcreteItemDescendantOf(descendantId, descTpl, BoobsConstants.AmmoBaseclassId))
+                            {
+                                AddAmmoToSets(descendantId, targetAmmoSet, secondaryAmmoSet, tertiaryAmmoSet);
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private static void AddAmmoToSets(
+        MongoId ammoId,
+        HashSet<MongoId> targetAmmoSet,
+        HashSet<MongoId>? secondaryAmmoSet,
+        HashSet<MongoId>? tertiaryAmmoSet)
+    {
+        targetAmmoSet.Add(ammoId);
+        secondaryAmmoSet?.Add(ammoId);
+        tertiaryAmmoSet?.Add(ammoId);
+    }
+
+    private static bool IsLooseAmmoCaliberOrLauncherOnly(
+        MongoId bulletId,
+        TemplateItem bulletTpl,
+        HashSet<MongoId> standardGunAmmo,
+        HashSet<MongoId> launcherAmmo)
+    {
+        string rawCaliber = bulletTpl.Properties?.Caliber?.Trim() ?? string.Empty;
+        return string.Equals(rawCaliber, "Caliber26x75", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(rawCaliber, "Caliber40x46", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(rawCaliber, "Caliber40mmRU", StringComparison.OrdinalIgnoreCase)
+            || (launcherAmmo.Contains(bulletId) && !standardGunAmmo.Contains(bulletId));
     }
 
     private static CuratedBulletBaseline CaptureCuratedBulletBaseline(

@@ -561,11 +561,6 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
         }
 
         int topSpan = maxLevel - fullLevel;
-        if (topSpan <= 0)
-        {
-            return BoobsConstants.NeutralMultiplier;
-        }
-
         double topT = (clamped - fullLevel) / (double)topSpan;
         return BoobsConstants.NeutralMultiplier + (topT * (atMax - BoobsConstants.NeutralMultiplier));
     }

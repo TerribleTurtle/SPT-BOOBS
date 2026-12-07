@@ -174,185 +174,199 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
     {
         lock (_sync)
         {
-            IReadOnlyList<ResolvedAmmoBox> desiredBoxes = _catalogService.AllTemplateAmmoBoxes;
-            if (desiredBoxes.Count == 0)
-            {
-                PublishRegistrationStateLocked(forcePublish: !_state.HasRunRegistration);
-                return new BoxRegistrationSummary(0, _registeredIds.Count);
-            }
-
-            List<ResolvedAmmoBox> pending = [];
-            foreach (ResolvedAmmoBox box in desiredBoxes)
-            {
-                if (!_attemptedIds.Contains(box.BoxMongoId))
-                {
-                    pending.Add(box);
-                }
-            }
-
-            if (pending.Count == 0)
-            {
-                PublishRegistrationStateLocked(forcePublish: !_state.HasRunRegistration);
-                return new BoxRegistrationSummary(0, _registeredIds.Count);
-            }
-
-            if (_customItemService.ProfilesLoaded)
-            {
-                PublishRegistrationStateLocked(forcePublish: !_state.HasRunRegistration);
-                _logger.Error(
-                    $"[{BoobsConstants.ModName}] Cannot register {pending.Count} custom ammo box(es) because CustomItemService.ProfilesLoaded is already true.");
-                return new BoxRegistrationSummary(0, _registeredIds.Count);
-            }
-
-            Dictionary<MongoId, TemplateItem> items = _templateTable.Items;
-            TemplateTraversal traversal = new(items);
-            var (donorsByBullet, donorsByCaliber, fallbackDonorId) = SnapshotAvailableDonors(items, traversal);
-            if (fallbackDonorId.IsEmpty)
-            {
-                PublishRegistrationStateLocked(forcePublish: !_state.HasRunRegistration);
-                _logger.Error(
-                    $"[{BoobsConstants.ModName}] No AMMO_BOX donor template was found in TemplateTable.Items; skipping custom box registration.");
-                return new BoxRegistrationSummary(0, _registeredIds.Count);
-            }
-
-            (Dictionary<string, string>? englishLocales, Dictionary<string, Dictionary<string, string>?> localeDbsByKey, List<string> globalOnlyLocaleKeys) =
-                SnapshotGlobalLocales();
-            CuratedCatalog curatedCatalog = _catalogService.CuratedCatalog;
-            BoxTypeDefinition defaultBoxType = curatedCatalog.BoxTypes["Default"];
-
-            List<(string BoxId, Dictionary<string, LocaleDetails> AllLocales, LocaleDetails EnglishFallback)>? globalOnlyRegistered =
-                globalOnlyLocaleKeys.Count > 0 && _localeTable?.Global != null
-                    ? []
-                    : null;
-
             int newlyRegistered = 0;
-            foreach (ResolvedAmmoBox box in pending)
+            try
             {
-                if (items.ContainsKey(box.BoxMongoId))
+                IReadOnlyList<ResolvedAmmoBox> desiredBoxes = _catalogService.AllTemplateAmmoBoxes;
+                if (desiredBoxes.Count == 0)
                 {
-                    _attemptedIds.Add(box.BoxMongoId);
-                    _logger.Warning(
-                        $"[{BoobsConstants.ModName}] Custom ammo box ID '{box.BoxMongoId}' for '{box.Key}' already exists in TemplateTable.Items; skipping duplicate registration.");
-                    continue;
+                    return new BoxRegistrationSummary(0, _registeredIds.Count);
                 }
 
-                BoxTypeDefinition boxTypeDef = curatedCatalog.BoxTypes.GetValueOrDefault(box.BoxType, defaultBoxType);
-                var (donorId, matchKind, prefabPath, prefabRcid, slotProto, resolvedWidth, resolvedHeight) = SelectBestDonor(
-                    box,
-                    boxTypeDef,
-                    donorsByBullet,
-                    donorsByCaliber,
-                    fallbackDonorId);
-
-                items.TryGetValue(box.BulletId, out TemplateItem? bulletTpl);
-                LocaleDetails englishLocaleDetails = BuildBoxLocaleDetails(
-                    box,
-                    bulletTpl,
-                    englishLocales,
-                    englishLocales,
-                    isEnglishLocale: true);
-                Dictionary<string, LocaleDetails> allLocales = BuildAllLocaleDetails(
-                    box,
-                    bulletTpl,
-                    englishLocales,
-                    englishLocaleDetails,
-                    localeDbsByKey);
-
-                SlotFilter freshFilter = new()
+                List<ResolvedAmmoBox> pending = [];
+                foreach (ResolvedAmmoBox box in desiredBoxes)
                 {
-                    Filter = [box.BulletId]
-                };
-
-                StackSlot freshStackSlot = new()
-                {
-                    Id = ComputeDeterministicSlotId(box.BoxMongoId),
-                    Name = "cartridges",
-                    Parent = box.BoxMongoId.ToString(),
-                    MaxCount = box.BulletCount,
-                    Prototype = slotProto,
-                    Properties = new StackSlotProperties
+                    if (!_attemptedIds.Contains(box.BoxMongoId))
                     {
-                        Filters = new List<SlotFilter> { freshFilter }
+                        pending.Add(box);
                     }
-                };
-
-                Prefab freshPrefab = new()
-                {
-                    Path = prefabPath,
-                    Rcid = prefabRcid
-                };
-
-                TemplateItemProperties overrides = new()
-                {
-                    Name = box.Key,
-                    ShortName = englishLocaleDetails.ShortName,
-                    Description = englishLocaleDetails.Description,
-                    Width = resolvedWidth,
-                    Height = resolvedHeight,
-                    StackMaxSize = 1,
-                    CanSellOnRagfair = false,
-                    ExaminedByDefault = true,
-                    Unlootable = false,
-                    QuestItem = false,
-                    Prefab = freshPrefab,
-                    StackSlots = new List<StackSlot> { freshStackSlot }
-                };
-
-                NewItemFromCloneDetails cloneDetails = new()
-                {
-                    ItemTplToClone = donorId,
-                    ParentId = BoobsConstants.AmmoBoxBaseclassId,
-                    NewId = box.BoxMongoId,
-                    NewItemName = box.Key,
-                    AddToHandbook = true,
-                    HandbookParentId = AmmoPacksHandbookParentId,
-                    HandbookPriceRoubles = BoobsConstants.CustomBoxHandbookPriceRoubles,
-                    AddToFleaPriceDb = false,
-                    FleaPriceRoubles = null,
-                    AddToWeaponShelf = false,
-                    Locales = allLocales,
-                    OverrideProperties = overrides
-                };
-
-                CreateItemResult result = _customItemService.CreateItemFromClone(
-                    cloneDetails,
-                    typeof(CustomAmmoBoxService).Assembly);
-
-                if (!result.Success)
-                {
-                    _attemptedIds.Add(box.BoxMongoId);
-                    string errJoined = result.Errors is { Count: > 0 }
-                        ? string.Join("; ", result.Errors)
-                        : "unknown error";
-                    _logger.Warning(
-                        $"[{BoobsConstants.ModName}] Failed registering custom box '{box.Key}' ({box.BoxMongoId}): {errJoined}");
-                    continue;
                 }
 
-                globalOnlyRegistered?.Add((box.BoxMongoId.ToString(), allLocales, englishLocaleDetails));
+                if (pending.Count == 0)
+                {
+                    return new BoxRegistrationSummary(0, _registeredIds.Count);
+                }
 
-                _attemptedIds.Add(box.BoxMongoId);
-                _registeredIds.Add(box.BoxMongoId);
-                _recordsById[box.BoxMongoId] = new RegisteredBoxRecord(
-                    BoxMongoId: box.BoxMongoId,
-                    BulletId: box.BulletId,
-                    DonorTemplateId: donorId,
-                    MatchKind: matchKind,
-                    PrefabPath: prefabPath,
-                    Width: resolvedWidth,
-                    Height: resolvedHeight,
-                    BulletCount: box.BulletCount);
-                newlyRegistered++;
+                if (_customItemService.ProfilesLoaded)
+                {
+                    _logger.Error(
+                        $"[{BoobsConstants.ModName}] Cannot register {pending.Count} custom ammo box(es) because CustomItemService.ProfilesLoaded is already true.");
+                    return new BoxRegistrationSummary(0, _registeredIds.Count);
+                }
+
+                Dictionary<MongoId, TemplateItem> items = _templateTable.Items;
+                TemplateTraversal traversal = new(items);
+                var (donorsByBullet, donorsByCaliber, fallbackDonorId) = SnapshotAvailableDonors(items, traversal);
+                if (fallbackDonorId.IsEmpty)
+                {
+                    _logger.Error(
+                        $"[{BoobsConstants.ModName}] No AMMO_BOX donor template was found in TemplateTable.Items; skipping custom box registration.");
+                    return new BoxRegistrationSummary(0, _registeredIds.Count);
+                }
+
+                (Dictionary<string, string>? englishLocales, Dictionary<string, Dictionary<string, string>?> localeDbsByKey, List<string> globalOnlyLocaleKeys) =
+                    SnapshotGlobalLocales();
+                CuratedCatalog curatedCatalog = _catalogService.CuratedCatalog;
+                BoxTypeDefinition defaultBoxType = curatedCatalog.BoxTypes["Default"];
+
+                List<(string BoxId, Dictionary<string, LocaleDetails> AllLocales, LocaleDetails EnglishFallback)>? globalOnlyRegistered =
+                    globalOnlyLocaleKeys.Count > 0 && _localeTable?.Global != null
+                        ? []
+                        : null;
+
+                try
+                {
+                    foreach (ResolvedAmmoBox box in pending)
+                    {
+                        if (items.ContainsKey(box.BoxMongoId))
+                        {
+                            _attemptedIds.Add(box.BoxMongoId);
+                            _logger.Warning(
+                                $"[{BoobsConstants.ModName}] Custom ammo box ID '{box.BoxMongoId}' for '{box.Key}' already exists in TemplateTable.Items; skipping duplicate registration.");
+                            continue;
+                        }
+
+                        BoxTypeDefinition boxTypeDef = curatedCatalog.BoxTypes.GetValueOrDefault(box.BoxType, defaultBoxType);
+                        var (donorId, matchKind, prefabPath, prefabRcid, slotProto, resolvedWidth, resolvedHeight) = SelectBestDonor(
+                            box,
+                            boxTypeDef,
+                            donorsByBullet,
+                            donorsByCaliber,
+                            fallbackDonorId);
+
+                        items.TryGetValue(box.BulletId, out TemplateItem? bulletTpl);
+                        LocaleDetails englishLocaleDetails = BuildBoxLocaleDetails(
+                            box,
+                            bulletTpl,
+                            englishLocales,
+                            englishLocales,
+                            isEnglishLocale: true);
+                        Dictionary<string, LocaleDetails> allLocales = BuildAllLocaleDetails(
+                            box,
+                            bulletTpl,
+                            englishLocales,
+                            englishLocaleDetails,
+                            localeDbsByKey);
+
+                        SlotFilter freshFilter = new()
+                        {
+                            Filter = [box.BulletId]
+                        };
+
+                        StackSlot freshStackSlot = new()
+                        {
+                            Id = ComputeDeterministicSlotId(box.BoxMongoId),
+                            Name = "cartridges",
+                            Parent = box.BoxMongoId.ToString(),
+                            MaxCount = box.BulletCount,
+                            Prototype = slotProto,
+                            Properties = new StackSlotProperties
+                            {
+                                Filters = new List<SlotFilter> { freshFilter }
+                            }
+                        };
+
+                        Prefab freshPrefab = new()
+                        {
+                            Path = prefabPath,
+                            Rcid = prefabRcid
+                        };
+
+                        TemplateItemProperties overrides = new()
+                        {
+                            Name = box.Key,
+                            ShortName = englishLocaleDetails.ShortName,
+                            Description = englishLocaleDetails.Description,
+                            Width = resolvedWidth,
+                            Height = resolvedHeight,
+                            StackMaxSize = 1,
+                            CanSellOnRagfair = false,
+                            ExaminedByDefault = true,
+                            Unlootable = false,
+                            QuestItem = false,
+                            Prefab = freshPrefab,
+                            StackSlots = new List<StackSlot> { freshStackSlot }
+                        };
+
+                        NewItemFromCloneDetails cloneDetails = new()
+                        {
+                            ItemTplToClone = donorId,
+                            ParentId = BoobsConstants.AmmoBoxBaseclassId,
+                            NewId = box.BoxMongoId,
+                            NewItemName = box.Key,
+                            AddToHandbook = true,
+                            HandbookParentId = AmmoPacksHandbookParentId,
+                            HandbookPriceRoubles = BoobsConstants.CustomBoxHandbookPriceRoubles,
+                            AddToFleaPriceDb = false,
+                            FleaPriceRoubles = null,
+                            AddToWeaponShelf = false,
+                            Locales = allLocales,
+                            OverrideProperties = overrides
+                        };
+
+                        CreateItemResult result = _customItemService.CreateItemFromClone(
+                            cloneDetails,
+                            typeof(CustomAmmoBoxService).Assembly);
+
+                        if (!result.Success)
+                        {
+                            _attemptedIds.Add(box.BoxMongoId);
+                            string errJoined = result.Errors is { Count: > 0 }
+                                ? string.Join("; ", result.Errors)
+                                : "unknown error";
+                            _logger.Warning(
+                                $"[{BoobsConstants.ModName}] Failed registering custom box '{box.Key}' ({box.BoxMongoId}): {errJoined}");
+                            continue;
+                        }
+
+                        globalOnlyRegistered?.Add((box.BoxMongoId.ToString(), allLocales, englishLocaleDetails));
+
+                        _attemptedIds.Add(box.BoxMongoId);
+                        _registeredIds.Add(box.BoxMongoId);
+                        _recordsById[box.BoxMongoId] = new RegisteredBoxRecord(
+                            BoxMongoId: box.BoxMongoId,
+                            BulletId: box.BulletId,
+                            DonorTemplateId: donorId,
+                            MatchKind: matchKind,
+                            PrefabPath: prefabPath,
+                            Width: resolvedWidth,
+                            Height: resolvedHeight,
+                            BulletCount: box.BulletCount);
+                        newlyRegistered++;
+                    }
+                }
+                finally
+                {
+                    if (globalOnlyRegistered is { Count: > 0 })
+                    {
+                        try
+                        {
+                            AttachGlobalOnlyLocaleTransformers(globalOnlyRegistered, globalOnlyLocaleKeys);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.Warning(
+                                $"[{BoobsConstants.ModName}] Failed attaching global-only locale transformers for registered custom boxes: {ex.Message}");
+                        }
+                    }
+                }
+
+                return new BoxRegistrationSummary(newlyRegistered, _registeredIds.Count);
             }
-
-            if (globalOnlyRegistered is { Count: > 0 })
+            finally
             {
-                AttachGlobalOnlyLocaleTransformers(globalOnlyRegistered, globalOnlyLocaleKeys);
+                PublishRegistrationStateLocked(forcePublish: newlyRegistered > 0 || !_state.HasRunRegistration);
             }
-
-            PublishRegistrationStateLocked(forcePublish: newlyRegistered > 0 || !_state.HasRunRegistration);
-
-            return new BoxRegistrationSummary(newlyRegistered, _registeredIds.Count);
         }
     }
 

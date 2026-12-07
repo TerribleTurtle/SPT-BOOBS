@@ -41,13 +41,32 @@ public sealed class DeterministicIdGenerator
             return existing;
         }
 
+        MongoId assigned = FindAvailableBoxId(bulletId, existingTemplates);
+        _assignedBoxIds.Add(assigned);
+        _assignedByBulletId[bulletId] = assigned;
+        return assigned;
+    }
+
+    public MongoId PeekBoxId(
+        MongoId bulletId,
+        IReadOnlyDictionary<MongoId, TemplateItem> existingTemplates)
+    {
+        ArgumentNullException.ThrowIfNull(existingTemplates);
+
+        return _assignedByBulletId.TryGetValue(bulletId, out MongoId existing)
+            ? existing
+            : FindAvailableBoxId(bulletId, existingTemplates);
+    }
+
+    private MongoId FindAvailableBoxId(
+        MongoId bulletId,
+        IReadOnlyDictionary<MongoId, TemplateItem> existingTemplates)
+    {
         for (int counter = 0; ; counter++)
         {
             MongoId candidate = ComputeHashId(bulletId, counter);
             if (!_assignedBoxIds.Contains(candidate) && !existingTemplates.ContainsKey(candidate))
             {
-                _assignedBoxIds.Add(candidate);
-                _assignedByBulletId[bulletId] = candidate;
                 return candidate;
             }
         }

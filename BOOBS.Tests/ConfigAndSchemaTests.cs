@@ -1805,6 +1805,230 @@ public sealed partial class ConfigAndSchemaTests
         Assert.Equal(["Crap", "PenMedium", "FleshMedium", "FleshHigh", "PenHigh", "Util"], shellKeys);
     }
 
+    [Fact]
+    public void CuratedCatalogLoader_RejectsCommaSeparatedEnumStringsInAmmoBoxesAndLooseItems()
+    {
+        string defaultCatalog = ConfigLoader.ReadEmbeddedText(BoobsConstants.EmbeddedDefaultCatalogResourceName);
+
+        // Comma-separated AmmoTier ("Crap, PenMedium" -> bitwise OR 0 | 3 = 3 == PenMedium in .NET Enum.TryParse)
+        string badAmmoTier = defaultCatalog.Replace("\"tier\": \"PenHigh\"", "\"tier\": \"Crap, PenMedium\"", StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => CuratedCatalogLoader.ParseAndValidate(badAmmoTier, "bad_ammo_tier.jsonc"));
+
+        // Comma-separated LooseItemCategory ("Grenades, Flares" -> 0 | 2 = 2 == Flares)
+        string badLooseCat = defaultCatalog.Replace("\"category\": \"Grenades\"", "\"category\": \"Grenades, Flares\"", StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => CuratedCatalogLoader.ParseAndValidate(badLooseCat, "bad_loose_cat.jsonc"));
+
+        // Comma-separated LooseItemTier ("Low, High" -> 0 | 2 = 2 == High)
+        string badLooseTier = defaultCatalog.Replace("\"tier\": \"Medium\"", "\"tier\": \"Low, High\"", StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => CuratedCatalogLoader.ParseAndValidate(badLooseTier, "bad_loose_tier.jsonc"));
+    }
+
+    [Fact]
+    public void ConfigLoader_BaseConfig_DeduplicatesMapAliasesAndPerFieldSalvagesInvalidFields()
+    {
+        string validInclId = "54527a984bdc2d4e668b4567";
+
+        // 1. Canonical map alias deduplication in config.jsonc WITHOUT any config.user.jsonc
+        using (TempDir dirAliases = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirAliases.Path, "config.jsonc"),
+                """
+                {
+                  "configVersion": 1,
+                  "enabled": true,
+                  "preset": "Balanced",
+                  "mapMultipliers": {
+                    "bigmap": 1.2,
+                    "customs": 1.8,
+                    "labs": 1.1,
+                    "laboratory": 1.9,
+                    "factory": 1.4,
+                    "factory4_day": 1.6,
+                    "factory_day": 2.1
+                  }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings resolved = ConfigLoader.Load(dirAliases.Path, logger);
+
+            Assert.Equal(4, resolved.MapMultipliers.Count);
+            Assert.Equal(1.8, MapSlugResolver.ResolveMapMultiplier("bigmap", resolved.MapMultipliers), precision: 9);
+            Assert.Equal(1.8, MapSlugResolver.ResolveMapMultiplier("customs", resolved.MapMultipliers), precision: 9);
+            Assert.Equal(1.9, MapSlugResolver.ResolveMapMultiplier("labs", resolved.MapMultipliers), precision: 9);
+            Assert.Equal(1.9, MapSlugResolver.ResolveMapMultiplier("laboratory", resolved.MapMultipliers), precision: 9);
+            Assert.Equal(2.1, MapSlugResolver.ResolveMapMultiplier("factory4_day", resolved.MapMultipliers), precision: 9);
+            Assert.Equal(1.4, MapSlugResolver.ResolveMapMultiplier("factory4_night", resolved.MapMultipliers), precision: 9);
+            Assert.DoesNotContain(recorder.Entries, static e => e.Level == "Warning");
+        }
+
+        // 2. Per-field salvage on config.jsonc drops only invalid-type fields while preserving valid siblings
+        using (TempDir dirSalvage = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dirSalvage.Path, "config.jsonc"),
+                $$"""
+                {
+                  "configVersion": 1,
+                  "enabled": "not-a-bool",
+                  "preset": "Custom",
+                  "spawnChanceMultiplier": null,
+                  "enableGrenades": false,
+                  "enableLevelScaling": 123,
+                  "mapMultipliers": {
+                    "customs": 1.75,
+                    "woods": "high"
+                  },
+                  "includedItems": ["{{validInclId}}", 999],
+                  "excludedItems": [false],
+                  "custom": {
+                    "enableLevelScaling": false,
+                    "baseSpawnChanceMultiplier": "bad",
+                    "levelCurve": {
+                      "minLevel": 1.5,
+                      "maxLevel": 52
+                    },
+                    "tierMultipliers": {
+                      "default": {
+                        "PenHigh": "bad",
+                        "PenVeryHigh": 0.22
+                      }
+                    }
+                  }
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            ResolvedSettings resolved = ConfigLoader.Load(dirSalvage.Path, logger);
+
+            // Valid siblings survived instead of whole-file Balanced fallback
+            Assert.Equal(PresetName.Custom, resolved.Preset);
+            Assert.False(resolved.EnableGrenades);
+            Assert.False(resolved.EnableLevelScaling);
+            Assert.Equal(1.75, resolved.MapMultipliers["customs"], precision: 9);
+            Assert.False(resolved.MapMultipliers.ContainsKey("woods"));
+            Assert.Contains(new MongoId(validInclId), (IReadOnlySet<MongoId>)resolved.IncludedItems);
+            Assert.Equal(52, resolved.LevelCurve.MaxLevel);
+            Assert.Equal(0.22, resolved.TierMultipliers.Default.PenVeryHigh, precision: 9);
+
+            // Invalid fields fell back cleanly to defaults
+            Assert.True(resolved.Enabled);
+            Assert.Equal(1.0, resolved.SpawnChanceMultiplier, precision: 9);
+            Assert.Empty(resolved.ExcludedItems);
+            Assert.Equal(1, resolved.LevelCurve.MinLevel);
+            Assert.Equal(BoobsConstants.BalancedPreset.TierMultipliers.Default.PenHigh, resolved.TierMultipliers.Default.PenHigh, precision: 9);
+
+            List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+            Assert.Contains(warnings, static w => w.Contains("enabled", StringComparison.Ordinal) && w.Contains("config.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("mapMultipliers.woods", StringComparison.Ordinal) && w.Contains("config.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("includedItems[1]", StringComparison.Ordinal) && w.Contains("config.jsonc", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("custom.levelCurve.minLevel", StringComparison.Ordinal) && w.Contains("config.jsonc", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void ConfigLoader_WarningAccuracy_UserSchemaRef_ListElementDropWording_AndCustomSection3MismatchOnly()
+    {
+        string validInclId = "54527a984bdc2d4e668b4567";
+
+        // 1. Unknown key in config.user.jsonc cites schemas/config.user.schema.json; config.jsonc cites schemas/config.schema.json
+        // 2. Partial list-element drop does NOT claim "keeping config.jsonc value"
+        using (TempDir dir = new())
+        {
+            File.WriteAllText(
+                Path.Combine(dir.Path, "config.jsonc"),
+                """
+                {
+                  "configVersion": 1,
+                  "enabled": true,
+                  "preset": "Balanced",
+                  "baseTypoKey": 1
+                }
+                """,
+                new UTF8Encoding(false));
+            File.WriteAllText(
+                Path.Combine(dir.Path, "config.user.jsonc"),
+                $$"""
+                {
+                  "userTypoKey": 2,
+                  "includedItems": ["{{validInclId}}", 999],
+                  "excludedItems": [false]
+                }
+                """,
+                new UTF8Encoding(false));
+
+            var (logger, recorder) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Load(dir.Path, logger);
+
+            List<string> warnings = [.. recorder.Entries.Where(static e => e.Level == "Warning").Select(static e => e.Message)];
+            Assert.Contains(warnings, static w => w.Contains("baseTypoKey", StringComparison.Ordinal)
+                                                  && w.Contains("schemas/config.schema.json", StringComparison.Ordinal));
+            Assert.Contains(warnings, static w => w.Contains("userTypoKey", StringComparison.Ordinal)
+                                                  && w.Contains("schemas/config.user.schema.json", StringComparison.Ordinal));
+
+            string partialListWarn = Assert.Single(warnings, static w => w.Contains("includedItems[1]", StringComparison.Ordinal));
+            Assert.DoesNotContain("keeping config.jsonc value", partialListWarn, StringComparison.Ordinal);
+
+            string allInvalidListWarn = Assert.Single(warnings, static w => w.Contains("excludedItems[0]", StringComparison.Ordinal));
+            Assert.Contains("keeping config.jsonc value", allInvalidListWarn, StringComparison.Ordinal);
+        }
+
+        // 3. LogCustomSection3Overrides warns ONLY when raw.Custom is non-null AND the matching custom.* field is set and differs
+        {
+            // raw.Custom == null -> no warning
+            var (loggerNull, recNull) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Resolve(new BoobsConfig { ConfigVersion = 1, Preset = "Custom", EnableLevelScaling = false, Custom = null }, loggerNull);
+            Assert.DoesNotContain(recNull.Entries, static e => e.Level == "Warning");
+
+            // raw.Custom has null matching fields -> no warning
+            var (loggerUnset, recUnset) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Resolve(
+                new BoobsConfig
+                {
+                    ConfigVersion = 1,
+                    Preset = "Custom",
+                    EnableLevelScaling = false,
+                    IncludeLooseAmmoSpawnpoints = true,
+                    Custom = new CustomPresetConfig { BaseSpawnChanceMultiplier = 1.2 }
+                },
+                loggerUnset);
+            Assert.DoesNotContain(recUnset.Entries, static e => e.Level == "Warning");
+
+            // raw.Custom has EQUAL matching values -> no warning
+            var (loggerSame, recSame) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Resolve(
+                new BoobsConfig
+                {
+                    ConfigVersion = 1,
+                    Preset = "Custom",
+                    EnableLevelScaling = false,
+                    IncludeLooseAmmoSpawnpoints = true,
+                    Custom = new CustomPresetConfig { EnableLevelScaling = false, IncludeLooseAmmoSpawnpoints = true }
+                },
+                loggerSame);
+            Assert.DoesNotContain(recSame.Entries, static e => e.Level == "Warning");
+
+            // Only one field differs -> warns ONLY for the differing field
+            var (loggerDiff, recDiff) = TestLoggerProxy.CreateRecording<ConfigProvider>();
+            _ = ConfigLoader.Resolve(
+                new BoobsConfig
+                {
+                    ConfigVersion = 1,
+                    Preset = "Custom",
+                    EnableLevelScaling = false,
+                    IncludeLooseAmmoSpawnpoints = true,
+                    Custom = new CustomPresetConfig { EnableLevelScaling = true, IncludeLooseAmmoSpawnpoints = true }
+                },
+                loggerDiff);
+            string diffWarn = Assert.Single(recDiff.Entries, static e => e.Level == "Warning").Message;
+            Assert.Contains("enableLevelScaling", diffWarn, StringComparison.Ordinal);
+            Assert.DoesNotContain("includeLooseAmmoSpawnpoints", diffWarn, StringComparison.Ordinal);
+        }
+    }
+
     // =========================================================================
     // HELPERS
     // =========================================================================

@@ -183,17 +183,15 @@ public static class ConfigLoader
             return LoadEmbeddedDefaultBase(out _);
         }
 
-        JsonObject baseObj;
-        BoobsConfig? parsed;
+        JsonObject parsedObj;
         try
         {
-            if (JsonNode.Parse(existingText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject parsedObj)
+            if (JsonNode.Parse(existingText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject obj)
             {
                 throw new JsonException("Expected a JSON object at config root.");
             }
 
-            baseObj = parsedObj;
-            parsed = baseObj.Deserialize<BoobsConfig>(JsoncOptions);
+            parsedObj = obj;
         }
         catch (Exception ex)
         {
@@ -202,15 +200,44 @@ public static class ConfigLoader
             return LoadEmbeddedDefaultBase(out _);
         }
 
-        if (parsed == null || parsed.ConfigVersion != BoobsConstants.CurrentConfigVersion)
+        if (!parsedObj.TryGetPropertyValue("configVersion", out JsonNode? verNode)
+            || !IsJsonInt32(verNode, out int verInt)
+            || verInt != BoobsConstants.CurrentConfigVersion)
         {
-            string verDesc = parsed?.ConfigVersion?.ToString(CultureInfo.InvariantCulture) ?? "missing";
+            string verDesc = verNode is null
+                ? (parsedObj.ContainsKey("configVersion") ? "null" : "missing")
+                : FormatJsonNodePreview(verNode);
             logger?.Warning(
                 $"[{BoobsConstants.ModName}] Unsupported or missing configVersion ({verDesc}, expected {BoobsConstants.CurrentConfigVersion}) in {BaseConfigFileName}; leaving file untouched and using default Balanced settings. Delete or rename {BaseConfigFileName} and restart the server to generate a fresh v{BoobsConstants.CurrentConfigVersion} file.");
             return LoadEmbeddedDefaultBase(out _);
         }
 
-        return (baseObj, parsed);
+        JsonObject baseObj = SanitizeConfigObject(
+            parsedObj,
+            scopeKey: "root",
+            fieldPrefix: string.Empty,
+            sourceFileName: BaseConfigFileName,
+            fallbackLabel: "default value",
+            logger: logger);
+
+        try
+        {
+            BoobsConfig? parsed = baseObj.Deserialize<BoobsConfig>(JsoncOptions);
+            if (parsed == null)
+            {
+                logger?.Warning(
+                    $"[{BoobsConstants.ModName}] Malformed or invalid {BaseConfigFileName} (deserialized to null); leaving file untouched and using default Balanced settings.");
+                return LoadEmbeddedDefaultBase(out _);
+            }
+
+            return (baseObj, parsed);
+        }
+        catch (Exception ex)
+        {
+            logger?.Warning(
+                $"[{BoobsConstants.ModName}] Malformed or invalid {BaseConfigFileName} ({FormatJsonParseError(ex)}); leaving file untouched and using default Balanced settings.");
+            return LoadEmbeddedDefaultBase(out _);
+        }
     }
 
     private static (JsonObject BaseObj, BoobsConfig BaseConfig) LoadEmbeddedDefaultBase(out string defaultText)
@@ -274,7 +301,13 @@ public static class ConfigLoader
             return (baseConfig, ConfigOverlayProvenance.Empty);
         }
 
-        JsonObject sanitizedUserObj = SanitizeUserOverlayObject(userObj, scopeKey: "root", fieldPrefix: string.Empty, logger);
+        JsonObject sanitizedUserObj = SanitizeConfigObject(
+            userObj,
+            scopeKey: "root",
+            fieldPrefix: string.Empty,
+            sourceFileName: UserConfigFileName,
+            fallbackLabel: $"{BaseConfigFileName} value",
+            logger: logger);
         if (!HasAnyEffectiveOverride(sanitizedUserObj))
         {
             return (baseConfig, ConfigOverlayProvenance.Empty);
@@ -547,7 +580,8 @@ public static class ConfigLoader
             raw.MapMultipliers,
             "mapMultipliers",
             provenance,
-            logger);
+            logger,
+            canonicalizeMapSlugs: true);
 
         FrozenDictionary<string, double> caliberMultipliers = ResolveNamedMultipliers(
             raw.CaliberMultipliers,
@@ -797,13 +831,18 @@ public static class ConfigLoader
         Dictionary<string, double?>? raw,
         string fieldLabel,
         ConfigOverlayProvenance provenance,
-        ISptLogger<ConfigProvider>? logger)
+        ISptLogger<ConfigProvider>? logger,
+        bool canonicalizeMapSlugs = false)
     {
         Dictionary<string, double> resolved = new(StringComparer.OrdinalIgnoreCase);
         if (raw is not { Count: > 0 })
         {
             return resolved.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         }
+
+        Dictionary<string, string>? storedKeyByCanonical = canonicalizeMapSlugs
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : null;
 
         foreach (var (rawKey, rawVal) in raw)
         {
@@ -815,6 +854,18 @@ public static class ConfigLoader
             }
 
             string key = rawKey.Trim();
+            string? canonicalKey = canonicalizeMapSlugs
+                ? MapSlugResolver.CanonicalizeMapSlug(key)
+                : null;
+
+            if (storedKeyByCanonical != null
+                && canonicalKey != null
+                && storedKeyByCanonical.TryGetValue(canonicalKey, out string? priorKey))
+            {
+                resolved.Remove(priorKey);
+                storedKeyByCanonical.Remove(canonicalKey);
+            }
+
             if (!rawVal.HasValue)
             {
                 resolved.Remove(key);
@@ -827,6 +878,11 @@ public static class ConfigLoader
                 $"{fieldLabel}.{key}",
                 provenance,
                 logger);
+
+            if (storedKeyByCanonical != null && canonicalKey != null)
+            {
+                storedKeyByCanonical[canonicalKey] = key;
+            }
         }
 
         return resolved.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
@@ -1040,14 +1096,16 @@ public static class ConfigLoader
         ConfigOverlayProvenance provenance,
         ISptLogger<ConfigProvider>? logger)
     {
-        if (logger == null)
+        if (logger == null || raw.Custom == null)
         {
             return;
         }
 
         List<string> baseOverrides = new(2);
         List<string> userOverrides = new(2);
-        if (raw.EnableLevelScaling.HasValue)
+        if (raw.EnableLevelScaling.HasValue
+            && raw.Custom.EnableLevelScaling.HasValue
+            && raw.EnableLevelScaling.Value != raw.Custom.EnableLevelScaling.Value)
         {
             if (provenance.IsFromOverlay("enableLevelScaling"))
             {
@@ -1059,7 +1117,9 @@ public static class ConfigLoader
             }
         }
 
-        if (raw.IncludeLooseAmmoSpawnpoints.HasValue)
+        if (raw.IncludeLooseAmmoSpawnpoints.HasValue
+            && raw.Custom.IncludeLooseAmmoSpawnpoints.HasValue
+            && raw.IncludeLooseAmmoSpawnpoints.Value != raw.Custom.IncludeLooseAmmoSpawnpoints.Value)
         {
             if (provenance.IsFromOverlay("includeLooseAmmoSpawnpoints"))
             {
@@ -1132,7 +1192,7 @@ public static class ConfigLoader
                 ? $"root {UserConfigFileName}"
                 : $"{UserConfigFileName} {scopeSuffix}";
             logger.Warning(
-                $"[{BoobsConstants.ModName}] Unrecognized setting(s) in {overlayScopeLabel}: [{string.Join(", ", overlayKeys)}]. Check spelling against schemas/config.schema.json.");
+                $"[{BoobsConstants.ModName}] Unrecognized setting(s) in {overlayScopeLabel}: [{string.Join(", ", overlayKeys)}]. Check spelling against schemas/config.user.schema.json.");
         }
     }
 
@@ -1329,10 +1389,12 @@ public static class ConfigLoader
         return false;
     }
 
-    private static JsonObject SanitizeUserOverlayObject(
+    private static JsonObject SanitizeConfigObject(
         JsonObject source,
         string scopeKey,
         string fieldPrefix,
+        string sourceFileName,
+        string fallbackLabel,
         ISptLogger<ConfigProvider>? logger)
     {
         JsonObject sanitized = [];
@@ -1364,7 +1426,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "boolean", logger);
+                        LogDroppedConfigField(fieldPath, value, "boolean", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1375,7 +1437,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "boolean or null", logger);
+                        LogDroppedConfigField(fieldPath, value, "boolean or null", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1386,7 +1448,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "string", logger);
+                        LogDroppedConfigField(fieldPath, value, "string", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1397,7 +1459,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "number", logger);
+                        LogDroppedConfigField(fieldPath, value, "number", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1408,7 +1470,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "number or null", logger);
+                        LogDroppedConfigField(fieldPath, value, "number or null", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1419,7 +1481,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "integer or null", logger);
+                        LogDroppedConfigField(fieldPath, value, "integer or null", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1440,7 +1502,7 @@ public static class ConfigLoader
                             }
                             else
                             {
-                                LogDroppedUserField(entryPath, entryVal, "number or null", logger);
+                                LogDroppedConfigField(entryPath, entryVal, "number or null", sourceFileName, fallbackLabel, logger);
                             }
                         }
 
@@ -1451,7 +1513,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "object or null", logger);
+                        LogDroppedConfigField(fieldPath, value, "object or null", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1463,6 +1525,7 @@ public static class ConfigLoader
                     else if (value is JsonArray listArr)
                     {
                         JsonArray sanitizedArr = [];
+                        List<(int Index, JsonNode? Item)>? invalidEntries = null;
                         for (int i = 0; i < listArr.Count; i++)
                         {
                             JsonNode? item = listArr[i];
@@ -1472,18 +1535,32 @@ public static class ConfigLoader
                             }
                             else
                             {
-                                LogDroppedUserField($"{fieldPath}[{i.ToString(CultureInfo.InvariantCulture)}]", item, "string", logger);
+                                invalidEntries ??= [];
+                                invalidEntries.Add((i, item));
                             }
                         }
 
-                        if (listArr.Count == 0 || sanitizedArr.Count > 0)
+                        bool keptArray = listArr.Count == 0 || sanitizedArr.Count > 0;
+                        if (invalidEntries != null)
+                        {
+                            string actionSuffix = keptArray
+                                ? "ignoring invalid entry."
+                                : $"ignoring invalid entry and keeping {fallbackLabel}.";
+                            foreach (var (index, badItem) in invalidEntries)
+                            {
+                                logger?.Warning(
+                                    $"[{BoobsConstants.ModName}] Invalid value for '{fieldPath}[{index.ToString(CultureInfo.InvariantCulture)}]' ({FormatJsonNodePreview(badItem)}, expected string) in {sourceFileName}; {actionSuffix}");
+                            }
+                        }
+
+                        if (keptArray)
                         {
                             sanitized[key] = sanitizedArr;
                         }
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "array of strings or null", logger);
+                        LogDroppedConfigField(fieldPath, value, "array of strings or null", sourceFileName, fallbackLabel, logger);
                     }
                     break;
 
@@ -1494,10 +1571,12 @@ public static class ConfigLoader
                     }
                     else if (value is JsonObject childObj)
                     {
-                        JsonObject sanitizedChild = SanitizeUserOverlayObject(
+                        JsonObject sanitizedChild = SanitizeConfigObject(
                             childObj,
                             scopeKey: spec.ChildScope!,
                             fieldPrefix: fieldPath,
+                            sourceFileName: sourceFileName,
+                            fallbackLabel: fallbackLabel,
                             logger: logger);
                         if (childObj.Count == 0 || sanitizedChild.Count > 0)
                         {
@@ -1506,7 +1585,7 @@ public static class ConfigLoader
                     }
                     else
                     {
-                        LogDroppedUserField(fieldPath, value, "object or null", logger);
+                        LogDroppedConfigField(fieldPath, value, "object or null", sourceFileName, fallbackLabel, logger);
                     }
                     break;
             }
@@ -1515,13 +1594,15 @@ public static class ConfigLoader
         return sanitized;
     }
 
-    private static void LogDroppedUserField(
+    private static void LogDroppedConfigField(
         string fieldPath,
         JsonNode? badValue,
         string expectedType,
+        string sourceFileName,
+        string fallbackLabel,
         ISptLogger<ConfigProvider>? logger) =>
         logger?.Warning(
-            $"[{BoobsConstants.ModName}] Invalid value for '{fieldPath}' ({FormatJsonNodePreview(badValue)}, expected {expectedType}) in {UserConfigFileName}; keeping {BaseConfigFileName} value.");
+            $"[{BoobsConstants.ModName}] Invalid value for '{fieldPath}' ({FormatJsonNodePreview(badValue)}, expected {expectedType}) in {sourceFileName}; keeping {fallbackLabel}.");
 
     private static string FormatJsonNodePreview(JsonNode? node)
     {
