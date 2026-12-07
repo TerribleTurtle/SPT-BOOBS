@@ -221,6 +221,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                         ? serverId.Trim()
                         : hostSession.ToString();
 
+                    EvictServersHostedByLocked(hostSession, exceptServerId: resolvedServerId);
                     _soloSession = null;
                     _mode = RaidMode.Fika;
                     _activeFikaServerId = resolvedServerId;
@@ -238,6 +239,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                         ? serverId.Trim()
                         : _activeFikaServerId;
 
+                    EvictServersHostedByLocked(memberSession, exceptServerId: resolvedServerId);
                     _soloSession = null;
                     _mode = RaidMode.Fika;
                     if (!string.IsNullOrWhiteSpace(resolvedServerId))
@@ -271,6 +273,7 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                         return;
                     }
 
+                    EvictServersHostedByLocked(sessionId);
                     _fikaMembers.Remove(sessionId);
                     _mode = RaidMode.Solo;
                     _soloSession = (sessionId, now);
@@ -437,28 +440,70 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                 && _fikaHostByServer.TryGetValue(targetServerId, out MongoId hostId)
                 && hostId == sessionId)
             {
-                _fikaHostByServer.Remove(targetServerId);
-                List<MongoId> toRemove = [];
-                foreach (var (memberId, entry) in _fikaMembers)
-                {
-                    if (string.Equals(entry.ServerId, targetServerId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        toRemove.Add(memberId);
-                    }
-                }
-
-                foreach (MongoId memberId in toRemove)
-                {
-                    _fikaMembers.Remove(memberId);
-                }
-
-                if (string.Equals(_activeFikaServerId, targetServerId, StringComparison.OrdinalIgnoreCase))
-                {
-                    _activeFikaServerId = null;
-                }
+                EvictFikaServerLocked(targetServerId);
             }
 
             ReconcileActiveFikaServerLocked();
+        }
+
+        private void EvictServersHostedByLocked(MongoId hostSession, string? exceptServerId = null)
+        {
+            if (_fikaHostByServer.Count == 0)
+            {
+                return;
+            }
+
+            List<string>? serversToEvict = null;
+            foreach (var (serverId, hostId) in _fikaHostByServer)
+            {
+                if (hostId == hostSession
+                    && (exceptServerId == null
+                        || !string.Equals(serverId, exceptServerId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    serversToEvict ??= [];
+                    serversToEvict.Add(serverId);
+                }
+            }
+
+            if (serversToEvict == null)
+            {
+                return;
+            }
+
+            foreach (string serverId in serversToEvict)
+            {
+                EvictFikaServerLocked(serverId);
+            }
+
+            ReconcileActiveFikaServerLocked();
+        }
+
+        private void EvictFikaServerLocked(string serverId)
+        {
+            _fikaHostByServer.Remove(serverId);
+
+            List<MongoId>? membersToRemove = null;
+            foreach (var (memberId, entry) in _fikaMembers)
+            {
+                if (string.Equals(entry.ServerId, serverId, StringComparison.OrdinalIgnoreCase))
+                {
+                    membersToRemove ??= [];
+                    membersToRemove.Add(memberId);
+                }
+            }
+
+            if (membersToRemove != null)
+            {
+                foreach (MongoId memberId in membersToRemove)
+                {
+                    _fikaMembers.Remove(memberId);
+                }
+            }
+
+            if (string.Equals(_activeFikaServerId, serverId, StringComparison.OrdinalIgnoreCase))
+            {
+                _activeFikaServerId = null;
+            }
         }
 
         private bool IsFikaHostLocked(MongoId sessionId)
@@ -563,6 +608,30 @@ public sealed class SessionLevelTracker : StaticRouter, ISessionLevelTracker
                     {
                         RemoveFikaMemberLocked(memberId, explicitServerId: null);
                     }
+                }
+            }
+
+            if (_fikaHostByServer.Count > 0)
+            {
+                List<string>? orphanedServers = null;
+                foreach (var (serverId, hostId) in _fikaHostByServer)
+                {
+                    if (!_fikaMembers.TryGetValue(hostId, out FikaMemberEntry hostEntry)
+                        || !string.Equals(hostEntry.ServerId, serverId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        orphanedServers ??= [];
+                        orphanedServers.Add(serverId);
+                    }
+                }
+
+                if (orphanedServers != null)
+                {
+                    foreach (string serverId in orphanedServers)
+                    {
+                        EvictFikaServerLocked(serverId);
+                    }
+
+                    ReconcileActiveFikaServerLocked();
                 }
             }
 

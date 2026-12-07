@@ -212,8 +212,12 @@ public sealed class LooseLootTransformerTests
             Assert.NotSame(unmatched, spots[2]);
             Assert.NotSame(unmatched.Template, spots[2].Template);
 
-            // Original Template.Root preserved on freshly cloned templates before simulated raid mutation
-            Assert.Equal(origRoot1, spots[0].Template!.Root);
+            // Pure matched spots resolve Template.Root to a valid root item in Template.Items; unmatched spot preserves origRootUnmatched
+            SpawnpointTemplate tpl0 = spots[0].Template!;
+            SpawnpointTemplate tpl1 = spots[1].Template!;
+            Assert.NotEqual(origRoot1, tpl0.Root);
+            Assert.Contains(tpl0.Items!, i => string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == tpl0.Root);
+            Assert.Contains(tpl1.Items!, i => string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == tpl1.Root);
             Assert.Equal(origRootUnmatched, spots[2].Template!.Root);
             Assert.Equal(origUnmatchedItemCount, spots[2].Template!.Items!.Count());
 
@@ -680,12 +684,11 @@ public sealed class LooseLootTransformerTests
 
             // Count weapon/magazine spawnpoints that contain child AMMO items (ParentId != null)
             // and have NO root AMMO_BOX / root AMMO so we can prove BOOBS never touches them.
-            // Track by spawnpoint index because EFT looseLoot.json can share Template.Id across multiple coordinates.
+            // Key by cloned root SptLootItem.Id (unique per EFT spawnpoint and preserved on unmatched clones).
             Spawnpoint[] originalSpots = mapLoose.Spawnpoints?.ToArray() ?? [];
-            Dictionary<int, int> gunRackDistCountByIndex = [];
-            for (int idx = 0; idx < originalSpots.Length; idx++)
+            Dictionary<MongoId, int> gunRackDistCountByRootItemId = [];
+            foreach (Spawnpoint sp in originalSpots)
             {
-                Spawnpoint sp = originalSpots[idx];
                 if (sp?.Template?.Items == null)
                 {
                     continue;
@@ -693,6 +696,7 @@ public sealed class LooseLootTransformerTests
 
                 bool hasRootAmmoOrBox = false;
                 bool hasChildAmmo = false;
+                MongoId firstRootItemId = default;
                 foreach (SptLootItem item in sp.Template.Items)
                 {
                     if (item == null || item.Template.IsEmpty)
@@ -707,6 +711,11 @@ public sealed class LooseLootTransformerTests
 
                     if (string.IsNullOrEmpty(item.ParentId))
                     {
+                        if (firstRootItemId.IsEmpty && !item.Id.IsEmpty)
+                        {
+                            firstRootItemId = item.Id;
+                        }
+
                         if (isAmmoBox || isAmmo)
                         {
                             hasRootAmmoOrBox = true;
@@ -720,7 +729,8 @@ public sealed class LooseLootTransformerTests
 
                 if (!hasRootAmmoOrBox && hasChildAmmo)
                 {
-                    gunRackDistCountByIndex[idx] = sp.ItemDistribution?.Count() ?? 0;
+                    Assert.False(firstRootItemId.IsEmpty);
+                    gunRackDistCountByRootItemId.Add(firstRootItemId, sp.ItemDistribution?.Count() ?? 0);
                     totalWeaponMagChildAmmoSpots++;
                 }
             }
@@ -750,20 +760,43 @@ public sealed class LooseLootTransformerTests
             }
 
             // Verify zero gun-rack spots were overwritten even with includeLooseAmmoSpawnpoints: true
-            if (gunRackDistCountByIndex.Count > 0 && statsWithLoose.OmittedZeroProbSpots == 0)
+            Spawnpoint[] withLooseSpots = transformedWithLoose.Spawnpoints!.ToArray();
+            if (statsWithLoose.OmittedZeroProbSpots == 0)
             {
-                Spawnpoint[] withLooseSpots = transformedWithLoose.Spawnpoints!.ToArray();
                 Assert.Equal(originalSpots.Length, withLooseSpots.Length);
-                foreach (var (idx, expectedDistCount) in gunRackDistCountByIndex)
+            }
+
+            if (gunRackDistCountByRootItemId.Count > 0)
+            {
+                Dictionary<MongoId, int> actualDistCountByRootItemId = new(withLooseSpots.Length);
+                foreach (Spawnpoint sp in withLooseSpots)
                 {
-                    Assert.Equal(expectedDistCount, withLooseSpots[idx].ItemDistribution?.Count() ?? 0);
+                    if (sp.Template?.Items == null)
+                    {
+                        continue;
+                    }
+
+                    int distCount = sp.ItemDistribution?.Count() ?? 0;
+                    foreach (SptLootItem item in sp.Template.Items)
+                    {
+                        if (item != null && string.IsNullOrEmpty(item.ParentId) && !item.Id.IsEmpty)
+                        {
+                            actualDistCountByRootItemId[item.Id] = distCount;
+                        }
+                    }
+                }
+
+                foreach (var (rootItemId, expectedDistCount) in gunRackDistCountByRootItemId)
+                {
+                    Assert.True(actualDistCountByRootItemId.TryGetValue(rootItemId, out int actualDistCount));
+                    Assert.Equal(expectedDistCount, actualDistCount);
                 }
             }
 
             Assert.Same(mapLoose.SpawnpointsForced, transformedDefault.SpawnpointsForced);
         }
 
-        // Exact live SPT 4.1.6 invariants from task_plan.md
+        // Exact live SPT 4.1.6 invariants across all 13 playable maps
         Assert.Equal(30_286, totalSpawnpoints);
         Assert.Equal(8_845, totalActiveAmmoBoxSpots);
         Assert.Equal(36, totalBlacklistedAmmoBoxSpots);
@@ -789,7 +822,6 @@ public sealed class LooseLootTransformerTests
         ResolvedSettings scaledSettings = settings with { SpawnChanceMultiplier = 1.15 };
         double[]? expectedProbs = null;
         int[]? expectedDistCounts = null;
-        string?[]? expectedRoots = null;
 
         for (int raid = 0; raid < 3; raid++)
         {
@@ -798,13 +830,22 @@ public sealed class LooseLootTransformerTests
 
             double[] probs = spots.Select(static s => s.Probability ?? 0.0).ToArray();
             int[] distCounts = spots.Select(static s => s.ItemDistribution?.Count() ?? 0).ToArray();
-            string?[] roots = spots.Select(static s => s.Template?.Root).ToArray();
+
+            foreach (Spawnpoint sp in spots)
+            {
+                Assert.NotEqual("SIMULATED_RAID_MUTATION", sp.Template?.Root);
+                if (sp.Template?.Items != null && sp.Template.Items.Any(static i => i != null && string.IsNullOrEmpty(i.ParentId)))
+                {
+                    Assert.Contains(
+                        sp.Template.Items,
+                        i => i != null && string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == sp.Template.Root);
+                }
+            }
 
             if (raid == 0)
             {
                 expectedProbs = probs;
                 expectedDistCounts = distCounts;
-                expectedRoots = roots;
 
                 // Validate injected matched entries have strictly positive weights and populated cartridge children
                 Spawnpoint sampleMatched = spots.First(s => s.ItemDistribution?.Count() == distCounts.Max());
@@ -819,7 +860,6 @@ public sealed class LooseLootTransformerTests
             {
                 Assert.Equal(expectedProbs, probs);
                 Assert.Equal(expectedDistCounts, distCounts);
-                Assert.Equal(expectedRoots, roots);
             }
 
             // Simulate LocationLootGenerator mutating Template.Root, Template.Items, and Probability in place

@@ -84,7 +84,6 @@ public sealed record TierMultipliersSettings(
     LooseItemTierMultipliers LooseItem);
 
 public sealed record PresetDefinition(
-    PresetName Name,
     double BaseSpawnChanceMultiplier,
     bool EnableLevelScaling,
     bool IncludeLooseAmmoSpawnpoints,

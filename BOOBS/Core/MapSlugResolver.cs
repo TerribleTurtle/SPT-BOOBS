@@ -10,71 +10,74 @@ namespace BOOBS.Core;
 public static class MapSlugResolver
 {
     private const string OverarchingFactorySlug = "factory";
+
+    private readonly record struct PlayableMapDefinition(
+        string LocationId,
+        string CanonicalSlug,
+        string? ExtraAlias = null);
+
+    private static readonly PlayableMapDefinition[] PlayableMaps =
+    [
+        new("bigmap", "customs"),
+        new("factory4_day", "factory_day"),
+        new("factory4_night", "factory_night"),
+        new("interchange", "interchange"),
+        new("laboratory", "laboratory", ExtraAlias: "labs"),
+        new("labyrinth", "labyrinth"),
+        new("lighthouse", "lighthouse"),
+        new("rezervbase", "reserve"),
+        new("sandbox", "ground_zero"),
+        new("sandbox_high", "ground_zero_high"),
+        new("shoreline", "shoreline"),
+        new("tarkovstreets", "streets"),
+        new("woods", "woods")
+    ];
+
     /// <summary>
     /// All 13 playable SPT 4.1.6 internal location IDs mapped to their canonical friendly config slugs.
     /// </summary>
-    public static readonly FrozenDictionary<string, string> PlayableLocationIdToFriendlySlug =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["bigmap"] = "customs",
-            ["factory4_day"] = "factory_day",
-            ["factory4_night"] = "factory_night",
-            ["interchange"] = "interchange",
-            ["laboratory"] = "laboratory",
-            ["labyrinth"] = "labyrinth",
-            ["lighthouse"] = "lighthouse",
-            ["rezervbase"] = "reserve",
-            ["sandbox"] = "ground_zero",
-            ["sandbox_high"] = "ground_zero_high",
-            ["shoreline"] = "shoreline",
-            ["tarkovstreets"] = "streets",
-            ["woods"] = "woods"
-        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    public static readonly FrozenDictionary<string, string> PlayableLocationIdToFriendlySlug;
 
-    private static readonly FrozenDictionary<string, string> AliasToCanonicalSlug =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["bigmap"] = "customs",
-            ["customs"] = "customs",
-            ["factory"] = OverarchingFactorySlug,
-            ["factory4_day"] = "factory_day",
-            ["factory_day"] = "factory_day",
-            ["factory4_night"] = "factory_night",
-            ["factory_night"] = "factory_night",
-            ["interchange"] = "interchange",
-            ["laboratory"] = "laboratory",
-            ["labs"] = "laboratory",
-            ["labyrinth"] = "labyrinth",
-            ["lighthouse"] = "lighthouse",
-            ["rezervbase"] = "reserve",
-            ["reserve"] = "reserve",
-            ["sandbox"] = "ground_zero",
-            ["ground_zero"] = "ground_zero",
-            ["sandbox_high"] = "ground_zero_high",
-            ["ground_zero_high"] = "ground_zero_high",
-            ["shoreline"] = "shoreline",
-            ["tarkovstreets"] = "streets",
-            ["streets"] = "streets",
-            ["woods"] = "woods"
-        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    private static readonly FrozenDictionary<string, string> AliasToCanonicalSlug;
 
-    private static readonly FrozenDictionary<string, string[]> AliasesByCanonicalSlug =
-        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenDictionary<string, string[]> AliasesByCanonicalSlug;
+
+    static MapSlugResolver()
+    {
+        Dictionary<string, string> playableById = new(PlayableMaps.Length, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string[]> aliasesByCanonical = new(PlayableMaps.Length, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> aliasToCanonical = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["customs"] = ["customs", "bigmap"],
-            ["factory_day"] = ["factory_day", "factory4_day"],
-            ["factory_night"] = ["factory_night", "factory4_night"],
-            ["interchange"] = ["interchange"],
-            ["laboratory"] = ["laboratory", "labs"],
-            ["labyrinth"] = ["labyrinth"],
-            ["lighthouse"] = ["lighthouse"],
-            ["reserve"] = ["reserve", "rezervbase"],
-            ["ground_zero"] = ["ground_zero", "sandbox"],
-            ["ground_zero_high"] = ["ground_zero_high", "sandbox_high"],
-            ["shoreline"] = ["shoreline"],
-            ["streets"] = ["streets", "tarkovstreets"],
-            ["woods"] = ["woods"]
-        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+            [OverarchingFactorySlug] = OverarchingFactorySlug
+        };
+
+        foreach (PlayableMapDefinition map in PlayableMaps)
+        {
+            playableById[map.LocationId] = map.CanonicalSlug;
+
+            List<string> aliases = [map.CanonicalSlug];
+            if (!string.Equals(map.LocationId, map.CanonicalSlug, StringComparison.OrdinalIgnoreCase))
+            {
+                aliases.Add(map.LocationId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(map.ExtraAlias))
+            {
+                aliases.Add(map.ExtraAlias);
+            }
+
+            string[] aliasArray = [.. aliases];
+            aliasesByCanonical[map.CanonicalSlug] = aliasArray;
+            foreach (string alias in aliasArray)
+            {
+                aliasToCanonical[alias] = map.CanonicalSlug;
+            }
+        }
+
+        PlayableLocationIdToFriendlySlug = playableById.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        AliasesByCanonicalSlug = aliasesByCanonical.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        AliasToCanonicalSlug = aliasToCanonical.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Converts an EFT location ID or known alias (for example <c>bigmap</c>, <c>labs</c>) into its canonical

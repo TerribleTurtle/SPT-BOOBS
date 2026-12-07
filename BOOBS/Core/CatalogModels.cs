@@ -12,8 +12,7 @@ namespace BOOBS.Core;
 public enum AmmoCategoryType
 {
     Default,
-    Shell,
-    LooseItem
+    Shell
 }
 
 public enum AmmoTier
@@ -42,7 +41,6 @@ public enum LooseItemTier
 }
 
 public sealed record BoxTypeDefinition(
-    string TypeName,
     string BundlePath,
     int Width,
     int Height);
@@ -275,7 +273,7 @@ public static class CuratedCatalogLoader
                 throw new InvalidDataException($"BoxType '{typeName}' in '{sourceLabel}' has invalid bundlePath or grid size.");
             }
 
-            result[typeName.Trim()] = new BoxTypeDefinition(typeName.Trim(), info.BundlePath.Trim(), info.Width, info.Height);
+            result[typeName.Trim()] = new BoxTypeDefinition(info.BundlePath.Trim(), info.Width, info.Height);
         }
 
         string[] requiredTypes = ["Default", "Small", "Medium", "Large", "Shell", "Lapua"];

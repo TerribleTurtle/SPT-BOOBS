@@ -870,6 +870,144 @@ public sealed class WeightAndProgressionTests
     }
 
     [Fact]
+    public async Task SessionLevelTracker_FikaHostRaidSwitch_EvictsCrashedLobbies_ClearsHostFlag_SupportsSoloSwitch_AndPreservesTwoHosts()
+    {
+        MongoId hostA = new("611111111111111111111111");
+        MongoId hostB = new("622222222222222222222222");
+        MongoId guest1 = new("633333333333333333333333");
+        MongoId guest2 = new("644444444444444444444444");
+        MongoId soloC = new("655555555555555555555555");
+        MongoId headless = new("666666666666666666666666");
+
+        Dictionary<MongoId, SptProfile> profiles = new()
+        {
+            [hostA] = CreateProfile("HostA", level: 10, MemberCategory.Default),
+            [hostB] = CreateProfile("HostB", level: 30, MemberCategory.Default),
+            [guest1] = CreateProfile("Guest1", level: 28, MemberCategory.Default),
+            [guest2] = CreateProfile("Guest2", level: 40, MemberCategory.Default),
+            [soloC] = CreateProfile("SoloC", level: 42, MemberCategory.Default),
+            [headless] = CreateProfile("headless_srv", level: 60, MemberCategory.UnitTest)
+        };
+
+        DateTimeOffset now = new(2026, 6, 3, 12, 0, 0, TimeSpan.Zero);
+        SessionLevelTracker tracker = new(
+            SptDatabaseLoader.CreateSptJsonUtil(),
+            () => profiles,
+            CapturingLogger<SessionLevelTracker>.Create(out List<string> warnings));
+        tracker.SetClockForTest(() => now);
+
+        // 1. Duplicate create + host self-join idempotency on same serverId preserves existing guests
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-1\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-1\"}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel()); // mean(10, 28) = 19
+
+        now = now.AddSeconds(15);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"SRV-1\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-1\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        // 2. Crashed-lobby host raid-switch via FikaRaidCreateRoute:
+        //    srv-1 crashes without leave; hostA creates srv-2 alone -> guest1 (28) is evicted and never revives when srv-2 ends;
+        //    hostA is also cleared from _fikaHostByServer once srv-2 ends so /client/game/start removes hostA when later acting as a guest.
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-2\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(10, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"serverId\":\"srv-2\"}", hostA, "ok", CancellationToken.None);
+        // Fallback to _recentGameStarts (hostA=10 + guest1=28 -> 19) would fire if both were recent, so expire guest1's 6h window or test active srv-3:
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-3\"}", hostB, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-3\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(20, tracker.GetCurrentPartyLevel()); // mean(30, 10) = 20
+
+        // /client/game/start on hostA must treat hostA as a non-host guest (removing hostA from srv-3 -> 30)!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.ClientGameStartRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(30, tracker.GetCurrentPartyLevel());
+
+        // When hostB leaves srv-3 within 15m (well inside 6h TTL), RaidMode clears to None (fallback mean(10, 28, 30) = 23)
+        // instead of reviving stale srv-1 in RaidMode.Fika with guest1 alone (28)!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"serverId\":\"srv-3\"}", hostB, "ok", CancellationToken.None);
+        Assert.Equal(23, tracker.GetCurrentPartyLevel());
+
+        // 3. Two-host preservation + crashed-lobby host raid-switch via FikaRaidJoinRoute:
+        tracker.ResetForTest();
+        now = new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-a\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-a\"}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel()); // srv-a: mean(10, 28) = 19
+
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-b\"}", hostB, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-b\"}", guest2, "ok", CancellationToken.None);
+        Assert.Equal(35, tracker.GetCurrentPartyLevel()); // srv-b: mean(30, 40) = 35 (srv-a still preserved underneath!)
+
+        // Third host headless spins up srv-c briefly and leaves -> restores srv-b (35), and if srv-b leaves -> srv-a (19) would restore;
+        // verify srv-a is still alive first by creating & leaving srv-c:
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-c\"}", headless, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"serverId\":\"srv-c\"}", headless, "ok", CancellationToken.None);
+        Assert.Equal(35, tracker.GetCurrentPartyLevel());
+
+        // Now srv-a crashed; hostA joins srv-b directly -> evicts srv-a & guest1 (28), clears hostA's host flag!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-b\"}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(27, tracker.GetCurrentPartyLevel()); // mean(30, 40, 10) = 26.67 -> 27
+
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.ClientGameStartRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(35, tracker.GetCurrentPartyLevel()); // hostA removed as guest because IsFikaHostLocked(hostA) is false!
+
+        // When hostB leaves srv-b within 5m, RaidMode clears to None (fallback mean(10, 28, 30, 40) = 27)
+        // instead of reviving crashed srv-a with guest1 alone (28)!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"serverId\":\"srv-b\"}", hostB, "ok", CancellationToken.None);
+        Assert.Equal(27, tracker.GetCurrentPartyLevel());
+
+        // 4. Host-to-solo switch (LocalRaidStartRoute) & orphaned _fikaHostByServer pruning:
+        tracker.ResetForTest();
+        now = new DateTimeOffset(2026, 6, 5, 12, 0, 0, TimeSpan.Zero);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-keep\"}", hostB, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-keep\"}", guest2, "ok", CancellationToken.None);
+
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-crashed\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-crashed\"}", guest1, "ok", CancellationToken.None);
+        Assert.Equal(19, tracker.GetCurrentPartyLevel());
+
+        // soloC enters solo mode, then hostA switches from crashed FIKA host to solo raid -> evicts srv-crashed (preserving srv-keep!)
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloC, "ok", CancellationToken.None);
+        Assert.Equal(42, tracker.GetCurrentPartyLevel());
+
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(10, tracker.GetCurrentPartyLevel());
+
+        // Ending hostA's solo raid restores surviving srv-keep (35), NOT newer srv-crashed (19/28)!
+        now = now.AddMinutes(5);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidEndRoute, "{}", hostA, "ok", CancellationToken.None);
+        Assert.Equal(35, tracker.GetCurrentPartyLevel());
+
+        // Orphaned _fikaHostByServer entry (host leaves with mismatched serverId) is pruned on next observation:
+        tracker.ResetForTest();
+        now = new DateTimeOffset(2026, 6, 6, 13, 0, 0, TimeSpan.Zero);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidCreateRoute, "{\"serverId\":\"srv-orphan\"}", hostA, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidJoinRoute, "{\"serverId\":\"srv-orphan\"}", guest1, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.FikaRaidLeaveRoute, "{\"serverId\":\"wrong-server-id\"}", hostA, "ok", CancellationToken.None);
+
+        // Next call runs PruneExpiredLocked -> sees srv-orphan's hostA is no longer in _fikaMembers and prunes srv-orphan + guest1!
+        now = now.AddMinutes(1);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidStartRoute, "{}", soloC, "ok", CancellationToken.None);
+        await tracker.HandleStaticAsync(SessionLevelTracker.LocalRaidEndRoute, "{}", soloC, "ok", CancellationToken.None);
+        // With srv-orphan + guest1 pruned, mode is None and fallback averages recent starts (hostA=10, guest1=28, soloC=42 -> 80/3 = 27, NOT stuck on guest1=28)!
+        Assert.Equal(27, tracker.GetCurrentPartyLevel());
+
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
     public void LootWeightCalculator_EmptyTierExclusion_PreservesCategoryBudgetWithoutInflatingNonEmptyTierSiblings()
     {
         CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
@@ -1062,6 +1200,61 @@ public sealed class WeightAndProgressionTests
         Assert.Single(totalFailPool.LooseItems);
     }
 
+    [Fact]
+    public void AmmoCatalogService_Step5SaveSafetyDedupAndSinglePassMagazineScan_PreventDuplicateLooseRegistrationAndPreserveShotgunMagClassification()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId saveSafetyRoundId = new("d10000000000000000000001");
+        MongoId shotgunOnlyRoundId = new("d10000000000000000000002");
+        MongoId sharedMagRoundId = new("d10000000000000000000003");
+        MongoId shotgunOnlyMagId = new("d10000000000000000000011");
+        MongoId sharedHybridMagId = new("d10000000000000000000012");
+        MongoId shotgunBaseId = new("5447b6094bdc2dc3278b4567");
+        MongoId weaponId = new("d10000000000000000000021");
+        MongoId shotgunWeaponId = new("d10000000000000000000022");
+
+        env.TemplateTable.Items[shotgunBaseId] = new TemplateItem
+        {
+            Id = shotgunBaseId,
+            Name = "Shotgun",
+            Parent = BoobsConstants.WeaponBaseclassId,
+            Type = "Node"
+        };
+
+        env.AddAmmoTemplate(saveSafetyRoundId, "patron_save_safety_only", "Caliber545x39", 40, 50.0);
+        env.AddAmmoTemplate(shotgunOnlyRoundId, "patron_modded_slug", "CaliberModdedSlug", 35, 160.0);
+        env.AddAmmoTemplate(sharedMagRoundId, "patron_modded_hybrid", "CaliberModdedHybrid", 35, 65.0);
+        env.AddMagazineTemplate(shotgunOnlyMagId, "mag_shotgun_only", [shotgunOnlyRoundId]);
+        env.AddMagazineTemplate(sharedHybridMagId, "mag_shared_hybrid", [sharedMagRoundId]);
+        env.AddWeaponTemplate(weaponId, "weapon_rifle_mod", "Caliber545x39", chamberAmmoIds: [saveSafetyRoundId], compatibleMagazineIds: [sharedHybridMagId]);
+        env.AddWeaponTemplate(shotgunWeaponId, "weapon_shotgun_mod", "Caliber12g", compatibleMagazineIds: [shotgunOnlyMagId, sharedHybridMagId], parentId: shotgunBaseId);
+
+        MutableConfigProvider cfgProvider = new(ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = false
+        }));
+        AmmoCatalogService catalogSvc = new(cfgProvider, env.TemplateTable, CapturingLogger<AmmoCatalogService>.Create(out _));
+
+        // Pass 1 (enableAutoDiscovery: false): saveSafetyRoundId enters AllTemplateAmmoBoxes ONLY (not active AmmoBoxes)
+        catalogSvc.HydrateOrCatchUp();
+        Assert.True(catalogSvc.AllTemplateAmmoBoxesByBulletId.ContainsKey(saveSafetyRoundId));
+        Assert.False(catalogSvc.AmmoBoxesByBulletId.ContainsKey(saveSafetyRoundId));
+
+        // Pass 2: another mod mutates saveSafetyRoundId into ThrowWeap and auto-discovery turns on -> Step 5 must skip it via _allTemplateBoxIndexByBulletId
+        env.TemplateTable.Items[saveSafetyRoundId].Parent = BoobsConstants.ThrowWeapBaseclassId;
+        cfgProvider.Settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            Preset = nameof(PresetName.Balanced),
+            EnableAutoDiscovery = true
+        });
+        catalogSvc.HydrateOrCatchUp();
+
+        Assert.False(catalogSvc.LooseItemsByItemId.ContainsKey(saveSafetyRoundId));
+        Assert.Equal(AmmoCategoryType.Shell, catalogSvc.AllTemplateAmmoBoxesByBulletId[shotgunOnlyRoundId].CategoryType);
+        Assert.Equal(AmmoCategoryType.Default, catalogSvc.AllTemplateAmmoBoxesByBulletId[sharedMagRoundId].CategoryType);
+    }
+
     // =========================================================================
     // HELPERS
     // =========================================================================
@@ -1158,6 +1351,12 @@ public sealed class WeightAndProgressionTests
         }
 
         return stdout;
+    }
+
+    private sealed class MutableConfigProvider(ResolvedSettings settings) : IConfigProvider
+    {
+        public ResolvedSettings Settings { get; set; } = settings;
+        public string ModDirectory => RepoRoot;
     }
 
     private sealed class StubAmmoCatalogService(

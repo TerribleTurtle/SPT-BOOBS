@@ -237,34 +237,32 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
             }
 
             List<ResolvedAmmoBox> caliberBoxes = byCaliber[caliber];
-            Dictionary<(AmmoCategoryType CategoryType, AmmoTier Tier), List<ResolvedAmmoBox>> tierBuckets = [];
+            Dictionary<(AmmoCategoryType CategoryType, AmmoTier Tier), List<(ResolvedAmmoBox Box, double ItemMultiplier)>> tierBuckets = [];
             List<(AmmoCategoryType CategoryType, AmmoTier Tier)> bucketOrder = [];
 
             foreach (ResolvedAmmoBox box in caliberBoxes)
             {
                 (AmmoCategoryType, AmmoTier) key = (box.CategoryType, box.Tier);
-                if (!tierBuckets.TryGetValue(key, out List<ResolvedAmmoBox>? bucket))
+                if (!tierBuckets.TryGetValue(key, out List<(ResolvedAmmoBox Box, double ItemMultiplier)>? bucket))
                 {
                     bucket = [];
                     tierBuckets[key] = bucket;
                     bucketOrder.Add(key);
                 }
 
-                bucket.Add(box);
+                bucket.Add((box, ResolveBoxItemMultiplier(box, settings)));
             }
 
-            double sumBaseMult = 0.0;
             double sumEffMult = 0.0;
-            bool hasLowOrMidTier = false;
             Dictionary<(AmmoCategoryType CategoryType, AmmoTier Tier), double> effByBucket = new(bucketOrder.Count);
 
             foreach (var bucketKey in bucketOrder)
             {
-                List<ResolvedAmmoBox> bucketBoxes = tierBuckets[bucketKey];
+                List<(ResolvedAmmoBox Box, double ItemMultiplier)> bucketBoxes = tierBuckets[bucketKey];
                 bool hasActiveBox = false;
-                foreach (ResolvedAmmoBox box in bucketBoxes)
+                foreach (var (_, itemMult) in bucketBoxes)
                 {
-                    if (ResolveBoxItemMultiplier(box, settings) > 0.0)
+                    if (itemMult > 0.0)
                     {
                         hasActiveBox = true;
                         break;
@@ -287,13 +285,7 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
                 double effMult = baseMult * levelFactor;
 
                 effByBucket[bucketKey] = effMult;
-                sumBaseMult += baseMult;
                 sumEffMult += effMult;
-
-                if (bucketKey.Tier is not (AmmoTier.PenHigh or AmmoTier.PenVeryHigh))
-                {
-                    hasLowOrMidTier = true;
-                }
             }
 
             bool isClassicParity = settings.Preset == PresetName.Classic
@@ -312,7 +304,7 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
             double denominator;
             if (isClassicParity)
             {
-                denominator = hasLowOrMidTier ? sumEffMult : sumBaseMult;
+                denominator = sumEffMult;
             }
             else
             {
@@ -334,13 +326,12 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
                     continue;
                 }
 
-                List<ResolvedAmmoBox> bucketBoxes = tierBuckets[bucketKey];
+                List<(ResolvedAmmoBox Box, double ItemMultiplier)> bucketBoxes = tierBuckets[bucketKey];
                 double tierWeight = (effMult / denominator) * effectiveCategoryTotal;
                 double baseItemWeight = tierWeight / bucketBoxes.Count;
 
-                foreach (ResolvedAmmoBox box in bucketBoxes)
+                foreach (var (box, itemMult) in bucketBoxes)
                 {
-                    double itemMult = ResolveBoxItemMultiplier(box, settings);
                     if (itemMult <= 0.0)
                     {
                         continue;
@@ -408,19 +399,21 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
             }
 
             List<ResolvedLooseItem> categoryItems = byCategory[category];
-            Dictionary<LooseItemTier, List<ResolvedLooseItem>> tierBuckets = [];
+            Dictionary<LooseItemTier, List<(ResolvedLooseItem Item, double ItemMultiplier)>> tierBuckets = [];
             List<LooseItemTier> tierOrder = [];
 
             foreach (ResolvedLooseItem item in categoryItems)
             {
-                if (!tierBuckets.TryGetValue(item.Tier, out List<ResolvedLooseItem>? bucket))
+                if (!tierBuckets.TryGetValue(item.Tier, out List<(ResolvedLooseItem Item, double ItemMultiplier)>? bucket))
                 {
                     bucket = [];
                     tierBuckets[item.Tier] = bucket;
                     tierOrder.Add(item.Tier);
                 }
 
-                bucket.Add(item);
+                double rawMult = settings.GetItemMultiplier(item.ItemId);
+                double itemMult = double.IsFinite(rawMult) && rawMult > 0.0 ? rawMult : 0.0;
+                bucket.Add((item, itemMult));
             }
 
             double sumBaseMult = 0.0;
@@ -430,12 +423,11 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
 
             foreach (LooseItemTier tier in tierOrder)
             {
-                List<ResolvedLooseItem> bucketItems = tierBuckets[tier];
+                List<(ResolvedLooseItem Item, double ItemMultiplier)> bucketItems = tierBuckets[tier];
                 bool hasActiveItem = false;
-                foreach (ResolvedLooseItem item in bucketItems)
+                foreach (var (_, itemMult) in bucketItems)
                 {
-                    double mult = settings.GetItemMultiplier(item.ItemId);
-                    if (double.IsFinite(mult) && mult > 0.0)
+                    if (itemMult > 0.0)
                     {
                         hasActiveItem = true;
                         break;
@@ -480,14 +472,13 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
                     continue;
                 }
 
-                List<ResolvedLooseItem> bucketItems = tierBuckets[tier];
+                List<(ResolvedLooseItem Item, double ItemMultiplier)> bucketItems = tierBuckets[tier];
                 double tierWeight = (effMult / denominator) * categoryTotal;
                 double baseItemWeight = tierWeight / bucketItems.Count;
 
-                foreach (ResolvedLooseItem item in bucketItems)
+                foreach (var (item, itemMult) in bucketItems)
                 {
-                    double itemMult = settings.GetItemMultiplier(item.ItemId);
-                    if (!double.IsFinite(itemMult) || itemMult <= 0.0)
+                    if (itemMult <= 0.0)
                     {
                         continue;
                     }

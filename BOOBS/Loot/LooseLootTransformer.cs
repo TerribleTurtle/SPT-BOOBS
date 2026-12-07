@@ -355,6 +355,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
                 Probability = newProbability,
                 Template = entry.Source.Template with
                 {
+                    Root = ResolvePreservedOrFallbackRoot(entry.Source.Template.Root, pureItems),
                     Items = pureItems
                 },
                 ItemDistribution = pureDistribution

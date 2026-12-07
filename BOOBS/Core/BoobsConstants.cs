@@ -177,7 +177,6 @@ public static class BoobsConstants
 
     /// <summary>Exact v3.2.1 static parity preset by default (<c>EnableLevelScaling = false</c>); uses <see cref="BalancedPreset"/>'s curve when opted into <c>enableLevelScaling: true</c>.</summary>
     public static readonly PresetDefinition ClassicPreset = new(
-        Name: PresetName.Classic,
         BaseSpawnChanceMultiplier: 1.0,
         EnableLevelScaling: false,
         IncludeLooseAmmoSpawnpoints: false,
@@ -206,7 +205,6 @@ public static class BoobsConstants
 
     /// <summary>Scarcer spawns, stricter early-wipe AP suppression, slower late-wipe ramp.</summary>
     public static readonly PresetDefinition HardcorePreset = new(
-        Name: PresetName.Hardcore,
         BaseSpawnChanceMultiplier: 0.75,
         EnableLevelScaling: true,
         IncludeLooseAmmoSpawnpoints: false,
@@ -243,7 +241,6 @@ public static class BoobsConstants
 
     /// <summary>Default v4.0.0 preset with smooth solo/FIKA PMC level progression.</summary>
     public static readonly PresetDefinition BalancedPreset = new(
-        Name: PresetName.Balanced,
         BaseSpawnChanceMultiplier: 1.0,
         EnableLevelScaling: true,
         IncludeLooseAmmoSpawnpoints: false,
@@ -272,7 +269,6 @@ public static class BoobsConstants
 
     /// <summary>Generous ammo spawns and richer AP/explosive availability across all levels.</summary>
     public static readonly PresetDefinition AbundantPreset = new(
-        Name: PresetName.Abundant,
         BaseSpawnChanceMultiplier: 1.40,
         EnableLevelScaling: true,
         IncludeLooseAmmoSpawnpoints: false,
