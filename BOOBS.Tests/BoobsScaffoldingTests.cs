@@ -77,10 +77,16 @@ public sealed partial class BoobsScaffoldingTests
 
         IReadOnlyList<string> candidateRelativePaths = TestRepoHelper.QueryRepoTextCandidates(repoRoot);
         Assert.Contains(".gitattributes", candidateRelativePaths);
+        Assert.Contains(".github/ISSUE_TEMPLATE/bug_report.yml", candidateRelativePaths);
+        Assert.Contains(".github/pull_request_template.md", candidateRelativePaths);
+        Assert.Contains(".github/dependabot.yml", candidateRelativePaths);
+        Assert.Contains(".github/release.yml", candidateRelativePaths);
         Assert.Contains("data/ammo_catalog.jsonc", candidateRelativePaths);
+        Assert.Contains("docs/how-it-works.md", candidateRelativePaths);
         Assert.Contains("config.jsonc", candidateRelativePaths);
         Assert.Contains("README.md", candidateRelativePaths);
         Assert.Contains("CHANGELOG.md", candidateRelativePaths);
+        Assert.Contains("CONTRIBUTING.md", candidateRelativePaths);
         Assert.Contains("release.ps1", candidateRelativePaths);
 
         List<string> crlfOffenders = [];
@@ -155,6 +161,33 @@ public sealed partial class BoobsScaffoldingTests
         AssertCatalogParity(diskCatalog, embeddedCatalog);
         AssertCatalogParity(diskCatalog, lfParsed);
         AssertCatalogParity(diskCatalog, crlfParsed);
+    }
+
+    [Fact]
+    public void QueryRepoTextCandidates_NonGitFallback_IncludesDocsContributingAndGithubFiles()
+    {
+        using TempDir archiveRepo = new();
+        Directory.CreateDirectory(Path.Combine(archiveRepo.Path, ".github", "ISSUE_TEMPLATE"));
+        Directory.CreateDirectory(Path.Combine(archiveRepo.Path, "docs"));
+        Directory.CreateDirectory(Path.Combine(archiveRepo.Path, "BOOBS", "bin", "Debug"));
+        Directory.CreateDirectory(Path.Combine(archiveRepo.Path, "tools"));
+
+        File.WriteAllText(Path.Combine(archiveRepo.Path, "README.md"), "# README\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(archiveRepo.Path, "CONTRIBUTING.md"), "# CONTRIBUTING\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(archiveRepo.Path, "docs", "how-it-works.md"), "# How It Works\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(archiveRepo.Path, ".github", "ISSUE_TEMPLATE", "bug_report.yml"), "name: Bug Report\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(archiveRepo.Path, "config.user.jsonc"), "{}\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(archiveRepo.Path, "BOOBS", "bin", "Debug", "ignored.txt"), "build\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(archiveRepo.Path, "tools", "local.txt"), "local\n", new UTF8Encoding(false));
+
+        IReadOnlyList<string> candidates = TestRepoHelper.QueryRepoTextCandidates(archiveRepo.Path);
+        Assert.Contains("README.md", candidates);
+        Assert.Contains("CONTRIBUTING.md", candidates);
+        Assert.Contains("docs/how-it-works.md", candidates);
+        Assert.Contains(".github/ISSUE_TEMPLATE/bug_report.yml", candidates);
+        Assert.DoesNotContain("config.user.jsonc", candidates);
+        Assert.DoesNotContain("BOOBS/bin/Debug/ignored.txt", candidates);
+        Assert.DoesNotContain("tools/local.txt", candidates);
     }
 
     private static bool IsBinaryExtension(string fullPath)

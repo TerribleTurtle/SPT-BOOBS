@@ -1169,6 +1169,35 @@ public sealed partial class ConfigAndSchemaTests
             Assert.Contains("CHANGELOG.md", output, StringComparison.Ordinal);
             Assert.Contains($"BOOBS-{BoobsConstants.ModVersion}.zip", output, StringComparison.Ordinal);
         }
+
+        using (TempDir tempStaleBugReportVerRepo = CreateMinimalReleaseValidationFixture())
+        {
+            string bugReportFile = Path.Combine(tempStaleBugReportVerRepo.Path, ".github", "ISSUE_TEMPLATE", "bug_report.yml");
+            string tamperedBugReport = File.ReadAllText(bugReportFile, Encoding.UTF8).Replace(
+                $"placeholder: \"{BoobsConstants.ModVersion}\"",
+                "placeholder: \"3.9.9\"",
+                StringComparison.Ordinal);
+            File.WriteAllText(bugReportFile, tamperedBugReport, new UTF8Encoding(false));
+
+            var (exitCode, output) = RunReleaseScriptValidation(tempStaleBugReportVerRepo.Path);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("mod-version placeholder", output, StringComparison.Ordinal);
+            Assert.Contains(BoobsConstants.ModVersion, output, StringComparison.Ordinal);
+        }
+
+        using (TempDir tempBumpRepo = CreateMinimalReleaseValidationFixture())
+        {
+            const string NextVer = "4.0.1";
+            var (bumpExit, bumpOutput) = RunReleaseScriptArgs(tempBumpRepo.Path, "-BumpVersion", NextVer);
+            Assert.True(bumpExit == 0, $"Expected -BumpVersion {NextVer} to exit 0, got {bumpExit}: {bumpOutput}");
+
+            string bumpedBugReport = File.ReadAllText(
+                Path.Combine(tempBumpRepo.Path, ".github", "ISSUE_TEMPLATE", "bug_report.yml"),
+                Encoding.UTF8);
+            Assert.DoesNotContain("\r", bumpedBugReport, StringComparison.Ordinal);
+            Assert.Contains("placeholder: \"4.1.6\"", bumpedBugReport, StringComparison.Ordinal);
+            Assert.Contains($"placeholder: \"{NextVer}\"", bumpedBugReport, StringComparison.Ordinal);
+        }
     }
 
     // =========================================================================
@@ -2305,11 +2334,13 @@ public sealed partial class ConfigAndSchemaTests
     private static TempDir CreateMinimalReleaseValidationFixture()
     {
         TempDir dir = new();
+        Directory.CreateDirectory(Path.Combine(dir.Path, ".github", "ISSUE_TEMPLATE"));
         Directory.CreateDirectory(Path.Combine(dir.Path, "BOOBS", "Core"));
         Directory.CreateDirectory(Path.Combine(dir.Path, "data"));
         Directory.CreateDirectory(Path.Combine(dir.Path, "schemas"));
 
         File.Copy(Path.Combine(RepoRoot, "release.ps1"), Path.Combine(dir.Path, "release.ps1"));
+        File.Copy(Path.Combine(RepoRoot, ".github", "ISSUE_TEMPLATE", "bug_report.yml"), Path.Combine(dir.Path, ".github", "ISSUE_TEMPLATE", "bug_report.yml"));
         File.Copy(Path.Combine(RepoRoot, "config.jsonc"), Path.Combine(dir.Path, "config.jsonc"));
         File.Copy(Path.Combine(RepoRoot, "data", "ammo_catalog.jsonc"), Path.Combine(dir.Path, "data", "ammo_catalog.jsonc"));
         File.Copy(Path.Combine(RepoRoot, "schemas", "config.schema.json"), Path.Combine(dir.Path, "schemas", "config.schema.json"));
@@ -2323,7 +2354,10 @@ public sealed partial class ConfigAndSchemaTests
         return dir;
     }
 
-    private static (int ExitCode, string Output) RunReleaseScriptValidation(string fixtureRoot)
+    private static (int ExitCode, string Output) RunReleaseScriptValidation(string fixtureRoot) =>
+        RunReleaseScriptArgs(fixtureRoot, "-SkipTests");
+
+    private static (int ExitCode, string Output) RunReleaseScriptArgs(string fixtureRoot, params string[] args)
     {
         string scriptPath = Path.Combine(fixtureRoot, "release.ps1");
         ProcessStartInfo psi = new("pwsh")
@@ -2338,7 +2372,10 @@ public sealed partial class ConfigAndSchemaTests
         psi.ArgumentList.Add("-NonInteractive");
         psi.ArgumentList.Add("-File");
         psi.ArgumentList.Add(scriptPath);
-        psi.ArgumentList.Add("-SkipTests");
+        foreach (string arg in args)
+        {
+            psi.ArgumentList.Add(arg);
+        }
 
         using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed starting pwsh.");
         string stdout = proc.StandardOutput.ReadToEnd();

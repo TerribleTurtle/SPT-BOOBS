@@ -90,27 +90,13 @@ Updates overwrite `config.jsonc`. On first start, BOOBS generates a commented `c
 
 </details>
 
-## Building from source
-
-Requires the `.NET 10` SDK and PowerShell 7+ (Git is optional; v3.2.1 history tests skip on shallow clones):
-
-```powershell
-# Build Release DLL + staged mod layout under dist/ (Debug builds stay isolated under BOOBS/bin/Debug/)
-dotnet build .\BOOBS\BOOBS.csproj -c Release
-
-# Run unit tests (set SPT_DATA_PATH to your SPT_Runtime\SPT_Data folder to include live SPT data and balance tests)
-dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release
-
-# Validate schemas (including base/user parity), run tests, and package an ordinally sorted deterministic BOOBS-4.0.0.zip archive locally
-.\release.ps1 -PackageOnly
-
-# Bump version across csproj, BoobsConstants.cs, README.md, and CHANGELOG.md
-.\release.ps1 -BumpVersion X.Y.Z
-```
-
-## Credits and license
+## Credits, license, and deeper docs
 
 - Jehree: original creator of BOOBS (SPT 3.11 and 4.0), curated boxes catalog, preserved item IDs, and `Classic` preset weights.
 - TerribleTurtle: SPT 4.1 (`.NET 10`) port, modded ammo auto-discovery, and level-scaling presets.
 
 Licensed under MIT. See [LICENSE.txt](LICENSE.txt).
+
+- [How It Works & Math Reference](docs/how-it-works.md): preset matrix, box and ordnance weight math, mixed-spot probability table, modded ammo discovery rules, and FIKA level tracking.
+- [Building, Testing & Releasing](CONTRIBUTING.md): `.NET 10` build and test commands, live `SPT_Data` parity checks, and release automation.
+- [Report a Bug](https://github.com/TerribleTurtle/SPT-BOOBS/issues/new?template=bug_report.yml): open an issue with your SPT version, active preset, and `[BOOBS]` server console log.

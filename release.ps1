@@ -6,7 +6,7 @@
     Supports version bumping (-BumpVersion), local Forge-compliant packaging (-PackageOnly),
     and verified GitHub Release publishing (default, or with -ZipPath / -TagName / -Overwrite):
     1. Validates config.jsonc, config.user.schema.json (including DeepEquals parity with config.schema.json), and data/ammo_catalog.jsonc against Draft 2020-12 JSON Schemas.
-    2. Verifies SemVer, Forge Mod::GUID_REGEX, sp-mod.com URL, ModMetadata.Version IL initializer, TagName, and README/CHANGELOG version + zip parity.
+    2. Verifies SemVer, Forge Mod::GUID_REGEX, sp-mod.com URL, ModMetadata.Version IL initializer, TagName, bug_report.yml mod-version placeholder, and README/CHANGELOG version + zip parity.
     3. When publishing, verifies a clean git working tree and that HEAD matches origin/main or a pushed tag on origin/main.
     4. Runs Release tests (unless -SkipTests or -ZipPath is passed, warning if SPT_DATA_PATH is unset) and performs a clean Release build.
     5. Verifies compiled BOOBS.dll PE version metadata and the exact 7-file SPT_Runtime staging allowlist.
@@ -35,6 +35,7 @@ $constantsPath = [System.IO.Path]::Combine($repoRoot, "BOOBS", "Core", "BoobsCon
 $pluginPath = [System.IO.Path]::Combine($repoRoot, "BOOBS", "BoobsPlugin.cs")
 $readmePath = [System.IO.Path]::Combine($repoRoot, "README.md")
 $changelogPath = [System.IO.Path]::Combine($repoRoot, "CHANGELOG.md")
+$bugReportTemplatePath = [System.IO.Path]::Combine($repoRoot, ".github", "ISSUE_TEMPLATE", "bug_report.yml")
 $distRootPath = [System.IO.Path]::Combine($repoRoot, "dist")
 $distModPath = [System.IO.Path]::Combine($distRootPath, "SPT_Runtime", "user", "mods", "BOOBS")
 $configJsoncPath = [System.IO.Path]::Combine($repoRoot, "config.jsonc")
@@ -121,7 +122,14 @@ if (-not [string]::IsNullOrWhiteSpace($BumpVersion)) {
         -Description "README console banner version" `
         -MinMatches 1
 
-    # 4. CHANGELOG.md (prepend a new, isolated section above previous releases)
+    # 4. Bug report issue template (mod-version placeholder only)
+    Update-VersionedFile `
+        -FilePath $bugReportTemplatePath `
+        -Pattern '(?ms)(^\s*id:\s*mod-version\s*\r?\n(?:(?!^\s*-\s*type:).)*?^\s*placeholder:\s*")[^"]+(")' `
+        -Replacement "`${1}$newVersion`${2}" `
+        -Description "bug_report.yml mod-version placeholder"
+
+    # 5. CHANGELOG.md (prepend a new, isolated section above previous releases)
     $eol = if ($existingChangelog.Contains("`r`n")) { "`r`n" } else { "`n" }
     $sectionHeaderRegex = [regex]::new('(?m)^## \[')
     $firstHeadingMatch = $sectionHeaderRegex.Match($existingChangelog)
@@ -145,6 +153,7 @@ if (-not [string]::IsNullOrWhiteSpace($BumpVersion)) {
     Write-Host "  - BOOBS/BOOBS.csproj (<Version>)"
     Write-Host "  - BOOBS/Core/BoobsConstants.cs (ModVersion / ModMetadata.Version)"
     Write-Host "  - README.md (download zip & Ready v$newVersion banner)"
+    Write-Host "  - .github/ISSUE_TEMPLATE/bug_report.yml (mod-version placeholder)"
     Write-Host "  - CHANGELOG.md (prepended separate ## [$newVersion] section)"
     Write-Host ""
     Write-Host "Next steps:"
@@ -259,7 +268,7 @@ if (-not (Test-Json -Json '{"$schema":"./schemas/config.user.schema.json"}' -Sch
     throw "JSON Schema validation failed for minimal partial config.user.jsonc overlay against '$userConfigSchemaPath'."
 }
 
-Write-Host "Verifying version, Forge ModGuid, URL, README, and CHANGELOG parity..."
+Write-Host "Verifying version, Forge ModGuid, URL, README, bug report template, and CHANGELOG parity..."
 [xml]$project = Get-Content -LiteralPath $csprojPath -Raw -Encoding UTF8
 $versionNode = $project.SelectSingleNode("/Project/PropertyGroup/Version")
 $version = if ($null -ne $versionNode) { $versionNode.InnerText.Trim() } else { "" }
@@ -328,6 +337,17 @@ if ($readmeZipMatches.Count -eq 0) {
 foreach ($m in $readmeZipMatches) {
     if ($m.Groups[1].Value -ne $version) {
         throw "README.md references stale archive '$($m.Value)' (expected 'BOOBS-$version.zip')."
+    }
+}
+
+if (Test-Path -LiteralPath $bugReportTemplatePath) {
+    $bugReportText = [System.IO.File]::ReadAllText($bugReportTemplatePath, [System.Text.Encoding]::UTF8)
+    $bugVerMatch = [regex]::Match($bugReportText, '(?ms)^\s*id:\s*mod-version\s*\r?\n(?:(?!^\s*-\s*type:).)*?^\s*placeholder:\s*"([^"]+)"')
+    if (-not $bugVerMatch.Success) {
+        throw "Could not parse mod-version placeholder in '$bugReportTemplatePath'."
+    }
+    if ($bugVerMatch.Groups[1].Value -ne $version) {
+        throw "Bug report template mod-version placeholder is '$($bugVerMatch.Groups[1].Value)' (expected '$version')."
     }
 }
 
