@@ -1,17 +1,17 @@
 {
   "$schema": "https://raw.githubusercontent.com/TerribleTurtle/spt-data-diff/main/schemas/watch-profile.v1.schema.json",
   "schemaVersion": 1,
-  // Mod source directories scanned for 24-hex MongoId references (resolved from this file's folder).
+  // Mod source directories scanned for 24-hex item ID (MongoID) references (resolved from this file's folder).
   // Omitting "excludeDirs" keeps the defaults: .*, bin, obj, dist, node_modules, schemas, tools, tests, *Tests*.
   "scanDirs": ["."],
-  // Monitor Ammo, AmmoBox, and ThrowWeap subtrees for new rounds, vanilla packs, and grenades.
+  // Monitor Ammo, AmmoBox, and ThrowWeap subtrees for new rounds, vanilla ammo packs, and ordnance & flares.
   "watchedParents": [
     "Ammo",
     "AmmoBox",
     "ThrowWeap"
   ],
   "watchedIds": [],
-  // Custom BOOBS ammo box MongoIds defined in data/ammo_catalog.jsonc (173 save-safe IDs).
+  // Curated BOOBS box 24-hex item IDs (MongoIDs) defined in data/ammo_catalog.jsonc (173 save-safe IDs).
   "ignoredIds": [
     "6761ec4be75d0da748000001",
     "6761ec4be75d0da748000002",

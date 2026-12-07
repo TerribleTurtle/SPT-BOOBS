@@ -30,13 +30,13 @@
         "Custom"
       ],
       "default": "Balanced",
-      "description": "Built-in balance preset ('Classic' for 3.2.1 static parity, 'Hardcore', 'Balanced', 'Abundant') or 'Custom' for full manual control."
+      "description": "Built-in balance preset ('Classic' for v3.2.1 static parity by default or 1/24/42 progression when enableLevelScaling is true, 'Hardcore', 'Balanced', 'Abundant') or 'Custom' for full manual control."
     },
     "spawnChanceMultiplier": {
       "type": "number",
       "minimum": 0.0,
       "default": 1.0,
-      "description": "Global multiplier applied to loose ammo spawnpoint probabilities on top of the active preset (1.0 = preset default)."
+      "description": "Global multiplier applied to world loose-loot ammo spawnpoint probabilities on top of the active preset (1.0 = preset default)."
     },
     "enableGrenades": {
       "type": "boolean",
@@ -529,7 +529,7 @@
         "null"
       ],
       "default": {},
-      "description": "Optional per-item weight multipliers keyed by 24-character hex template MongoId (bullet, loose item, or custom box ID; 0.0 excludes, null in config.user.jsonc clears a base entry).",
+      "description": "Optional per-item weight multipliers keyed by 24-hex item ID (MongoID) for a bullet, ordnance & flare, or custom box (0.0 excludes; null in config.user.jsonc clears a base entry).",
       "propertyNames": {
         "$ref": "#/$defs/mongoId"
       },
@@ -549,7 +549,7 @@
       ],
       "default": [],
       "uniqueItems": true,
-      "description": "24-character hex template MongoIds (bullet, loose item, or custom box ID) excluded from BOOBS loot pools across all presets.",
+      "description": "24-hex item IDs (MongoIDs) for bullets, ordnance & flares, or custom boxes excluded from BOOBS world loose loot pools across all presets.",
       "items": {
         "$ref": "#/$defs/mongoId"
       }
@@ -561,7 +561,7 @@
       ],
       "default": [],
       "uniqueItems": true,
-      "description": "24-character hex template MongoIds (bullet, custom box, or loose ordnance/flare ID) force-included during discovery and kept spawn-eligible even when enableAutoDiscovery is false.",
+      "description": "24-hex item IDs (MongoIDs) for bullets, ordnance & flares, or custom boxes force-included during discovery and kept spawn-eligible even when enableAutoDiscovery is false.",
       "items": {
         "$ref": "#/$defs/mongoId"
       }
@@ -572,7 +572,7 @@
         "null"
       ],
       "uniqueItems": true,
-      "description": "Baseclass or item template MongoIds that protect a loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when omitted in config.jsonc; arrays in config.user.jsonc union-merge with base protections, while null in config.user.jsonc clears the blacklist).",
+      "description": "Baseclass or item template 24-hex item IDs (MongoIDs) that protect a world loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when omitted in config.jsonc; arrays in config.user.jsonc union-merge with base protections, while null in config.user.jsonc clears the blacklist).",
       "items": {
         "$ref": "#/$defs/mongoId"
       }
@@ -586,7 +586,7 @@
     "mongoId": {
       "type": "string",
       "pattern": "^[0-9a-fA-F]{24}$",
-      "description": "24-character hexadecimal EFT/SPT template MongoID."
+      "description": "24-character hexadecimal EFT/SPT template 24-hex item ID (MongoID)."
     },
     "levelCurve": {
       "type": [
@@ -817,7 +817,7 @@
         "object",
         "null"
       ],
-      "description": "Rarity tier multiplier tables for standard calibers, shotgun shells, and loose ordnance/flares.",
+      "description": "Rarity tier multiplier tables for standard calibers, shotgun shells, and ordnance & flares.",
       "additionalProperties": false,
       "properties": {
         "default": {
@@ -848,7 +848,7 @@
             "null"
           ],
           "minimum": 0.0,
-          "description": "Preset-level base multiplier on loose ammo spawnpoint probabilities before top-level spawnChanceMultiplier and mapMultipliers (null = Balanced 1.0)."
+          "description": "Preset-level base multiplier on world loose-loot ammo spawnpoint probabilities before top-level spawnChanceMultiplier and mapMultipliers (null = Balanced 1.0)."
         },
         "enableLevelScaling": {
           "type": [

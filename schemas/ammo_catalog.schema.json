@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/ammo_catalog.schema.json",
-  "title": "BOOBS Curated Ammo & Explosive Catalog Schema (v1)",
-  "description": "Curated baseline catalog for BOOBS v4.0.0+ (catalogVersion 1): box types, EFT caliber aliases, 173 legacy-ID ammo boxes, and curated loose explosives/flares.",
+  "title": "BOOBS Curated Ammo & Ordnance Catalog Schema (v1)",
+  "description": "Curated baseline catalog for BOOBS v4.0.0+ (catalogVersion 1): box types, EFT caliber aliases, 173 curated boxes with preserved v3.2.1 24-hex item IDs (MongoIDs), and 31 curated ordnance & flares.",
   "type": "object",
   "required": [
     "catalogVersion",
@@ -84,7 +84,8 @@
   "$defs": {
     "mongoId": {
       "type": "string",
-      "pattern": "^[0-9a-fA-F]{24}$"
+      "pattern": "^[0-9a-fA-F]{24}$",
+      "description": "24-character hexadecimal EFT/SPT template 24-hex item ID (MongoID)."
     },
     "boxTypeInfo": {
       "type": "object",
@@ -131,11 +132,11 @@
         },
         "boxMongoId": {
           "$ref": "#/$defs/mongoId",
-          "description": "Stable 24-hex custom ammo box MongoId preserved for save-file compatibility."
+          "description": "Stable 24-hex item ID (MongoID) for the custom ammo box, preserved for save-file compatibility."
         },
         "bulletId": {
           "$ref": "#/$defs/mongoId",
-          "description": "24-hex EFT bullet template MongoId packed inside the box."
+          "description": "24-hex item ID (MongoID) of the EFT bullet template packed inside the box."
         },
         "caliber": {
           "type": "string",
@@ -222,10 +223,12 @@
       "properties": {
         "key": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+$"
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Canonical BOOBS ordnance or flare catalog key."
         },
         "itemId": {
-          "$ref": "#/$defs/mongoId"
+          "$ref": "#/$defs/mongoId",
+          "description": "24-hex item ID (MongoID) of the EFT grenade, UGL shell, or signal flare template."
         },
         "category": {
           "type": "string",
@@ -233,7 +236,8 @@
             "Grenades",
             "UGL",
             "Flares"
-          ]
+          ],
+          "description": "Ordnance & flare category ('Grenades', 'UGL', or 'Flares')."
         },
         "tier": {
           "type": "string",
@@ -241,7 +245,8 @@
             "Low",
             "Medium",
             "High"
-          ]
+          ],
+          "description": "Within-category rarity tier ('Low', 'Medium', or 'High')."
         }
       }
     }

@@ -42,8 +42,8 @@
   //      interchange, laboratory (or labs), labyrinth, lighthouse, reserve, shoreline, streets, woods.
   //    - caliberMultipliers keys: any of the 28 keys in custom.caliberWeights below — use "UGL" for 40mm launcher
   //      shells and "12x70" / "20x70" / "23x75" for shotgun shells ("shell" is the Section 5 tierMultipliers group).
-  //    - itemMultipliers / excludedItems / includedItems take 24-hex bullet, loose ordnance/flare, or custom box IDs
-  //      (includedItems keeps specific items spawn-eligible even when enableAutoDiscovery is false).
+  //    - itemMultipliers / excludedItems / includedItems take 24-hex item IDs (bullet, ordnance & flare, or custom box;
+  //      includedItems keeps specific items spawn-eligible even when enableAutoDiscovery is false).
   //    - spawnpointItemBlacklist arrays in config.user.jsonc union-merge onto these 4 defaults (null clears it).
   // ===========================================================================
   "mapMultipliers": {},
