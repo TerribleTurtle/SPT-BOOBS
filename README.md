@@ -30,7 +30,7 @@ BOOBS overhauls world loose-loot ammo spawns in SPT 4.1.x. Instead of finding th
 
 | Preset | Base Spawn Mult | Level Scaling | Curve (min / full / max) | Feel |
 | :--- | :---: | :---: | :---: | :--- |
-| `Classic` | 1.0x | Off *(opt-in)* | Static *(1 / 24 / 42 if on)* | Jehree's exact v3.2.1 tier weights (static by default; scales when `enableLevelScaling` is `true`) |
+| `Classic` | 1.0x | Off *(opt-in)* | Static *(1 / 24 / 42 if on)* | Jehree's v3.2.1 static caliber and tier weights (keeps v4.0.0 catalog fixes; scales when `enableLevelScaling` is `true`) |
 | `Hardcore` | 0.75x | On | 1 / 30 / 48 | Scarcer boxes, stricter early-wipe AP suppression, slower late-wipe ramp |
 | **`Balanced`** *(default)* | 1.0x | On | 1 / 24 / 42 | Early-wipe flesh and mid-tier ammo that opens up into late-wipe AP |
 | `Abundant` | 1.4x | On | 1 / 18 / 36 | More frequent box spawns and richer AP and ordnance & flare odds |
@@ -86,7 +86,7 @@ All three JSONC files—`config.jsonc`, `config.user.jsonc`, and `data/ammo_cata
 
 ## Building from source
 
-Requires the `.NET 10` SDK and PowerShell 7+ (for packaging):
+Requires the `.NET 10` SDK, Git (for parity tests), and PowerShell 7+ (for schema tests and packaging):
 
 ```powershell
 # Build Release DLL + staged mod layout under dist/

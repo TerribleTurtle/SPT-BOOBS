@@ -5,7 +5,7 @@
   // ===========================================================================
   // 1. MASTER SWITCH & PRESET
   //    Presets:
-  //      - "Classic"  : 1.0x spawn mult, v3.2.1 static parity by default (scales 1/24/42 if enableLevelScaling: true)
+  //      - "Classic"  : 1.0x spawn mult, v3.2.1 static weights by default (scales 1/24/42 if enableLevelScaling: true)
   //      - "Hardcore" : 0.75x spawn mult, stricter early-wipe AP suppression, 1/30/48 level curve
   //      - "Balanced" : 1.0x spawn mult, smooth solo/FIKA progression, 1/24/42 level curve (default)
   //      - "Abundant" : 1.4x spawn mult, richer AP & ordnance odds, 1/18/36 level curve

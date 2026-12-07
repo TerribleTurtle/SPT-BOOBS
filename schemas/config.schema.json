@@ -576,7 +576,7 @@
         "null"
       ],
       "uniqueItems": true,
-      "description": "Baseclass or item template 24-hex item IDs (MongoIDs) that protect a world loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when omitted in config.jsonc; arrays in config.user.jsonc union-merge with base protections, while null in config.user.jsonc clears the blacklist).",
+      "description": "Baseclass or item template 24-hex item IDs (MongoIDs) that protect a world loose-loot spawnpoint from being overwritten by BOOBS (defaults to Keycard, KeyMechanical, SimpleContainer, LockableContainer when omitted or null in config.jsonc; arrays in config.user.jsonc union-merge with base protections, while null in config.user.jsonc clears the blacklist).",
       "items": {
         "$ref": "#/$defs/mongoId"
       }
@@ -590,7 +590,7 @@
     "mongoId": {
       "type": "string",
       "pattern": "^[0-9a-fA-F]{24}$",
-      "description": "24-character hexadecimal EFT/SPT template 24-hex item ID (MongoID)."
+      "description": "24-character hexadecimal EFT/SPT item ID (MongoID)."
     },
     "levelCurve": {
       "type": [

@@ -4,7 +4,7 @@
   // Mod source directories scanned for 24-hex item ID (MongoID) references (resolved from this file's folder).
   // Omitting "excludeDirs" keeps the defaults: .*, bin, obj, dist, node_modules, schemas, tools, tests, *Tests*.
   "scanDirs": ["."],
-  // Monitor Ammo, AmmoBox, and ThrowWeap subtrees for new rounds, vanilla ammo packs, and ordnance & flares.
+  // Monitor Ammo, AmmoBox, and ThrowWeap subtrees for new rounds, vanilla ammo packs, and thrown ordnance/UGL/signal cartridges (handheld RSP-30 flares inherit from GrenadeLauncher).
   "watchedParents": [
     "Ammo",
     "AmmoBox",

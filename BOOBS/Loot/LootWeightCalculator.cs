@@ -292,13 +292,15 @@ public sealed class LootWeightCalculator : ILootWeightCalculator
                 && !settings.EnableLevelScaling
                 && caliberBoxes.Any(static b => b.IsCurated);
 
-            // Sublinear small-pool damping on v4.0.0 presets prevents 1-2 box exotic/modded calibers from flooding loot.
+            // Sublinear small-pool damping prevents 1-2 box exotic/modded calibers from flooding loot
+            // (applied on v4.0.0 presets, level-scaled Classic, and uncurated modded calibers).
             double poolScale = isClassicParity
                 ? BoobsConstants.NeutralMultiplier
                 : Math.Min(BoobsConstants.NeutralMultiplier, Math.Sqrt(caliberBoxes.Count / 6.0));
             double effectiveCategoryTotal = categoryTotal * poolScale;
 
-            // Classic preserves exact v3.2.1 sum(M_eff) normalization. v4.0.0 presets floor the denominator
+            // Static Classic curated calibers preserve v3.2.1 sum(M_eff) normalization. All other pools
+            // (v4.0.0 presets, level-scaled Classic, and uncurated modded calibers) floor the denominator
             // at the full 6-tier category base sum so calibers missing Crap/Flesh tiers (e.g. 6_8x51 or
             // pure-AP modded rounds) never inflate AP weights at Level 1 or overshoot above fullLevel.
             double denominator;
