@@ -77,7 +77,7 @@ All three JSONC files—`config.jsonc`, `config.user.jsonc`, and `data/ammo_cata
 
 - Custom weapon and ammo mods: BOOBS picks up custom ammo added by other mods before profiles load and generates save-safe boxes for it automatically.
 - Ballistics and realism mods: after other mods finish loading, BOOBS re-checks penetration and damage stats on auto-discovered rounds—and on non-`Classic` presets, also retiers curated boxes if another mod materially changed their ballistics—so rebalanced ammo lands in the right tiers while keeping curated box capacities and `Classic` weights intact.
-- FIKA Co-op: tracks active human PMC squadmates (ignoring Headless hosts) and uses their average level for raid loot scaling.
+- FIKA Co-op: tracks active human PMC squadmates across co-op and solo raid switches (ignoring Headless hosts and evicting crashed prior lobbies) and uses their average level for raid loot scaling.
 - Disabling mid-wipe: set `"enabled": false` to stop all loot changes—or `"enableAutoDiscovery": false` to stop spawning uncurated modded ammo—while keeping existing BOOBS boxes in your stash working.
 
 ## Building from source
