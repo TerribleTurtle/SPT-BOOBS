@@ -24,27 +24,33 @@ public static class TestRepoHelper
 
     private static readonly ConcurrentDictionary<string, bool> CommitAvailabilityCache = new(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly HashSet<string> FallbackExcludedDirs = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> FallbackIncludedDirs = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".agents",
-        ".git",
-        ".vs",
-        ".vscode",
-        "bin",
-        "obj",
-        "dist",
-        "TestResults",
-        "tools"
+        ".github",
+        "BOOBS",
+        "BOOBS.Tests",
+        "data",
+        "schemas"
     };
 
-    private static readonly HashSet<string> FallbackExcludedFiles = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> FallbackSkippedBuildDirs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "AGENTS.md",
-        "AUDIT.md",
-        "CLAUDE.md",
-        "GEMINI.md",
-        "task_plan.md",
-        "config.user.jsonc"
+        "bin",
+        "obj",
+        "TestResults"
+    };
+
+    private static readonly HashSet<string> FallbackIncludedRootFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".gitattributes",
+        ".gitignore",
+        "CHANGELOG.md",
+        "Directory.Build.props",
+        "LICENSE.txt",
+        "README.md",
+        "config.jsonc",
+        "mod.watch.jsonc",
+        "release.ps1"
     };
 
     public static string RepoRoot { get; } =
@@ -144,10 +150,11 @@ public static class TestRepoHelper
 
     private static void EnumerateFallbackFiles(string repoRoot, string currentDir, SortedSet<string> output)
     {
+        bool isRoot = string.Equals(currentDir, repoRoot, StringComparison.OrdinalIgnoreCase);
         foreach (string filePath in Directory.EnumerateFiles(currentDir))
         {
             string fileName = Path.GetFileName(filePath);
-            if (FallbackExcludedFiles.Contains(fileName))
+            if (isRoot && !FallbackIncludedRootFiles.Contains(fileName))
             {
                 continue;
             }
@@ -159,7 +166,7 @@ public static class TestRepoHelper
         foreach (string subDir in Directory.EnumerateDirectories(currentDir))
         {
             string dirName = Path.GetFileName(subDir);
-            if (FallbackExcludedDirs.Contains(dirName))
+            if (isRoot ? !FallbackIncludedDirs.Contains(dirName) : FallbackSkippedBuildDirs.Contains(dirName))
             {
                 continue;
             }

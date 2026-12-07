@@ -773,7 +773,7 @@ public sealed class WeightAndProgressionTests
     }
 
     // =========================================================================
-    // 6. WAVE 4.1 REGRESSION TESTS (FIKA MULTI-RAID, EMPTY TIER, CLASSIC MODDED, AUTO-DISCOVERY GATE)
+    // 6. REGRESSION TESTS (FIKA MULTI-RAID, EMPTY TIER, CLASSIC MODDED, AUTO-DISCOVERY GATE)
     // =========================================================================
 
     [Fact]
@@ -1015,7 +1015,7 @@ public sealed class WeightAndProgressionTests
     }
 
     [Fact]
-    public async Task SessionLevelTracker_Wave1Fixes_SameServerRecreateEvictsStaleMembers_LocalStartPreservesFikaAcrossSolo_AndBackwardClockStepDoesNotWipe()
+    public async Task SessionLevelTracker_SameServerRecreateEvictsStaleMembers_LocalStartPreservesFikaAcrossSolo_AndBackwardClockStepDoesNotWipe()
     {
         MongoId hostA = new("711111111111111111111111");
         MongoId guest1 = new("722222222222222222222222");

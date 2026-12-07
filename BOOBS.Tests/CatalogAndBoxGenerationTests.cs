@@ -684,7 +684,7 @@ public sealed class CatalogAndBoxGenerationTests
     }
 
     // =========================================================================
-    // 6. WAVE 4.1 REGRESSION TESTS (SAVE SAFETY, MODDED SHOTGUNS & DONOR FLAGS)
+    // 6. REGRESSION TESTS (SAVE SAFETY, MODDED SHOTGUNS & DONOR FLAGS)
     // =========================================================================
 
     [Fact]
@@ -900,7 +900,7 @@ public sealed class CatalogAndBoxGenerationTests
     }
 
     // =========================================================================
-    // 7. WAVE 4.2 REGRESSION TESTS (GRID STRETCH, MULTI-LOCALE, BALLISTICS RETIER, RECURSIVE/SHOTGUN DISCOVERY)
+    // 7. REGRESSION TESTS (GRID STRETCH, MULTI-LOCALE, BALLISTICS RETIER, RECURSIVE/SHOTGUN DISCOVERY)
     // =========================================================================
 
     [Fact]
@@ -1427,7 +1427,7 @@ public sealed class CatalogAndBoxGenerationTests
     }
 
     // =========================================================================
-    // 8. WAVE 2 REGRESSION TESTS (CALIBER SHORT LABELS, NON-EN WRAPPER ISOLATION & COLLISION CATCH-UP)
+    // 8. REGRESSION TESTS (CALIBER SHORT LABELS, NON-EN WRAPPER ISOLATION & COLLISION CATCH-UP)
     // =========================================================================
 
     [Fact]

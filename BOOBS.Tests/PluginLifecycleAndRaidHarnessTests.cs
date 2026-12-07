@@ -927,7 +927,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     }
 
     // =========================================================================
-    // 6. WAVE 4.2 REGRESSION TESTS (REGISTERED-BOX LOOT GATE & LIFECYCLE INTEGRATION)
+    // 6. REGRESSION TESTS (REGISTERED-BOX LOOT GATE & LIFECYCLE INTEGRATION)
     // =========================================================================
 
     [Fact]
@@ -1018,7 +1018,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     }
 
     // =========================================================================
-    // 7. WAVE 2 REGRESSION TESTS (DISABLED ATTRIBUTION, READY TAGS & CUSTOM CALIBER WEIGHT DIAGNOSTICS)
+    // 7. REGRESSION TESTS (DISABLED ATTRIBUTION, READY TAGS & CUSTOM CALIBER WEIGHT DIAGNOSTICS)
     // =========================================================================
 
     [Fact]

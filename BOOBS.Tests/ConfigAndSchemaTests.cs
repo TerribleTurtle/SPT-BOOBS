@@ -343,7 +343,7 @@ public sealed partial class ConfigAndSchemaTests
     // =========================================================================
 
     [Fact]
-    public void ConstantsAndEmbeddedResources_MatchWave1Contract()
+    public void ConstantsAndEmbeddedResources_MatchV4Contract()
     {
         Assert.Equal(499_950, BoobsConstants.EarlyLoadPriority);
         Assert.Equal(599_990, BoobsConstants.PreSaveCatchupPriority);
@@ -818,7 +818,7 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     // =========================================================================
-    // 6. WAVE 4.2 REGRESSION TESTS (BLACKLIST UNION/NULL, PROVENANCE, ERGONOMICS, RELEASE GATE)
+    // 6. REGRESSION TESTS (BLACKLIST UNION/NULL, PROVENANCE, ERGONOMICS, RELEASE GATE)
     // =========================================================================
 
     [Fact]
@@ -924,7 +924,7 @@ public sealed partial class ConfigAndSchemaTests
     [Fact]
     public void ConfigLoader_LegacyConfigJsonNotice_RefreshedUserTemplate_AndOverlayProvenanceDiagnostics()
     {
-        // 1. Starter config.user.jsonc template includes all Wave 4.2 commented fields and stays warning-free.
+        // 1. Starter config.user.jsonc template includes all expected commented fields and stays warning-free.
         using (TempDir dirTemplate = new())
         {
             // Also drop a legacy v3.2.1 config.json alongside to verify the 1-line Info migration notice (zero warnings).
@@ -1172,7 +1172,7 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     // =========================================================================
-    // 7. WAVE 1 UX POLISH: ALIAS MERGE, $SCHEMA, PER-FIELD SALVAGE, 1-BASED PARSE, PROVENANCE & HINTS
+    // 7. CONFIG UX POLISH: ALIAS MERGE, $SCHEMA, PER-FIELD SALVAGE, 1-BASED PARSE, PROVENANCE & HINTS
     // =========================================================================
 
     [Fact]
@@ -1606,7 +1606,7 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     // =========================================================================
-    // 8. WAVE 3 SCHEMA PARITY, USER OVERLAY TEST-JSON & PRESET / STARTER GUARDS
+    // 8. SCHEMA PARITY, USER OVERLAY TEST-JSON & PRESET / STARTER GUARDS
     // =========================================================================
 
     [Fact]
