@@ -1,16 +1,113 @@
-1. Click the green **Use this template** > **Create a new repository** button at the top right of this page
-2. Use something like GitBash to clone your new repo into a folder on your computer (https://git-scm.com/downloads) or download it manually with **Code > Download ZIP**
-   * Make sure you are cloning **YOUR** new repo, not the example repo itself
-3. Rename the following from _ModName_ to your new mod name:
-    * Folder the project is in
-    * **.csproj** file
-    * **.sln** file
-4. Open the **.sln** file with a text editor, CTRL+F for _ModName_ and replace it with your new mod name
-5. Open the **.csproj** file with a text editor, CTRL+F for _ModName_ and replace it with your new mod name
-6. Open your solution by double clicking your **.sln** file, double click **Plugin.cs**
-7. Press CTRL + Shift + F, click Replace in Files
-    * make sure **Look in** is set to **Entire solution**
-    * in Find field, enter: _ModName_
-    * in Replace field, enter your new mod name
-    * click Replace All in bottom right, click yes if prompted
-8. Update Metdata.cs file with correct metadata for your mod
+# BOOBS (Balanced Overhaul Of Bullet Spawns)
+
+> [!NOTE]
+> Built on **Jehree's** original [BOOBS](https://github.com/Jehree/BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, curated ammo box catalog, and `Classic` preset weights goes to Jehree; this SPT 4.1 (`.NET 10`) port is maintained by **TerribleTurtle**.
+
+BOOBS overhauls world loose-loot ammo spawns in SPT 4.1.x. Instead of seeing the same handful of vanilla packs every raid, ammo box spots draw from balanced custom boxes across every playable caliber, plus grenades, 40mm UGL shells, and signal flares. Static containers, bot loadouts, traders, quests, and hideout crafts stay untouched.
+
+## What it does
+
+- **Save-file safe from v3.2.1:** Keeps all 173 of Jehree's original box IDs and registers custom box templates even when `enabled` or `enableAutoDiscovery` is `false`. Disabling the mod mid-wipe won't break BOOBS boxes sitting in your stash.
+- **Vanilla box models and clear labels:** Boxes inherit matching vanilla ammo pack models and grid sizes (no stretched icons), with EFT-style round counts in English (`{bullet} ammo pack ({count} pcs)`), clean `{bullet} ({count})` names in other languages, and distinct short tags like `.50 AE` vs `.50 BMG`.
+- **Automatic support for new and modded ammo:** Playable calibers, shotgun shells, grenades, 40mm UGL shells, and signal flares from SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, mounted weapons, airsoft BBs, and unfireable items are skipped.
+- **Solo and FIKA level progression:** On level-scaled presets, AP ammo and high-tier ordnance open up as your PMC (or active FIKA squad) levels up. Set `"preset"` to `"Classic"` anytime for Jehree's flat v3.2.1 feel.
+- **Keeps key spots, gun racks, and mixed loot safe:** Keycards, keys, containers, and gun racks stay untouched. Mixed spots keep their full share of non-ammo barter and med loot, and custom cardboard boxes sell to traders without cluttering the Flea Market (unpacked rounds still trade normally).
+
+## Pick a preset
+
+`Balanced` is active out of the box and fits a standard wipe. Change `"preset"` in `config.user.jsonc` (or `config.jsonc`) and restart the server to switch:
+
+| Preset | Base Spawn Mult | Level Scaling | Curve (min / full / max) | Feel |
+| :--- | :---: | :---: | :---: | :--- |
+| `Classic` | 1.0x | Off *(opt-in)* | Static *(1 / 24 / 42 if on)* | Jehree's v3.2.1 flat weights (set `enableLevelScaling: true` to add progression) |
+| `Hardcore` | 0.75x | On | 1 / 30 / 48 | Scarcer boxes, tighter early AP limits, slower late-wipe ramp |
+| **`Balanced`** *(default)* | 1.0x | On | 1 / 24 / 42 | Early flesh and mid-tier ammo that opens into late-wipe AP |
+| `Abundant` | 1.4x | On | 1 / 18 / 36 | More frequent boxes with higher AP and ordnance odds |
+| `Custom` | Custom | Custom | Configurable | Full control via the `custom` block in `config.jsonc` |
+
+## Install
+
+1. Stop your SPT server.
+2. Extract `BOOBS-4.0.0.zip` into your SPT root folder (the folder with `EscapeFromTarkov.exe` and `SPT_Runtime/`) so the mod lands at `SPT_Runtime/user/mods/BOOBS/`.
+3. Check that all 7 files (`BOOBS.dll`, `LICENSE.txt`, `config.jsonc`, `data/ammo_catalog.jsonc`, `schemas/config.schema.json`, `schemas/config.user.schema.json`, and `schemas/ammo_catalog.schema.json`) are in that folder.
+4. Start the server and look for `[BOOBS] Ready v4.0.0 (...)` in the console (it prints active box/ordnance counts and any non-default overrides).
+
+> [!NOTE]
+> FIKA Co-op: Install on the SPT server host only. Clients and Headless machines don't need BOOBS.
+
+## Tweaking config (`config.user.jsonc`)
+
+Updates overwrite `config.jsonc`. On first start, BOOBS generates a commented `config.user.jsonc` next to it that updates never touch. Remove the leading `//` on any line you want to override and restart the server:
+
+```jsonc
+{
+  "$schema": "./schemas/config.user.schema.json",
+  "preset": "Balanced",
+  "spawnChanceMultiplier": 1.15,
+
+  // Optional: also replace loose single-round spawnpoints (default: false)
+  "includeLooseAmmoSpawnpoints": false,
+
+  // Optional per-map multipliers ("factory" covers day + night; set a key to null to clear a base entry)
+  "mapMultipliers": {
+    "factory": 1.1,
+    "reserve": 1.25,
+    "streets": 0.9
+  },
+
+  // Optional caliber or category multipliers ("UGL" = 40mm UGL shells; "12x70"/"20x70"/"23x75" = shotgun shells)
+  "caliberMultipliers": {
+    "5_45x39": 1.2,
+    "Grenades": 0.75
+  },
+
+  // Optional per-item multipliers, exclusions, or explicit opt-ins (24-hex item ID for a bullet, ordnance/flare, or BOOBS box)
+  "itemMultipliers": {},
+  "excludedItems": [],
+  "includedItems": []
+}
+```
+
+- **Quick toggles:** `enabled`, `enableGrenades`, `enableUglShells`, `enableFlares`, `enableAutoDiscovery`, and `debugLogs` live at the top of `config.jsonc` and apply on every preset.
+- **Maps and calibers:** In `mapMultipliers`, `"factory"` covers both day and night Factory unless you set `"factory_day"` or `"factory_night"`. All 13 map slugs and 28 caliber/category keys (use `"UGL"` for 40mm shells and `"12x70"` / `"20x70"` / `"23x75"` for shotguns) are listed inside `config.jsonc`.
+- **Per-item overrides and blacklist:** Pass 24-hex item IDs from `data/ammo_catalog.jsonc` or the [SPT Item Finder](https://db.sp-tarkov.com/) in `itemMultipliers`, `excludedItems`, or `includedItems` (`excludedItems` always wins if both are set). Entries in `spawnpointItemBlacklist` inside `config.user.jsonc` append onto the 4 built-in keycard, key, and container protections (`null` clears the list).
+- **Safe edits and autocomplete:** A typo or wrong value type falls back only for that field and prints a `"did you mean"` hint in the console instead of throwing out the rest of your settings. Broken JSON leaves both files untouched on disk and falls back to defaults. Editors like VS Code read the schemas in `schemas/` for autocomplete and hover tooltips.
+
+## Mod compatibility
+
+- **Loot and Flea mods:** Tested alongside `SVM`, `Lots of Loot Redux`, `Custom Loot Pool`, `Ultimate Loot Editor`, and `Live Flea Prices`.
+- **Custom weapons, traders, and maps:** Picks up playable ammo and ordnance from packs like `WTT-CommonLib` and `Lotus`, and runs cleanly with `SPT-MapVariants`.
+- **AI and ballistics mods:** Tested with `SAIN`, `QuestingBots`, `LootingBots`, `MoreBotsAPI`, `ProgressiveBotSystem`, and `HardcoreLoot`. If a realism or ballistics mod changes bullet stats, BOOBS re-tiers affected rounds automatically (except on `Classic`, which keeps Jehree's static tiers).
+- **FIKA Co-op (`2.4.x`):** Scales loot to your active human PMC squad average and ignores Headless host profiles.
+- **Disabling mid-wipe:** Set `"enabled": false` to stop all loot changes (or `"enableAutoDiscovery": false` to stop spawning uncurated modded ammo) while keeping existing stash boxes working.
+
+<details>
+<summary>Technical compatibility notes (FIKA squad timing, loose containers, and ballistics)</summary>
+
+- **FIKA Raid 1 vs. map transits:** On P2P-hosted FIKA sessions, Raid 1 scales to the host's PMC level because FIKA generates initial map loot when the lobby is created before guests join. Subsequent map transits average the full joined human squad. Headless-hosted Raid 1 falls back to logged-in human sessions rather than the level-1 Headless profile.
+- **Loose containers:** BOOBS only edits world loose-loot spawnpoints. Mods that populate loose backpacks or ammo cases from the global item database (such as `Lots of Loot Redux`) can still roll filled BOOBS boxes naturally while custom boxes remain excluded from the Flea Market.
+- **Late modded ammo and ballistics:** BOOBS runs a second discovery pass right before profile load so late-loading weapon and trader mods are caught before saves lock, and refreshes stat tiers at `PostLoad` after ballistics mods finish editing ammo stats.
+
+</details>
+
+## Building from source
+
+Requires the `.NET 10` SDK and PowerShell 7+ (Git is optional; v3.2.1 history tests skip on shallow clones):
+
+```powershell
+# Build Release DLL + staged mod layout under dist/ (Debug builds stay isolated under BOOBS/bin/Debug/)
+dotnet build .\BOOBS\BOOBS.csproj -c Release
+
+# Run unit tests (set SPT_DATA_PATH to your SPT_Runtime\SPT_Data folder to include live SPT data and balance tests)
+dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release
+
+# Validate schemas (including base/user parity), run tests, and package an ordinally sorted deterministic BOOBS-4.0.0.zip archive
+.\release.ps1
+```
+
+## Credits and license
+
+- Jehree: original creator of BOOBS (SPT 3.11 and 4.0), curated boxes catalog, preserved item IDs, and `Classic` preset weights.
+- TerribleTurtle: SPT 4.1 (`.NET 10`) port, modded ammo auto-discovery, and level-scaling presets.
+
+Licensed under MIT. See [LICENSE.txt](LICENSE.txt).

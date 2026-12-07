@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/ammo_catalog.schema.json",
+  "title": "BOOBS Curated Ammo & Ordnance Catalog Schema (v1)",
+  "description": "Curated baseline catalog for BOOBS v4.0.0+ (catalogVersion 1): box types, EFT caliber aliases, 173 curated boxes with preserved v3.2.1 24-hex item IDs (MongoIDs), and 31 curated ordnance & flares.",
+  "type": "object",
+  "required": [
+    "catalogVersion",
+    "boxTypes",
+    "caliberAliases",
+    "ammoBoxes",
+    "looseItems"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Relative or URI reference to this JSON Schema."
+    },
+    "catalogVersion": {
+      "const": 1,
+      "description": "Catalog schema version (must be 1)."
+    },
+    "boxTypes": {
+      "type": "object",
+      "required": [
+        "Default",
+        "Small",
+        "Medium",
+        "Large",
+        "Shell",
+        "Lapua"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "Default": {
+          "$ref": "#/$defs/boxTypeInfo"
+        },
+        "Small": {
+          "$ref": "#/$defs/boxTypeInfo"
+        },
+        "Medium": {
+          "$ref": "#/$defs/boxTypeInfo"
+        },
+        "Large": {
+          "$ref": "#/$defs/boxTypeInfo"
+        },
+        "Shell": {
+          "$ref": "#/$defs/boxTypeInfo"
+        },
+        "Lapua": {
+          "$ref": "#/$defs/boxTypeInfo"
+        }
+      }
+    },
+    "caliberAliases": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Maps EFT item _props.Caliber strings to canonical BOOBS caliber names.",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^Caliber[A-Za-z0-9_.-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$"
+      }
+    },
+    "ammoBoxes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/ammoBoxEntry"
+      }
+    },
+    "looseItems": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/looseItemEntry"
+      }
+    }
+  },
+  "$defs": {
+    "mongoId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{24}$",
+      "description": "24-character hexadecimal EFT/SPT item ID (MongoID)."
+    },
+    "boxTypeInfo": {
+      "type": "object",
+      "required": [
+        "bundlePath",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "bundlePath": {
+          "type": "string",
+          "pattern": "^assets/.+\\.bundle$"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      }
+    },
+    "ammoBoxEntry": {
+      "type": "object",
+      "required": [
+        "key",
+        "boxMongoId",
+        "bulletId",
+        "caliber",
+        "boxType",
+        "bulletCount",
+        "tier"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Canonical BOOBS box key (matches legacy db/mongo_mappings.json key)."
+        },
+        "boxMongoId": {
+          "$ref": "#/$defs/mongoId",
+          "description": "Stable 24-hex item ID (MongoID) for the custom ammo box, preserved for save-file compatibility."
+        },
+        "bulletId": {
+          "$ref": "#/$defs/mongoId",
+          "description": "24-hex item ID (MongoID) of the EFT bullet template packed inside the box."
+        },
+        "caliber": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Canonical BOOBS caliber pool name."
+        },
+        "boxType": {
+          "type": "string",
+          "enum": [
+            "Default",
+            "Small",
+            "Medium",
+            "Large",
+            "Shell",
+            "Lapua"
+          ]
+        },
+        "bulletCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "Crap",
+            "FleshMedium",
+            "FleshHigh",
+            "PenMedium",
+            "PenHigh",
+            "PenVeryHigh",
+            "Util"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "boxType": {
+            "const": "Shell"
+          }
+        },
+        "required": [
+          "boxType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tier": {
+            "enum": [
+              "Crap",
+              "FleshMedium",
+              "FleshHigh",
+              "PenMedium",
+              "PenHigh",
+              "Util"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "tier": {
+            "enum": [
+              "Crap",
+              "FleshMedium",
+              "FleshHigh",
+              "PenMedium",
+              "PenHigh",
+              "PenVeryHigh"
+            ]
+          }
+        }
+      }
+    },
+    "looseItemEntry": {
+      "type": "object",
+      "required": [
+        "key",
+        "itemId",
+        "category",
+        "tier"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Canonical BOOBS ordnance or flare catalog key."
+        },
+        "itemId": {
+          "$ref": "#/$defs/mongoId",
+          "description": "24-hex item ID (MongoID) of the EFT grenade, UGL shell, or signal flare template."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Grenades",
+            "UGL",
+            "Flares"
+          ],
+          "description": "Ordnance & flare category ('Grenades', 'UGL', or 'Flares')."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "Low",
+            "Medium",
+            "High"
+          ],
+          "description": "Within-category rarity tier ('Low', 'Medium', or 'High')."
+        }
+      }
+    }
+  }
+}

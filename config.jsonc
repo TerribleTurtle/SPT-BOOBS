@@ -1,0 +1,136 @@
+{
+  "$schema": "./schemas/config.schema.json",
+  "configVersion": 1,
+
+  // ===========================================================================
+  // 1. MASTER SWITCH & PRESET
+  //    Presets:
+  //      - "Classic"  : 1.0x spawn mult, v3.2.1 static weights by default (scales 1/24/42 if enableLevelScaling: true)
+  //      - "Hardcore" : 0.75x spawn mult, stricter early-wipe AP suppression, 1/30/48 level curve
+  //      - "Balanced" : 1.0x spawn mult, smooth solo/FIKA progression, 1/24/42 level curve (default)
+  //      - "Abundant" : 1.4x spawn mult, richer AP & ordnance odds, 1/18/36 level curve
+  //      - "Custom"   : full manual control via Section 5 "custom" block below
+  //    Tip: Put personal tweaks in sibling config.user.jsonc so mod updates never overwrite them.
+  // ===========================================================================
+  "enabled": true,
+  "preset": "Balanced",
+
+  // ===========================================================================
+  // 2. QUICK GLOBAL DIALS & CATEGORY TOGGLES (apply on every preset)
+  // ===========================================================================
+  "spawnChanceMultiplier": 1.0,
+  "enableGrenades": true,
+  "enableUglShells": true,
+  "enableFlares": true,
+  "enableAutoDiscovery": true,
+  "debugLogs": false,
+
+  // ===========================================================================
+  // 3. DYNAMIC & SCOPE RULES (null = inherit active preset default)
+  //    - enableLevelScaling: false on Classic (set true to scale Classic weights); true on Hardcore/Balanced/Abundant
+  //    - includeLooseAmmoSpawnpoints: false by default (targets ammo-box spots;
+  //      set true to also replace loose single-round spawnpoints)
+  // ===========================================================================
+  "enableLevelScaling": null,
+  "includeLooseAmmoSpawnpoints": null,
+
+  // ===========================================================================
+  // 4. OPTIONAL OVERRIDES
+  //    - mapMultipliers: "factory" (day + night), customs, factory_day, factory_night, ground_zero,
+  //      ground_zero_high, interchange, laboratory (or labs), labyrinth, lighthouse, reserve, shoreline, streets, woods.
+  //    - caliberMultipliers: any key from Section 5 caliberWeights ("UGL" = 40mm shells; "12x70"/"20x70"/"23x75" = shotguns).
+  //    - itemMultipliers / excludedItems / includedItems: 24-hex IDs from data/ammo_catalog.jsonc or https://db.sp-tarkov.com/
+  //    - spawnpointItemBlacklist: config.user.jsonc entries append onto these 4 defaults (set to null to clear).
+  // ===========================================================================
+  "mapMultipliers": {},
+  "caliberMultipliers": {},
+  "itemMultipliers": {},
+  "excludedItems": [],
+  "includedItems": [],
+  "spawnpointItemBlacklist": [
+    "5c164d2286f774194c5e69fa", // Keycard
+    "5c99f98d86f7745c314214b3", // KeyMechanical
+    "5795f317245977243854e041", // SimpleContainer
+    "5671435f4bdc2d96058b4569"  // LockableContainer
+  ],
+
+  // ===========================================================================
+  // 5. CUSTOM PRESET BLOCK (used only when "preset": "Custom")
+  //    Keep Section 3 set to null so it does not override matching fields here.
+  //    Omitted fields in config.user.jsonc inherit Balanced defaults.
+  // ===========================================================================
+  "custom": {
+    "baseSpawnChanceMultiplier": 1.0, // Preset base spawn probability multiplier (before spawnChanceMultiplier & mapMultipliers)
+    "enableLevelScaling": true,       // Scale AP rounds and High-tier ordnance with solo/FIKA PMC level
+    "includeLooseAmmoSpawnpoints": false,
+    "levelCurve": {
+      "minLevel": 1,           // Starting PMC level for early-wipe scaling (>= 1)
+      "fullLevel": 24,         // PMC level where scaled ammo reaches 100% (1.0x) of its baseline weight
+      "maxLevel": 42,          // PMC level where top-tier AP & ordnance reach highTierAtMax
+      "penMediumAtMin": 0.75,  // Mid-pen odds at minLevel (0.75 = 75% of baseline, ramping steadily to 100% by fullLevel)
+      "penHighAtMin": 0.25,    // High-pen odds at minLevel (0.25 = 25% of baseline, ramping faster after mid-wipe)
+      "penVeryHighAtMin": 0.08,// Top-tier AP odds at minLevel (0.08 = 8% of baseline, rare early and opens up late-wipe)
+      "highLooseAtMin": 0.25,  // High-tier grenades/UGL/flares odds at minLevel (0.25 = 25% of baseline)
+      "highTierAtMax": 1.35    // Late-wipe multiplier at maxLevel for PenHigh, PenVeryHigh & High ordnance (1.35 = 135%)
+    },
+    "defaultModdedCaliberWeight": 0.70, // Fallback pool weight for uncurated third-party modded calibers
+    "caliberWeights": {
+      // Ordnance & flare categories (governed by enableGrenades / enableUglShells / enableFlares):
+      "Grenades": 0.4,
+      "UGL": 0.1,
+      "Flares": 0.2,
+      // Canonical boxed ammo calibers (25 vanilla calibers; 0.0 disables, null in config.user.jsonc resets):
+      "7_62x25": 0.7,
+      "7_62x39": 1.0,
+      "7_62x51": 0.8,
+      "7_62x54R": 0.8,
+      "6_8x51": 0.25,
+      "9x18": 0.7,
+      "9x19": 1.0,
+      "9x21": 0.65,
+      "9x39": 0.65,
+      "357": 0.45,
+      "45": 0.85,
+      "4_6x30": 0.55,
+      "5_7x28": 0.65,
+      "5_45x39": 1.0,
+      "5_56x45": 1.0,
+      "300blk": 0.70,
+      "338lapua": 0.30,
+      "366tkm": 0.60,
+      "12_7x55": 0.35,
+      "12x70": 1.0,
+      "20x70": 0.70,
+      "23x75": 0.35,
+      "50ae": 0.35,
+      "50bmg": 0.20,
+      "Disk": 0.05
+    },
+    "tierMultipliers": {
+      // Standard rifle, pistol, SMG & heavy calibers:
+      "default": {
+        "Crap": 1.0,
+        "FleshMedium": 0.80,
+        "FleshHigh": 0.55,
+        "PenMedium": 0.50,
+        "PenHigh": 0.20,
+        "PenVeryHigh": 0.08
+      },
+      // Shotgun calibers (12x70, 20x70, 23x75 & modded gauges; ordered descending by baseline weight):
+      "shell": {
+        "Crap": 1.0,
+        "PenMedium": 0.80,
+        "FleshMedium": 0.60,
+        "FleshHigh": 0.30,
+        "PenHigh": 0.30,
+        "Util": 0.10
+      },
+      // Grenades, UGL shells & handheld/cartridge flares:
+      "looseItem": {
+        "Low": 1.0,
+        "Medium": 0.60,
+        "High": 0.20
+      }
+    }
+  }
+}
