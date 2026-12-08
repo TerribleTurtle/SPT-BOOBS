@@ -1863,6 +1863,126 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Contains(unlootableMagBulletId, catalog.RejectedAmmoIds);
     }
 
+    [Fact]
+    public void AmmoCatalogService_DeferredWttCaliberFiltersAtPostLoad_PreRegistersSaveSafeAndPromotesOnlyPlayable()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+
+        // Simulate WTT-CommonLib mods (LotsOfAmmo + MSGA): ammo templates exist at Preload,
+        // while addCaliberToAllCloneLocations defers weapon/mag filter patching until PostLoad (1,000,000).
+        MongoId wtt9x19Id = new("ea0000000000000000000001");
+        MongoId wttFrag12Id = new("ea0000000000000000000002");
+        MongoId orphanBeowulfId = new("ea0000000000000000000003");
+        MongoId pistolId = new("ea0000000000000000000010");
+        MongoId shotgunId = new("ea0000000000000000000011");
+
+        MongoId shotgunBaseId = new("5447b6094bdc2dc3278b4567");
+        env.TemplateTable.Items[shotgunBaseId] = new TemplateItem
+        {
+            Id = shotgunBaseId,
+            Name = "Shotgun",
+            Parent = BoobsConstants.WeaponBaseclassId,
+            Type = "Node"
+        };
+
+        env.AddAmmoTemplate(wtt9x19Id, "patron_9x19_loa_ftx", "Caliber9x19PARA", penetrationPower: 10, damage: 78.0, handbookPrice: 260.0);
+        env.AddAmmoTemplate(wttFrag12Id, "patron_12g_frag12", "Caliber12g", penetrationPower: 30, damage: 203.0, handbookPrice: 1200.0);
+        env.AddAmmoTemplate(orphanBeowulfId, "patron_50beowulf_orphan", "Caliber127x42", penetrationPower: 45, damage: 110.0, handbookPrice: 1050.0);
+        env.AddWeaponTemplate(pistolId, "weapon_test_9x19", "Caliber9x19PARA", chamberAmmoIds: []);
+        env.AddWeaponTemplate(
+            shotgunId,
+            "weapon_test_12g_shotgun",
+            "Caliber12g",
+            parentId: shotgunBaseId,
+            chamberAmmoIds: []);
+
+        string repoRoot = TestRepoHelper.RepoRoot;
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
+        AmmoCatalogService catalog = new(
+            new ConfigProvider(settings, repoRoot),
+            env.TemplateTable,
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        CustomAmmoBoxService boxSvc = new(
+            catalog,
+            env.TemplateTable,
+            env.LocaleTable,
+            env.LocaleService,
+            env.CustomItemService,
+            TestLoggerProxy.CreateRecording<CustomAmmoBoxService>().Logger);
+
+        // Pre-save passes (499,950 & 599,990): none of the 3 are in weapon filters yet.
+        // Box templates are pre-registered dormant for save-file safety, NOT active in the loot pool.
+        catalog.HydrateOrCatchUp();
+        boxSvc.RegisterPendingBoxes();
+
+        Assert.False(catalog.AmmoBoxesByBulletId.ContainsKey(wtt9x19Id));
+        Assert.False(catalog.AmmoBoxesByBulletId.ContainsKey(wttFrag12Id));
+        Assert.False(catalog.AmmoBoxesByBulletId.ContainsKey(orphanBeowulfId));
+        Assert.True(catalog.AllTemplateAmmoBoxesByBulletId.ContainsKey(wtt9x19Id));
+        Assert.True(catalog.AllTemplateAmmoBoxesByBulletId.ContainsKey(wttFrag12Id));
+        Assert.True(catalog.AllTemplateAmmoBoxesByBulletId.ContainsKey(orphanBeowulfId));
+        Assert.Contains(catalog.AllTemplateAmmoBoxesByBulletId[wtt9x19Id].BoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.Contains(catalog.AllTemplateAmmoBoxesByBulletId[wttFrag12Id].BoxMongoId, boxSvc.RegisteredBoxIds);
+        Assert.Contains(wtt9x19Id, catalog.RejectedAmmoIds);
+        Assert.Contains(wttFrag12Id, catalog.RejectedAmmoIds);
+        Assert.Contains(orphanBeowulfId, catalog.RejectedAmmoIds);
+
+        // Simulate SaveCallbacks lock (600,000) and WTTServerCommonLibPostSptLoad (1,000,000):
+        // WTT wires 9x19 and FRAG-12 into weapon filters, while Beowulf still has no gun installed.
+        env.TemplateTable.Items[pistolId].Properties!.Chambers =
+        [
+            new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wtt9x19Id] }] } }
+        ];
+        env.TemplateTable.Items[shotgunId].Properties!.Chambers =
+        [
+            new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wttFrag12Id] }] } }
+        ];
+
+        // PostLoad+10 (1,000,010): RefreshStatsAtPostLoad promotes newly wired bullets into active pool.
+        int retiered = catalog.RefreshStatsAtPostLoad();
+        Assert.Equal(0, retiered);
+        Assert.Equal(2, catalog.PostLoadPromotedCount);
+
+        Assert.True(catalog.AmmoBoxesByBulletId.TryGetValue(wtt9x19Id, out ResolvedAmmoBox? promoted9x19));
+        Assert.True(catalog.AmmoBoxesByBulletId.TryGetValue(wttFrag12Id, out ResolvedAmmoBox? promotedFrag12));
+        Assert.Equal("9x19", promoted9x19.Caliber);
+        Assert.Equal("12x70", promotedFrag12.Caliber);
+        Assert.Equal(AmmoCategoryType.Shell, promotedFrag12.CategoryType);
+        Assert.Contains(wtt9x19Id, catalog.PlayableAmmoIds);
+        Assert.Contains(wttFrag12Id, catalog.PlayableAmmoIds);
+        Assert.DoesNotContain(wtt9x19Id, catalog.RejectedAmmoIds);
+        Assert.DoesNotContain(wttFrag12Id, catalog.RejectedAmmoIds);
+
+        // Unfireable Beowulf round stays dormant and excluded from active loot pool.
+        Assert.False(catalog.AmmoBoxesByBulletId.ContainsKey(orphanBeowulfId));
+        Assert.Contains(orphanBeowulfId, catalog.RejectedAmmoIds);
+
+        WeightedLootPool pool = new LootWeightCalculator(catalog, boxSvc).ComputePool(settings, partyLevel: 24);
+        Assert.Contains(pool.AmmoBoxes, e => e.Box.BulletId == wtt9x19Id);
+        Assert.Contains(pool.AmmoBoxes, e => e.Box.BulletId == wttFrag12Id);
+        Assert.DoesNotContain(pool.AmmoBoxes, e => e.Box.BulletId == orphanBeowulfId);
+
+        // Second PostLoad refresh is idempotent.
+        Assert.Equal(0, catalog.RefreshStatsAtPostLoad());
+        Assert.Equal(0, catalog.PostLoadPromotedCount);
+
+        // Verify enableAutoDiscovery: false keeps deferred boxes dormant even after PostLoad wiring.
+        ResolvedSettings disabledAutoSettings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = false });
+        AmmoCatalogService disabledCatalog = new(
+            new ConfigProvider(disabledAutoSettings, repoRoot),
+            env.TemplateTable,
+            TestLoggerProxy.CreateRecording<AmmoCatalogService>().Logger);
+        env.TemplateTable.Items[pistolId].Properties!.Chambers = [];
+        disabledCatalog.HydrateOrCatchUp();
+        env.TemplateTable.Items[pistolId].Properties!.Chambers =
+        [
+            new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wtt9x19Id] }] } }
+        ];
+        disabledCatalog.RefreshStatsAtPostLoad();
+        Assert.False(disabledCatalog.AmmoBoxesByBulletId.ContainsKey(wtt9x19Id));
+        Assert.True(disabledCatalog.AllTemplateAmmoBoxesByBulletId.ContainsKey(wtt9x19Id));
+    }
+
     private sealed class ThrowingCatalogStub(
         CuratedCatalog curated,
         IReadOnlyList<ResolvedAmmoBox> boxes,

@@ -44,8 +44,8 @@ public static class BoobsConstants
     /// <summary>Runs at 599,990 (immediately before SaveCallbacks = 600,000 ProfilesLoaded lock) for late modded ammo catch-up.</summary>
     public const int PreSaveCatchupPriority = OnLoadOrder.SaveCallbacks - 10;
 
-    /// <summary>Runs at 1,000,000 (PostLoad) to refresh stats and attach LooseLoot transformers.</summary>
-    public const int LateLoadPriority = OnLoadOrder.PostLoad;
+    /// <summary>Runs at 1,100,000 (PostLoad + 100,000) after PostLoad mods (such as WTT-ServerCommonLib at 1,000,000 and ballistics/realism overhauls like P.L.A.T.E. at 1,009,000) to promote deferred modded ammo, refresh stats, and attach LooseLoot transformers.</summary>
+    public const int LateLoadPriority = OnLoadOrder.PostLoad + 100_000;
 
     /// <summary>StaticRouter priority for solo/FIKA PMC level tracking.</summary>
     public const int SessionRouterPriority = 0;

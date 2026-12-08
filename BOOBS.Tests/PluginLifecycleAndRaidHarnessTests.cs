@@ -123,11 +123,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         Assert.Equal(499_950, earlyPrio);
         Assert.Equal(599_990, preSavePrio);
-        Assert.Equal(1_000_000, latePrio);
+        Assert.Equal(1_100_000, latePrio);
         Assert.True(earlyPrio < OnLoadOrder.HandbookCallbacks);
         Assert.True(OnLoadOrder.HandbookCallbacks < preSavePrio);
         Assert.True(preSavePrio < OnLoadOrder.SaveCallbacks);
-        Assert.Equal(OnLoadOrder.PostLoad, latePrio);
+        Assert.Equal(OnLoadOrder.PostLoad + 100_000, latePrio);
     }
 
     // =========================================================================

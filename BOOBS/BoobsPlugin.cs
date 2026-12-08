@@ -212,6 +212,13 @@ public sealed class BoobsLatePlugin : IOnLoad
             try
             {
                 retieredCount = _ammoCatalogService.RefreshStatsAtPostLoad();
+                if (_ammoCatalogService.PostLoadPromotedCount > 0 && settings.DebugLogs)
+                {
+                    _logger.Info(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"[{BoobsConstants.ModName}] Activated {_ammoCatalogService.PostLoadPromotedCount} deferred modded ammo item(s) wired at PostLoad."));
+                }
             }
             catch (Exception ex)
             {
