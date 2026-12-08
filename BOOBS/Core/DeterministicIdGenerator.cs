@@ -7,9 +7,9 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 namespace BOOBS.Core;
 
 /// <summary>
-/// Preserves all 173 historical <c>mongo_mappings.json</c> IDs for curated rounds and computes
-/// deterministic 24-hex SHA-256 IDs (<c>com.jehree.boobs:ammobox:v1:&lt;bulletId&gt;</c>) with
-/// deterministic <c>:counter</c> collision fallback for auto-discovered rounds.
+/// Preserves all 173 historical <c>mongo_mappings.json</c> IDs plus the 13 hash-minted SPT 5.0 curated
+/// entries and computes deterministic 24-hex SHA-256 IDs (<c>com.jehree.boobs:ammobox:v1:&lt;bulletId&gt;</c>)
+/// with deterministic <c>:counter</c> collision fallback for auto-discovered rounds.
 /// </summary>
 public sealed class DeterministicIdGenerator
 {

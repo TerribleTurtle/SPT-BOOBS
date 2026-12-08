@@ -5,7 +5,7 @@ using SPTarkov.Server.Core.Models.Common;
 namespace BOOBS.Core;
 
 /// <summary>
-/// Centralized branding metadata, SPT 4.1.6 lifecycle priorities, baseclass IDs,
+/// Centralized branding metadata, SPT 5.0 lifecycle priorities, baseclass IDs,
 /// deterministic ID namespace, safety clamps, and built-in balance presets.
 /// </summary>
 public static class BoobsConstants
@@ -17,8 +17,8 @@ public static class BoobsConstants
     public const string ModGuid = "com.jehree.boobs";
     public const string ModName = "BOOBS";
     public const string ModAuthor = "Jehree";
-    public const string ModVersion = "4.0.0";
-    public const string SptVersionRange = "~4.1.0";
+    public const string ModVersion = "5.0.0-pre.1";
+    public const string SptVersionRange = "~5.0.0";
     public const string ModLicense = "MIT";
     public const string ModUrl = "https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs";
 
@@ -35,7 +35,7 @@ public static class BoobsConstants
     public const string DeterministicIdNamespace = "com.jehree.boobs:ammobox:v1:";
 
     // =========================================================================
-    // 2. SPT 4.1.6 LIFECYCLE PRIORITIES
+    // 2. SPT 5.0 LIFECYCLE PRIORITIES
     // =========================================================================
 
     /// <summary>Runs at 499,950 (before HandbookCallbacks = 500,000) to register custom boxes.</summary>
@@ -91,7 +91,7 @@ public static class BoobsConstants
     public const int MaxAutoBoxBulletCount = 100;
 
     // =========================================================================
-    // 5. CANONICAL CALIBER WEIGHTS (EXACT v3.2.1 BASELINE) & PRESETS
+    // 5. CANONICAL CALIBER WEIGHTS (v3.2.1 BASELINE + 3 SPT 5.0 CALIBERS) & PRESETS
     // =========================================================================
 
     public static readonly FrozenDictionary<string, double> DefaultCaliberWeights =
@@ -109,13 +109,16 @@ public static class BoobsConstants
             ["9x19"] = 1.0,
             ["9x21"] = 1.0,
             ["9x39"] = 1.0,
+            ["9_3x64"] = 0.6,
             ["357"] = 0.8,
             ["45"] = 1.0,
             ["4_6x30"] = 1.0,
             ["5_7x28"] = 1.0,
             ["5_45x39"] = 1.0,
             ["5_56x45"] = 1.0,
+            ["5_8x42"] = 0.8,
             ["300blk"] = 1.0,
+            ["308me"] = 0.7,
             ["338lapua"] = 0.3,
             ["366tkm"] = 1.0,
             ["12_7x55"] = 0.6,
@@ -147,13 +150,16 @@ public static class BoobsConstants
             ["9x19"] = 1.0,
             ["9x21"] = 0.65,
             ["9x39"] = 0.65,
+            ["9_3x64"] = 0.35,
             ["357"] = 0.45,
             ["45"] = 0.85,
             ["4_6x30"] = 0.55,
             ["5_7x28"] = 0.65,
             ["5_45x39"] = 1.0,
             ["5_56x45"] = 1.0,
+            ["5_8x42"] = 0.55,
             ["300blk"] = 0.70,
+            ["308me"] = 0.40,
             ["338lapua"] = 0.30,
             ["366tkm"] = 0.60,
             ["12_7x55"] = 0.35,

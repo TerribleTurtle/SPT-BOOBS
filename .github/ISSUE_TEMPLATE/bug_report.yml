@@ -12,8 +12,8 @@ body:
     id: spt-version
     attributes:
       label: SPT Version
-      description: Shown in your SPT Launcher or SPT.Server window title (e.g. 4.1.6).
-      placeholder: "4.1.6"
+      description: Shown in your SPT Launcher or SPT.Server window title (e.g. 5.0.0).
+      placeholder: "5.0.0"
     validations:
       required: true
 
@@ -21,7 +21,7 @@ body:
     id: mod-version
     attributes:
       label: BOOBS Version
-      placeholder: "4.0.0"
+      placeholder: "5.0.0-pre.1"
     validations:
       required: true
 

@@ -33,23 +33,38 @@ public sealed class WeightAndProgressionTests
     [InlineData("BIGMAP", "customs")]
     [InlineData("customs", "customs")]
     [InlineData("factory4_day", "factory_day")]
+    [InlineData("Factory4Day", "factory_day")]
     [InlineData("factory4_night", "factory_night")]
+    [InlineData("Factory4Night", "factory_night")]
+    [InlineData("factory_event", "factory_event")]
+    [InlineData("FactoryEvent", "factory_event")]
+    [InlineData("icebreaker", "icebreaker")]
+    [InlineData("Icebreaker", "icebreaker")]
     [InlineData("interchange", "interchange")]
     [InlineData("laboratory", "laboratory")]
     [InlineData("labs", "laboratory")]
     [InlineData("LABS", "laboratory")]
+    [InlineData("laboratory_dark", "laboratory_dark")]
+    [InlineData("LaboratoryDark", "laboratory_dark")]
+    [InlineData("laboratory_event", "laboratory_event")]
+    [InlineData("LaboratoryEvent", "laboratory_event")]
     [InlineData("labyrinth", "labyrinth")]
     [InlineData("lighthouse", "lighthouse")]
     [InlineData("rezervbase", "reserve")]
     [InlineData("sandbox", "ground_zero")]
     [InlineData("sandbox_high", "ground_zero_high")]
+    [InlineData("SandboxHigh", "ground_zero_high")]
     [InlineData("shoreline", "shoreline")]
     [InlineData("tarkovstreets", "streets")]
+    [InlineData("terminal", "terminal")]
+    [InlineData("Terminal", "terminal")]
+    [InlineData("TerminalUi", "terminal_ui")]
+    [InlineData("SandboxStart", "sandbox_start")]
     [InlineData("woods", "woods")]
     [InlineData(" custom_mod_map ", "custom_mod_map")]
-    public void MapSlugResolver_CanonicalizesAll13PlayableMapsAliasesAndModdedIds(string input, string expected)
+    public void MapSlugResolver_CanonicalizesAll18PlayableMapsAliasesAndModdedIds(string input, string expected)
     {
-        Assert.Equal(13, MapSlugResolver.PlayableLocationIdToFriendlySlug.Count);
+        Assert.Equal(18, MapSlugResolver.PlayableLocationIdToFriendlySlug.Count);
         Assert.Equal(expected, MapSlugResolver.CanonicalizeMapSlug(input));
     }
 
@@ -99,12 +114,14 @@ public sealed class WeightAndProgressionTests
     }
 
     [Fact]
-    public void MapSlugResolver_OverarchingFactorySlug_CoversDayAndNightWhileSpecificDayNightWins()
+    public void MapSlugResolver_OverarchingFactorySlug_CoversDayNightAndEventWhileSpecificVariantWins()
     {
-        Assert.Equal(13, MapSlugResolver.PlayableLocationIdToFriendlySlug.Count);
+        Assert.Equal(18, MapSlugResolver.PlayableLocationIdToFriendlySlug.Count);
         Assert.Equal("factory", MapSlugResolver.CanonicalizeMapSlug(" FACTORY "));
         Assert.Equal("factory_day", MapSlugResolver.CanonicalizeMapSlug("factory4_day"));
         Assert.Equal("factory_night", MapSlugResolver.CanonicalizeMapSlug("factory4_night"));
+        Assert.Equal("factory_event", MapSlugResolver.CanonicalizeMapSlug("factory_event"));
+        Assert.Equal("factory_event", MapSlugResolver.CanonicalizeMapSlug("FactoryEvent"));
 
         FrozenDictionary<string, double> factoryOnly = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
         {
@@ -115,18 +132,24 @@ public sealed class WeightAndProgressionTests
         Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory_day", factoryOnly), precision: 9);
         Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("FACTORY4_NIGHT", factoryOnly), precision: 9);
         Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory_event", factoryOnly), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("FactoryEvent", factoryOnly), precision: 9);
         Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory", factoryOnly), precision: 9);
         Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("unknown_id", factoryOnly, fallbackMapKey: "factory4_night"), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("unknown_id", factoryOnly, fallbackMapKey: "FactoryEvent"), precision: 9);
 
-        // Specific day/night keys override overarching "factory" (including 0.0) while sibling keeps "factory"
-        FrozenDictionary<string, double> factoryWithNightOverride = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        // Specific day/night/event keys override overarching "factory" (including 0.0) while siblings keep "factory"
+        FrozenDictionary<string, double> factoryWithNightAndEventOverride = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
         {
             ["factory"] = 1.60,
-            ["factory_night"] = 0.0
+            ["factory_night"] = 0.0,
+            ["FactoryEvent"] = 2.40
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory4_day", factoryWithNightOverride), precision: 9);
-        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory4_night", factoryWithNightOverride), precision: 9);
-        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryWithNightOverride), precision: 9);
+        Assert.Equal(1.60, MapSlugResolver.ResolveMapMultiplier("factory4_day", factoryWithNightAndEventOverride), precision: 9);
+        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory4_night", factoryWithNightAndEventOverride), precision: 9);
+        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryWithNightAndEventOverride), precision: 9);
+        Assert.Equal(2.40, MapSlugResolver.ResolveMapMultiplier("factory_event", factoryWithNightAndEventOverride), precision: 9);
+        Assert.Equal(2.40, MapSlugResolver.ResolveMapMultiplier("FactoryEvent", factoryWithNightAndEventOverride), precision: 9);
 
         FrozenDictionary<string, double> factoryWithInternalDayOverride = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
         {
@@ -135,8 +158,9 @@ public sealed class WeightAndProgressionTests
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         Assert.Equal(2.20, MapSlugResolver.ResolveMapMultiplier("factory_day", factoryWithInternalDayOverride), precision: 9);
         Assert.Equal(1.40, MapSlugResolver.ResolveMapMultiplier("factory_night", factoryWithInternalDayOverride), precision: 9);
+        Assert.Equal(1.40, MapSlugResolver.ResolveMapMultiplier("factory_event", factoryWithInternalDayOverride), precision: 9);
 
-        // CollectMatchableMapSlugs registers "factory" only when a Factory location loads
+        // CollectMatchableMapSlugs registers "factory" only when a Factory location loads (including factory_event)
         HashSet<string> nonFactorySlugs = new(StringComparer.OrdinalIgnoreCase);
         MapSlugResolver.CollectMatchableMapSlugs(nonFactorySlugs, "bigmap");
         Assert.DoesNotContain("factory", nonFactorySlugs);
@@ -145,13 +169,100 @@ public sealed class WeightAndProgressionTests
         MapSlugResolver.CollectMatchableMapSlugs(dayFactorySlugs, "factory4_day");
         Assert.Contains("factory4_day", dayFactorySlugs);
         Assert.Contains("factory_day", dayFactorySlugs);
+        Assert.Contains("Factory4Day", dayFactorySlugs);
         Assert.Contains("factory", dayFactorySlugs);
 
         HashSet<string> nightFactorySlugs = new(StringComparer.OrdinalIgnoreCase);
         MapSlugResolver.CollectMatchableMapSlugs(nightFactorySlugs, "factory4_night");
         Assert.Contains("factory4_night", nightFactorySlugs);
         Assert.Contains("factory_night", nightFactorySlugs);
+        Assert.Contains("Factory4Night", nightFactorySlugs);
         Assert.Contains("factory", nightFactorySlugs);
+
+        HashSet<string> eventFactorySlugs = new(StringComparer.OrdinalIgnoreCase);
+        MapSlugResolver.CollectMatchableMapSlugs(eventFactorySlugs, "factory_event");
+        Assert.Contains("factory_event", eventFactorySlugs);
+        Assert.Contains("FactoryEvent", eventFactorySlugs);
+        Assert.Contains("factory", eventFactorySlugs);
+    }
+
+    [Fact]
+    public void MapSlugResolver_LaboratoryVariantsAndPascalCaseAliases_InheritLaboratoryAndLabs_DedupeCleanly_AndDetectTutorialMap()
+    {
+        // 1. Overarching "laboratory" or "labs" covers laboratory_dark and laboratory_event
+        FrozenDictionary<string, double> labsOnly = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["labs"] = 1.75
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal(1.75, MapSlugResolver.ResolveMapMultiplier("laboratory", labsOnly), precision: 9);
+        Assert.Equal(1.75, MapSlugResolver.ResolveMapMultiplier("laboratory_dark", labsOnly), precision: 9);
+        Assert.Equal(1.75, MapSlugResolver.ResolveMapMultiplier("LaboratoryDark", labsOnly), precision: 9);
+        Assert.Equal(1.75, MapSlugResolver.ResolveMapMultiplier("laboratory_event", labsOnly), precision: 9);
+        Assert.Equal(1.75, MapSlugResolver.ResolveMapMultiplier("LaboratoryEvent", labsOnly), precision: 9);
+
+        FrozenDictionary<string, double> laboratoryOnly = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["laboratory"] = 1.45
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(1.45, MapSlugResolver.ResolveMapMultiplier("laboratory_dark", laboratoryOnly), precision: 9);
+        Assert.Equal(1.45, MapSlugResolver.ResolveMapMultiplier("laboratory_event", laboratoryOnly), precision: 9);
+
+        // 2. Specific variant overrides (snake_case or PascalCase LocationTable key, including 0.0) win over "laboratory"/"labs"
+        using TempDir dir = new();
+        File.WriteAllText(
+            System.IO.Path.Combine(dir.Path, "config.jsonc"),
+            """
+            {
+              "configVersion": 1,
+              "enabled": true,
+              "preset": "Balanced",
+              "mapMultipliers": {
+                "labs": 1.35,
+                "laboratory_dark": 0.50,
+                "factory": 1.25,
+                "factory_event": 0.80
+              }
+            }
+            """);
+        File.WriteAllText(
+            System.IO.Path.Combine(dir.Path, "config.user.jsonc"),
+            """
+            {
+              "mapMultipliers": {
+                "LaboratoryDark": 2.10,
+                "FactoryEvent": 0.0
+              }
+            }
+            """);
+
+        ResolvedSettings merged = ConfigLoader.Load(dir.Path);
+        Assert.Equal(4, merged.MapMultipliers.Count);
+        Assert.Equal(1.35, MapSlugResolver.ResolveMapMultiplier("laboratory", merged.MapMultipliers), precision: 9);
+        Assert.Equal(1.35, MapSlugResolver.ResolveMapMultiplier("laboratory_event", merged.MapMultipliers), precision: 9);
+        Assert.Equal(2.10, MapSlugResolver.ResolveMapMultiplier("laboratory_dark", merged.MapMultipliers), precision: 9);
+        Assert.Equal(2.10, MapSlugResolver.ResolveMapMultiplier("LaboratoryDark", merged.MapMultipliers), precision: 9);
+        Assert.Equal(1.25, MapSlugResolver.ResolveMapMultiplier("factory4_day", merged.MapMultipliers), precision: 9);
+        Assert.Equal(0.0, MapSlugResolver.ResolveMapMultiplier("factory_event", merged.MapMultipliers), precision: 9);
+
+        // 3. CollectMatchableMapSlugs registers "laboratory" & "labs" even when only a Labs variant is loaded
+        HashSet<string> darkLabsSlugs = new(StringComparer.OrdinalIgnoreCase);
+        MapSlugResolver.CollectMatchableMapSlugs(darkLabsSlugs, "laboratory_dark");
+        Assert.Contains("laboratory_dark", darkLabsSlugs);
+        Assert.Contains("LaboratoryDark", darkLabsSlugs);
+        Assert.Contains("laboratory", darkLabsSlugs);
+        Assert.Contains("labs", darkLabsSlugs);
+
+        // 4. Tutorial sandbox_start detection (snake_case, mixed-case base.Id, and PascalCase LocationTable property)
+        Assert.True(MapSlugResolver.IsTutorialMapId("sandbox_start"));
+        Assert.True(MapSlugResolver.IsTutorialMapId("Sandbox_start"));
+        Assert.True(MapSlugResolver.IsTutorialMapId("SandboxStart"));
+        Assert.True(MapSlugResolver.IsTutorialMapId(" SANDBOX_START "));
+        Assert.False(MapSlugResolver.IsTutorialMapId("sandbox"));
+        Assert.False(MapSlugResolver.IsTutorialMapId("sandbox_high"));
+        Assert.False(MapSlugResolver.IsTutorialMapId("terminal"));
+        Assert.False(MapSlugResolver.IsTutorialMapId(""));
+        Assert.False(MapSlugResolver.IsTutorialMapId(null));
     }
 
     // =========================================================================
@@ -322,8 +433,8 @@ public sealed class WeightAndProgressionTests
         WeightedLootPool poolL1 = calculator.ComputePool(classicSettings, partyLevel: 1);
         WeightedLootPool poolL42 = calculator.ComputePool(classicSettings, partyLevel: 42);
 
-        Assert.Equal(173, poolNull.AmmoBoxes.Length);
-        Assert.Equal(31, poolNull.LooseItems.Length);
+        Assert.Equal(186, poolNull.AmmoBoxes.Length);
+        Assert.Equal(32, poolNull.LooseItems.Length);
 
         // Classic disables level scaling: PartyLevel has zero effect
         Dictionary<string, double> actualBoxByKey = poolNull.AmmoBoxes.ToDictionary(static e => e.Box.Key, static e => e.Weight, StringComparer.Ordinal);
@@ -335,22 +446,27 @@ public sealed class WeightAndProgressionTests
             Assert.Equal(weight, actualBoxL42[key], precision: 12);
         }
 
-        // All 152 unchanged boxes match legacy 0c60c75 within 1e-9;
+        // All 140 unchanged legacy boxes match legacy 0c60c75 within 1e-9;
         // deduplicated 5_56x45.Crap (4 boxes vs legacy duplicate 5) matches exact 5/4 ratio;
-        // 12x70 (17 boxes) matches exact 3.1/3.0 ratio because legacy 0c60c75 omitted "Util": [] on 12x70
-        // (putting empty "PenVeryHigh": [] instead), leaving unused Util=0.1 in its denominator.
+        // 12x70 (17 boxes) matches exact 3.1/3.0 ratio (unused Util=0.1 omitted);
+        // 5_45x39 PenMedium/PenHigh (5 boxes) matches exact 3/2 and 2/3 ratios after 5_45x39_BP retier;
+        // SPT 5.0 expanded 7_62x25 PenMedium (2 -> 4) & PenHigh (1 -> 2) (6 boxes) matches exact 1/2 ratio;
+        // SPT 5.0 expanded 50ae (+PenVeryHigh 50ae_FMJBULL, 5 boxes) scales legacy 4 by exact 1.3/1.4 and FMJBULL = 0.1/1.4 * 8000;
+        // 3 new SPT 5.0 calibers (5_8x42, 308me, 9_3x64 = 9 boxes) match exact Classic ItemWeightService formula within 1e-9.
         int unchangedBoxCount = 0;
         int deduped556CrapCount = 0;
         int fixed12x70Count = 0;
         int fixed545BpRetierCount = 0;
+        int expanded762x25PenCount = 0;
+        int expanded50aeCount = 0;
+        int newSpt50CaliberBoxCount = 0;
         foreach (ResolvedAmmoBox box in curatedBoxes)
         {
             double actual = actualBoxByKey[box.Key];
-            double legacy = legacyWeights[box.Key];
 
             if (string.Equals(box.Caliber, "5_56x45", StringComparison.OrdinalIgnoreCase) && box.Tier == AmmoTier.Crap)
             {
-                double expectedDeduped = legacy * 5.0 / 4.0;
+                double expectedDeduped = legacyWeights[box.Key] * 5.0 / 4.0;
                 Assert.True(
                     Math.Abs(actual - expectedDeduped) <= 1e-9,
                     $"5_56x45.Crap box '{box.Key}': expected {expectedDeduped:R}, got {actual:R}");
@@ -358,7 +474,7 @@ public sealed class WeightAndProgressionTests
             }
             else if (string.Equals(box.Caliber, "12x70", StringComparison.OrdinalIgnoreCase))
             {
-                double expectedFixed = legacy * 3.1 / 3.0;
+                double expectedFixed = legacyWeights[box.Key] * 3.1 / 3.0;
                 Assert.True(
                     Math.Abs(actual - expectedFixed) <= 1e-9,
                     $"12x70 box '{box.Key}': expected {expectedFixed:R}, got {actual:R}");
@@ -369,15 +485,77 @@ public sealed class WeightAndProgressionTests
             {
                 // Intentional catalog fix: 5_45x39_BP (45 pen) moved from PenMedium (3 -> 2) to PenHigh (2 -> 3).
                 double expectedFixed = box.Tier == AmmoTier.PenMedium
-                    ? legacy * 3.0 / 2.0
+                    ? legacyWeights[box.Key] * 3.0 / 2.0
                     : legacyWeights["5_45x39_BT"] * 2.0 / 3.0;
                 Assert.True(
                     Math.Abs(actual - expectedFixed) <= 1e-9,
                     $"5_45x39 retiered box '{box.Key}' ({box.Tier}): expected {expectedFixed:R}, got {actual:R}");
                 fixed545BpRetierCount++;
             }
+            else if (string.Equals(box.Caliber, "7_62x25", StringComparison.OrdinalIgnoreCase)
+                     && box.Tier is AmmoTier.PenMedium or AmmoTier.PenHigh)
+            {
+                double expectedExpanded = box.Tier == AmmoTier.PenMedium
+                    ? legacyWeights["7_62x25_P"] * 2.0 / 4.0
+                    : legacyWeights["7_62x25_PST"] * 1.0 / 2.0;
+                Assert.True(
+                    Math.Abs(actual - expectedExpanded) <= 1e-9,
+                    $"7_62x25 expanded box '{box.Key}' ({box.Tier}): expected {expectedExpanded:R}, got {actual:R}");
+                expanded762x25PenCount++;
+            }
+            else if (string.Equals(box.Caliber, "50ae", StringComparison.OrdinalIgnoreCase))
+            {
+                double expected50ae = legacyWeights.TryGetValue(box.Key, out double legacy50ae)
+                    ? legacy50ae * (1.3 / 1.4)
+                    : (0.1 / 1.4) * (0.80 * 10_000.0);
+                Assert.True(
+                    Math.Abs(actual - expected50ae) <= 1e-9,
+                    $"50ae box '{box.Key}' ({box.Tier}): expected {expected50ae:R}, got {actual:R}");
+                expanded50aeCount++;
+            }
+            else if (string.Equals(box.Caliber, "5_8x42", StringComparison.OrdinalIgnoreCase))
+            {
+                double expected58 = box.Tier switch
+                {
+                    AmmoTier.PenMedium => (0.5 / 0.8) * (0.80 * 10_000.0),
+                    AmmoTier.PenHigh => (0.2 / 0.8) * (0.80 * 10_000.0) / 2.0,
+                    AmmoTier.PenVeryHigh => (0.1 / 0.8) * (0.80 * 10_000.0),
+                    _ => throw new Xunit.Sdk.XunitException($"Unexpected 5_8x42 tier {box.Tier}")
+                };
+                Assert.True(
+                    Math.Abs(actual - expected58) <= 1e-9,
+                    $"5_8x42 box '{box.Key}' ({box.Tier}): expected {expected58:R}, got {actual:R}");
+                newSpt50CaliberBoxCount++;
+            }
+            else if (string.Equals(box.Caliber, "308me", StringComparison.OrdinalIgnoreCase))
+            {
+                double expected308me = box.Tier switch
+                {
+                    AmmoTier.FleshHigh => (0.6 / 0.8) * (0.70 * 10_000.0),
+                    AmmoTier.PenHigh => (0.2 / 0.8) * (0.70 * 10_000.0),
+                    _ => throw new Xunit.Sdk.XunitException($"Unexpected 308me tier {box.Tier}")
+                };
+                Assert.True(
+                    Math.Abs(actual - expected308me) <= 1e-9,
+                    $"308me box '{box.Key}' ({box.Tier}): expected {expected308me:R}, got {actual:R}");
+                newSpt50CaliberBoxCount++;
+            }
+            else if (string.Equals(box.Caliber, "9_3x64", StringComparison.OrdinalIgnoreCase))
+            {
+                double expected93 = box.Tier switch
+                {
+                    AmmoTier.PenHigh => (0.2 / 0.3) * (0.60 * 10_000.0) / 2.0,
+                    AmmoTier.PenVeryHigh => (0.1 / 0.3) * (0.60 * 10_000.0),
+                    _ => throw new Xunit.Sdk.XunitException($"Unexpected 9_3x64 tier {box.Tier}")
+                };
+                Assert.True(
+                    Math.Abs(actual - expected93) <= 1e-9,
+                    $"9_3x64 box '{box.Key}' ({box.Tier}): expected {expected93:R}, got {actual:R}");
+                newSpt50CaliberBoxCount++;
+            }
             else
             {
+                double legacy = legacyWeights[box.Key];
                 Assert.True(
                     Math.Abs(actual - legacy) <= 1e-9,
                     $"Unchanged box '{box.Key}' ({box.Caliber}.{box.Tier}): expected {legacy:R}, got {actual:R}");
@@ -385,22 +563,33 @@ public sealed class WeightAndProgressionTests
             }
         }
 
-        Assert.Equal(147, unchangedBoxCount);
+        Assert.Equal(140, unchangedBoxCount);
         Assert.Equal(4, deduped556CrapCount);
         Assert.Equal(17, fixed12x70Count);
         Assert.Equal(5, fixed545BpRetierCount);
+        Assert.Equal(6, expanded762x25PenCount);
+        Assert.Equal(5, expanded50aeCount);
+        Assert.Equal(9, newSpt50CaliberBoxCount);
 
-        // Verify all 31 loose items: UGL (7/7) and unchanged Grenade/Flare tiers match 0c60c75 within 1e-9;
-        // expanded tiers (+V40 in Grenades.Medium, +ROP-30_WHITE in Flares.Low) match exact updated counts.
+        // Verify all 32 loose items: UGL (7/7) and unchanged Grenade/Flare tiers match 0c60c75 within 1e-9;
+        // expanded tiers (+M8230 in Grenades.Low, +V40 in Grenades.Medium, +ROP-30_WHITE in Flares.Low) match exact updated counts.
         Dictionary<string, double> actualLooseByKey = poolNull.LooseItems.ToDictionary(static e => e.Item.Key, static e => e.Weight, StringComparer.Ordinal);
         int unchangedLooseCount = 0;
+        int expandedGrenadeLowCount = 0;
         int expandedGrenadeMediumCount = 0;
         int expandedFlareLowCount = 0;
 
         foreach (ResolvedLooseItem item in curatedLoose)
         {
             double actual = actualLooseByKey[item.Key];
-            if (item.Category == LooseItemCategory.Grenades && item.Tier == LooseItemTier.Medium)
+            if (item.Category == LooseItemCategory.Grenades && item.Tier == LooseItemTier.Low)
+            {
+                // Legacy Grenades.Low had 4 items; +M8230 makes 5 items
+                double expected = (1.0 / (1.0 + 0.6 + 0.2)) * (0.4 * 10_000.0) / 5.0;
+                Assert.True(Math.Abs(actual - expected) <= 1e-9, $"Grenades.Low '{item.Key}': expected {expected:R}, got {actual:R}");
+                expandedGrenadeLowCount++;
+            }
+            else if (item.Category == LooseItemCategory.Grenades && item.Tier == LooseItemTier.Medium)
             {
                 // Legacy Grenades.Medium had 3 items; +V40 makes 4 items
                 double expected = (0.6 / (1.0 + 0.6 + 0.2)) * (0.4 * 10_000.0) / 4.0;
@@ -424,9 +613,10 @@ public sealed class WeightAndProgressionTests
             }
         }
 
+        Assert.Equal(5, expandedGrenadeLowCount);
         Assert.Equal(4, expandedGrenadeMediumCount);
         Assert.Equal(5, expandedFlareLowCount);
-        Assert.Equal(22, unchangedLooseCount);
+        Assert.Equal(18, unchangedLooseCount);
     }
 
     [Fact]
@@ -1309,13 +1499,11 @@ public sealed class WeightAndProgressionTests
         MongoId weaponId = new("d10000000000000000000021");
         MongoId shotgunWeaponId = new("d10000000000000000000022");
 
-        env.TemplateTable.Items[shotgunBaseId] = new TemplateItem
-        {
-            Id = shotgunBaseId,
-            Name = "Shotgun",
-            Parent = BoobsConstants.WeaponBaseclassId,
-            Type = "Node"
-        };
+        env.TemplateTable.Items[shotgunBaseId] = SptDatabaseLoader.CreateTemplateItem(
+            shotgunBaseId,
+            parent: BoobsConstants.WeaponBaseclassId,
+            type: "Node",
+            name: "Shotgun");
 
         env.AddAmmoTemplate(saveSafetyRoundId, "patron_save_safety_only", "Caliber545x39", 40, 50.0);
         env.AddAmmoTemplate(shotgunOnlyRoundId, "patron_modded_slug", "CaliberModdedSlug", 35, 160.0);

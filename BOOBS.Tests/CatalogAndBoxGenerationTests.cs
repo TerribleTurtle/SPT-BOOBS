@@ -34,26 +34,26 @@ public sealed class CatalogAndBoxGenerationTests
 
         Dictionary<MongoId, TemplateItem> items = new()
         {
-            [root] = new TemplateItem { Id = root, Parent = default, Type = "Node" },
-            [branch] = new TemplateItem { Id = branch, Parent = root, Type = "Node" },
-            [leafItem] = new TemplateItem { Id = leafItem, Parent = branch, Type = "Item" },
-            [leafNode] = new TemplateItem { Id = leafNode, Parent = branch, Type = "Node" },
-            [selfLoop] = new TemplateItem { Id = selfLoop, Parent = selfLoop, Type = "Item" },
-            [cycleA] = new TemplateItem { Id = cycleA, Parent = cycleB, Type = "Item" },
-            [cycleB] = new TemplateItem { Id = cycleB, Parent = cycleC, Type = "Node" },
-            [cycleC] = new TemplateItem { Id = cycleC, Parent = cycleA, Type = "Node" }
+            [root] = SptDatabaseLoader.CreateTemplateItem(root, default, "Node"),
+            [branch] = SptDatabaseLoader.CreateTemplateItem(branch, root, "Node"),
+            [leafItem] = SptDatabaseLoader.CreateTemplateItem(leafItem, branch, "Item"),
+            [leafNode] = SptDatabaseLoader.CreateTemplateItem(leafNode, branch, "Node"),
+            [selfLoop] = SptDatabaseLoader.CreateTemplateItem(selfLoop, selfLoop, "Item"),
+            [cycleA] = SptDatabaseLoader.CreateTemplateItem(cycleA, cycleB, "Item"),
+            [cycleB] = SptDatabaseLoader.CreateTemplateItem(cycleB, cycleC, "Node"),
+            [cycleC] = SptDatabaseLoader.CreateTemplateItem(cycleC, cycleA, "Node")
         };
 
         // Build a 36-hop linear chain exceeding MaxTemplateParentTraversalDepth (32)
         MongoId chainTop = new("300000000000000000000000");
-        items[chainTop] = new TemplateItem { Id = chainTop, Parent = default, Type = "Node" };
+        items[chainTop] = SptDatabaseLoader.CreateTemplateItem(chainTop, default, "Node");
         MongoId prev = chainTop;
         MongoId depth32Child = default;
         MongoId depth35Child = default;
         for (int i = 1; i <= 35; i++)
         {
             MongoId cur = new($"3000000000000000000000{i:x2}");
-            items[cur] = new TemplateItem { Id = cur, Parent = prev, Type = "Item" };
+            items[cur] = SptDatabaseLoader.CreateTemplateItem(cur, prev, "Item");
             if (i == 32)
             {
                 depth32Child = cur;
@@ -91,17 +91,44 @@ public sealed class CatalogAndBoxGenerationTests
     // =========================================================================
 
     [Fact]
-    public void DeterministicIdGenerator_PreservesAll173CuratedIds_ComputesSha256AndHandlesCollisionsIdempotently()
+    public void DeterministicIdGenerator_PreservesAll186CuratedIds_Matches13NewSpt50Hashes1To1_AndHandlesCollisionsIdempotently()
     {
         CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
         DeterministicIdGenerator generator = new(catalog);
         Dictionary<MongoId, TemplateItem> templates = [];
 
-        // 1. All 173 curated bullets return exact catalog BoxMongoId
+        // 1. All 186 curated bullets return exact catalog BoxMongoId
         foreach (CuratedAmmoBox curated in catalog.AmmoBoxes)
         {
             MongoId actual = generator.GetOrAssignBoxId(curated.BulletId, templates);
             Assert.Equal(curated.BoxMongoId, actual);
+        }
+
+        // 1b. All 13 newly curated SPT 5.0 boxes match DeterministicIdGenerator.ComputeHashId(bulletId, 0) 1:1
+        (string Key, string ExpectedBoxId, string BulletId)[] spt50CuratedBoxes =
+        [
+            ("5_8x42_DBX95", "fd08a1471f04b33f9771b50b", "6a42661705016139300b2085"),
+            ("5_8x42_DBP191", "138fc17629b081d048001e7f", "6a07208057b2695f9d001e63"),
+            ("5_8x42_DVX12", "9d75f8a5fe9bc5c65b75ee32", "6a426637ddc63098d100ae67"),
+            ("5_8x42_DVC12", "8152652c5b8cef0c8d7cd0ce", "6a42662fcb506840dd053827"),
+            ("308me_LOKT", "d11a736abdb1c7b211569c8a", "67c540cfb032bbdb530201b8"),
+            ("308me_ME", "5c8fda04b3a266810024b697", "67c540c3d0538d12ec036c08"),
+            ("9_3x64_SP", "bd1437896dd3f85774d2fe07", "68aeed8a8906b00bc800fdd6"),
+            ("9_3x64_FMJ", "3f4af479b27afd7330c1fe0b", "68bac6ca653ee6b1e406d978"),
+            ("9_3x64_7N33", "efdb3804d0f7125772f65a44", "68bad8376cb22acf1107a586"),
+            ("7_62x25_TTM856A1", "bdbfced96bafce8cd2cd1f6e", "68c15b4bb30038a118088bd6"),
+            ("7_62x25_TTM855A1", "46f938a3de6f6d47c098a5ae", "68c15a033173b556890b5959"),
+            ("7_62x25_TTM995", "d1a487f9a2a03837d915d2c9", "68c15f77ed3d7df9220debd6"),
+            ("50ae_FMJBULL", "b1b2c8fc828a5feedeef704d", "6a60f36fb3d057447a095aee")
+        ];
+        foreach (var (key, expectedBoxHex, bulletHex) in spt50CuratedBoxes)
+        {
+            CuratedAmmoBox entry = catalog.AmmoBoxesByKey[key];
+            MongoId expectedBoxId = new(expectedBoxHex);
+            MongoId bulletId = new(bulletHex);
+            Assert.Equal(bulletId, entry.BulletId);
+            Assert.Equal(expectedBoxId, entry.BoxMongoId);
+            Assert.Equal(expectedBoxId, DeterministicIdGenerator.ComputeHashId(bulletId, 0));
         }
 
         // 2. Modded bullet gets SHA256("com.jehree.boobs:ammobox:v1:" + bulletId)[0..24]
@@ -114,7 +141,7 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Equal(expectedId0, assigned1);
 
         // Delta catch-up idempotence: even after box is added to TemplateTable.Items, repeated lookup returns same ID!
-        templates[assigned1] = new TemplateItem { Id = assigned1, Type = "Item" };
+        templates[assigned1] = SptDatabaseLoader.CreateTemplateItem(assigned1);
         Assert.Equal(expectedId0, generator.GetOrAssignBoxId(moddedBullet1, templates));
 
         // 3. Collision fallback (:1, :2) when base hash and :1 already exist in TemplateTable.Items
@@ -123,14 +150,14 @@ public sealed class CatalogAndBoxGenerationTests
         MongoId cand1 = DeterministicIdGenerator.ComputeHashId(moddedBullet2, 1);
         MongoId cand2 = DeterministicIdGenerator.ComputeHashId(moddedBullet2, 2);
 
-        templates[cand0] = new TemplateItem { Id = cand0, Type = "Item" };
-        templates[cand1] = new TemplateItem { Id = cand1, Type = "Item" };
+        templates[cand0] = SptDatabaseLoader.CreateTemplateItem(cand0);
+        templates[cand1] = SptDatabaseLoader.CreateTemplateItem(cand1);
 
         MongoId resolvedCollision = generator.GetOrAssignBoxId(moddedBullet2, templates);
         Assert.Equal(cand2, resolvedCollision);
 
         // And remains idempotent once cand2 is registered into TemplateTable.Items
-        templates[cand2] = new TemplateItem { Id = cand2, Type = "Item" };
+        templates[cand2] = SptDatabaseLoader.CreateTemplateItem(cand2);
         Assert.Equal(cand2, generator.GetOrAssignBoxId(moddedBullet2, templates));
     }
 
@@ -310,8 +337,8 @@ public sealed class CatalogAndBoxGenerationTests
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, logger);
 
         CatalogHydrationDelta pass1 = catalogSvc.HydrateOrCatchUp();
-        Assert.Equal(175, pass1.TotalAmmoBoxes); // 173 curated + 2 valid modded rounds
-        Assert.Equal(31, pass1.TotalLooseItems);
+        Assert.Equal(188, pass1.TotalAmmoBoxes); // 186 curated + 2 valid modded rounds
+        Assert.Equal(32, pass1.TotalLooseItems);
 
         Assert.Contains(modded556Id, catalogSvc.PlayableAmmoIds);
         Assert.Contains(moddedNewCalId, catalogSvc.PlayableAmmoIds);
@@ -340,7 +367,7 @@ public sealed class CatalogAndBoxGenerationTests
         CatalogHydrationDelta noOpCatchup = catalogSvc.HydrateOrCatchUp();
         Assert.Equal(0, noOpCatchup.NewAmmoBoxesAdded);
         Assert.Equal(0, noOpCatchup.NewLooseItemsAdded);
-        Assert.Equal(175, catalogSvc.AmmoBoxes.Count);
+        Assert.Equal(188, catalogSvc.AmmoBoxes.Count);
 
         // Simulate late mod (500,000..599,989) adding a new magazine + round before SaveCallbacks
         MongoId lateRoundId = new("b0000000000000000000000b");
@@ -349,16 +376,12 @@ public sealed class CatalogAndBoxGenerationTests
         env.AddMagazineTemplate(lateMagId, "mag_late_9x19", [lateRoundId]);
         env.TemplateTable.Items[moddedGunId].Properties!.Slots =
         [
-            new Slot
-            {
-                Name = "mod_magazine",
-                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [lateMagId] }] }
-            }
+            SptDatabaseLoader.CreateSlot("mod_magazine", [lateMagId], parent: moddedGunId.ToString())
         ];
 
         CatalogHydrationDelta pass2 = catalogSvc.HydrateOrCatchUp();
         Assert.Equal(1, pass2.NewAmmoBoxesAdded);
-        Assert.Equal(176, pass2.TotalAmmoBoxes);
+        Assert.Equal(189, pass2.TotalAmmoBoxes);
         Assert.Equal(AmmoTier.PenVeryHigh, catalogSvc.AmmoBoxesByBulletId[lateRoundId].Tier);
 
         // Simulate realism/rebalance mod at 800,000 buffing modded556Id penetration from 30 -> 51
@@ -372,7 +395,7 @@ public sealed class CatalogAndBoxGenerationTests
     }
 
     [SptDataFact]
-    public void AmmoCatalogService_LiveSptData_Discovers185PlayableAmmoAndRejects23NonPlayableItems()
+    public void AmmoCatalogService_LiveSptData_Discovers198PlayableAmmoAndRejects23NonPlayableItems()
     {
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment();
         string repoRoot = TestRepoHelper.RepoRoot;
@@ -382,20 +405,21 @@ public sealed class CatalogAndBoxGenerationTests
 
         CatalogHydrationDelta delta = catalogSvc.HydrateOrCatchUp();
 
-        // Exact SPT 4.1.6 ground truth: 208 concrete AMMO items = 185 playable + 23 non-playable
-        Assert.Equal(185, catalogSvc.PlayableAmmoIds.Count);
+        // Exact SPT 5.0 ground truth: 221 concrete AMMO items = 198 playable + 23 non-playable
+        Assert.Equal(198, catalogSvc.PlayableAmmoIds.Count);
         Assert.Equal(23, catalogSvc.RejectedAmmoIds.Count);
-        Assert.Equal(173, delta.TotalAmmoBoxes);
-        Assert.Equal(31, delta.TotalLooseItems);
+        Assert.Equal(186, delta.TotalAmmoBoxes);
+        Assert.Equal(32, delta.TotalLooseItems);
 
-        // Verify V40, ROP-30_WHITE, and the 3 fixed weapon_rsp30_* flares are present
+        // Verify V40, M8230 CS gas, ROP-30_WHITE, and the 3 fixed weapon_rsp30_* flares are present
         Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("66dae7cbeb28f0f96809f325"))); // V40
+        Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("69f07893e761ac1c200ae15b"))); // M8230
         Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("62178be9d0050232da3485d9"))); // ROP-30_WHITE
         Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("66d98233302686954b0c6f81"))); // RSP-30_BLUE
         Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("66d9f1abb16d9aacf5068468"))); // RSP-30_YELLOW_SPECIAL
         Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("675ea3d6312c0a5c4e04e317"))); // RSP-30_FIREWORK
 
-        // Verify unfireable patron_rsp_*, airsoft, emplacement NSV/AGS, RShG-2 rocket, and event F1 are rejected
+        // Verify unfireable patron_rsp_*, airsoft, emplacement NSV/AGS, RShG-2 rocket, event F1, and _hell26 vaccine grenades are rejected
         Assert.Contains(new MongoId("66d97834d2985e11480d5c1e"), catalogSvc.RejectedAmmoIds); // patron_rsp_blue
         Assert.Contains(new MongoId("66d9f3047b82b9a9aa055d81"), catalogSvc.RejectedAmmoIds); // patron_rsp_yellow_event
         Assert.Contains(new MongoId("675ea4891b2579e8fe0250aa"), catalogSvc.RejectedAmmoIds); // patron_rsp_newyear
@@ -404,7 +428,93 @@ public sealed class CatalogAndBoxGenerationTests
         Assert.Contains(new MongoId("5d70e500a4b9364de70d38ce"), catalogSvc.RejectedAmmoIds); // 30x29 VOG-30
         Assert.Contains(new MongoId("67446fdd752be02c220f27b3"), catalogSvc.RejectedAmmoIds); // patron_725 rocket
         Assert.False(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("67b49e7335dec48e3e05e057"))); // weapon_grenade_f1_event
+        Assert.False(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("6a9854955358fa10380b8509"))); // weapon_grenade_rde78_green_hell26
+        Assert.False(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("6a9854e0788619fe8502a6b7"))); // weapon_grenade_rde68_yellow_hell26
         Assert.False(catalogSvc.LooseItemsByItemId.ContainsKey(new MongoId("676bf44c5539167c3603e869"))); // weapon_bazalt_rshg2_725
+    }
+
+    [Fact]
+    public void AmmoCatalogService_IsAutoEligibleThrowWeap_RejectsHellDigitHalloweenVariants_WhilePreservingIncludedItemsOptIn()
+    {
+        static (MongoId Id, TemplateItem Tpl, Dictionary<MongoId, double> Prices) BuildThrowWeap(
+            string name,
+            double handbookPrice = 5000.0,
+            bool unlootable = false,
+            bool questItem = false)
+        {
+            MongoId id = new();
+            TemplateItem tpl = new()
+            {
+                Id = id,
+                Name = name,
+                Parent = BoobsConstants.ThrowWeapBaseclassId,
+                Type = "Item",
+                Properties = new TemplateItemProperties
+                {
+                    Name = name,
+                    Unlootable = unlootable,
+                    QuestItem = questItem
+                }
+            };
+            Dictionary<MongoId, double> prices = handbookPrice > 0.0
+                ? new Dictionary<MongoId, double> { [id] = handbookPrice }
+                : [];
+            return (id, tpl, prices);
+        }
+
+        static bool CheckEligible(string name, double handbookPrice = 5000.0, bool unlootable = false, bool questItem = false)
+        {
+            var (id, tpl, prices) = BuildThrowWeap(name, handbookPrice, unlootable, questItem);
+            return AmmoCatalogService.IsAutoEligibleThrowWeap(id, tpl, prices);
+        }
+
+        // 1. Direct boundary checks on IsAutoEligibleThrowWeap
+        Assert.False(CheckEligible("weapon_grenade_rde68_yellow_hell26"));
+        Assert.False(CheckEligible("weapon_grenade_rde78_green_hell26"));
+        Assert.False(CheckEligible("weapon_grenade_custom_HELL2027"));
+        Assert.False(CheckEligible("weapon_grenade_custom_hell9"));
+        Assert.False(CheckEligible("weapon_grenade_f1_event"));
+        Assert.False(CheckEligible("weapon_grenade_f1_EVENT"));
+        Assert.False(CheckEligible("weapon_grenade_m67", unlootable: true));
+        Assert.False(CheckEligible("weapon_grenade_m67", questItem: true));
+        Assert.False(CheckEligible("weapon_grenade_m67", handbookPrice: 0.0));
+
+        // Non-event grenades with partial substring overlap ("_shell26", digitless "_hell", non-terminal "_hell26_smoke") remain eligible
+        Assert.True(CheckEligible("weapon_grenade_m8230"));
+        Assert.True(CheckEligible("weapon_grenade_shell26"));
+        Assert.True(CheckEligible("weapon_grenade_hell"));
+        Assert.True(CheckEligible("weapon_grenade_hell26_smoke"));
+
+        // 2. End-to-end catalog & pool gate: _hell26 is skipped under auto-discovery, but opts in via includedItems even when auto-discovery is off
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        MongoId hellGreenId = new("6a9854955358fa10380b8509");
+        MongoId hellYellowId = new("6a9854e0788619fe8502a6b7");
+        env.AddThrowWeapTemplate(hellGreenId, "weapon_grenade_rde78_green_hell26", handbookPrice: 5000.0, fragmentsCount: 0);
+        env.AddThrowWeapTemplate(hellYellowId, "weapon_grenade_rde68_yellow_hell26", handbookPrice: 5000.0, fragmentsCount: 0);
+
+        string repoRoot = TestRepoHelper.RepoRoot;
+        ResolvedSettings autoSettings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
+        AmmoCatalogService autoCatalog = new(new ConfigProvider(autoSettings, repoRoot), env.TemplateTable, TestLoggerProxy.CreateNoOp<AmmoCatalogService>());
+        CatalogHydrationDelta autoDelta = autoCatalog.HydrateOrCatchUp();
+        Assert.Equal(32, autoDelta.TotalLooseItems);
+        Assert.False(autoCatalog.LooseItemsByItemId.ContainsKey(hellGreenId));
+        Assert.False(autoCatalog.LooseItemsByItemId.ContainsKey(hellYellowId));
+
+        ResolvedSettings optInSettings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            EnableAutoDiscovery = false,
+            IncludedItems = [hellGreenId.ToString()]
+        });
+        AmmoCatalogService optInCatalog = new(new ConfigProvider(optInSettings, repoRoot), env.TemplateTable, TestLoggerProxy.CreateNoOp<AmmoCatalogService>());
+        CatalogHydrationDelta optInDelta = optInCatalog.HydrateOrCatchUp();
+        Assert.Equal(33, optInDelta.TotalLooseItems);
+        Assert.True(optInCatalog.LooseItemsByItemId.TryGetValue(hellGreenId, out ResolvedLooseItem? optedInHell));
+        Assert.Equal(LooseItemCategory.Grenades, optedInHell.Category);
+        Assert.False(optInCatalog.LooseItemsByItemId.ContainsKey(hellYellowId));
+
+        WeightedLootPool optInPool = new LootWeightCalculator(optInCatalog).ComputePool(optInSettings, partyLevel: 24);
+        Assert.Contains(optInPool.LooseItems, e => e.Item.ItemId == hellGreenId && e.Weight > 0.0);
+        Assert.DoesNotContain(optInPool.LooseItems, e => e.Item.ItemId == hellYellowId);
     }
 
     [Fact]
@@ -442,8 +552,8 @@ public sealed class CatalogAndBoxGenerationTests
 
         CatalogHydrationDelta delta = catalogSvc.HydrateOrCatchUp();
 
-        Assert.Equal(174, delta.TotalAmmoBoxes); // 173 curated + 1 opted-in round (ignoredModRoundId skipped)
-        Assert.Equal(32, delta.TotalLooseItems); // 31 curated + 1 opted-in _event grenade (reloadable GL gun NOT added as flare)
+        Assert.Equal(187, delta.TotalAmmoBoxes); // 186 curated + 1 opted-in round (ignoredModRoundId skipped)
+        Assert.Equal(33, delta.TotalLooseItems); // 32 curated + 1 opted-in _event grenade (reloadable GL gun NOT added as flare)
         Assert.True(catalogSvc.AmmoBoxesByBulletId.ContainsKey(customRoundId));
         Assert.False(catalogSvc.AmmoBoxesByBulletId.ContainsKey(ignoredModRoundId));
         Assert.True(catalogSvc.LooseItemsByItemId.ContainsKey(eventGrenadeId));
@@ -488,8 +598,8 @@ public sealed class CatalogAndBoxGenerationTests
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary pass1 = boxSvc.RegisterPendingBoxes();
 
-        Assert.Equal(174, pass1.NewlyRegisteredCount);
-        Assert.Equal(174, pass1.TotalRegisteredCount);
+        Assert.Equal(187, pass1.NewlyRegisteredCount);
+        Assert.Equal(187, pass1.TotalRegisteredCount);
 
         ResolvedAmmoBox moddedBox = catalogSvc.AmmoBoxesByBulletId[modded545Id];
         RegisteredBoxRecord moddedRecord = boxSvc.RegisteredBoxesById[moddedBox.BoxMongoId];
@@ -513,31 +623,27 @@ public sealed class CatalogAndBoxGenerationTests
         // Re-running RegisterPendingBoxes with no new items is a strict no-op
         BoxRegistrationSummary repeatPass = boxSvc.RegisterPendingBoxes();
         Assert.Equal(0, repeatPass.NewlyRegisteredCount);
-        Assert.Equal(174, repeatPass.TotalRegisteredCount);
+        Assert.Equal(187, repeatPass.TotalRegisteredCount);
 
         // Late pre-save catch-up (599,990): add a brand-new modded caliber round and verify only delta=1 registers
         MongoId lateBulletId = new("d00000000000000000000003");
         env.AddAmmoTemplate(lateBulletId, "patron_late_408cheytac", "Caliber408CheyTac", 62, 160.0, handbookPrice: 2500.0, stackMaxSize: 20);
         env.TemplateTable.Items[moddedGunId].Properties!.Chambers =
         [
-            new Slot
-            {
-                Name = "patron_in_weapon",
-                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [modded545Id, lateBulletId] }] }
-            }
+            SptDatabaseLoader.CreateSlot("patron_in_weapon", [modded545Id, lateBulletId], parent: moddedGunId.ToString())
         ];
 
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary pass2 = boxSvc.RegisterPendingBoxes();
         Assert.Equal(1, pass2.NewlyRegisteredCount);
-        Assert.Equal(175, pass2.TotalRegisteredCount);
+        Assert.Equal(188, pass2.TotalRegisteredCount);
 
         MongoId lateBoxId = catalogSvc.AmmoBoxesByBulletId[lateBulletId].BoxMongoId;
         Assert.Equal(DonorMatchKind.FallbackBoxTypeBundle, boxSvc.RegisteredBoxesById[lateBoxId].MatchKind);
     }
 
     [SptDataFact]
-    public void CustomAmmoBoxService_LiveSptData_Inherits168VanillaPrefabs_PreservesDonorIsolationAndFleaPolicy()
+    public void CustomAmmoBoxService_LiveSptData_Inherits185VanillaPrefabs_PreservesDonorIsolationAndFleaPolicy()
     {
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment();
         TemplateTraversal preTraversal = new(env.TemplateTable.Items);
@@ -577,7 +683,7 @@ public sealed class CatalogAndBoxGenerationTests
                 FilterBullets: firstFilter?.Filter?.OrderBy(static x => x).ToArray() ?? []);
         }
 
-        Assert.Equal(213, donorSnapshots.Count);
+        Assert.Equal(229, donorSnapshots.Count);
 
         string repoRoot = TestRepoHelper.RepoRoot;
         ConfigProvider configProvider = new(ConfigLoader.Resolve(new BoobsConfig()), repoRoot);
@@ -596,19 +702,23 @@ public sealed class CatalogAndBoxGenerationTests
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary summary = boxSvc.RegisterPendingBoxes();
 
-        Assert.Equal(173, summary.NewlyRegisteredCount);
-        Assert.Equal(173, summary.TotalRegisteredCount);
+        Assert.Equal(186, summary.NewlyRegisteredCount);
+        Assert.Equal(186, summary.TotalRegisteredCount);
         Assert.DoesNotContain(boxRecorder.Entries, static e => e.Level is "Warning" or "Error");
 
-        // Verify exact donor resolution breakdown on SPT 4.1.6: 148 exact WxH + 20 any-grid = 168/173 vanilla + 5/173 fallback
+        // Verify exact donor resolution breakdown on SPT 5.0: 157 exact WxH + 1 sibling WxH + 27 any-grid = 185/186 vanilla + 1/186 fallback (Disk)
         int exactGridCount = boxSvc.RegisteredBoxesById.Values.Count(static r => r.MatchKind == DonorMatchKind.ExactBulletAndGrid);
+        int siblingGridCount = boxSvc.RegisteredBoxesById.Values.Count(static r => r.MatchKind == DonorMatchKind.CaliberSiblingMatchingGrid);
         int anyGridCount = boxSvc.RegisteredBoxesById.Values.Count(static r => r.MatchKind == DonorMatchKind.ExactBulletAnyGrid);
         int fallbackCount = boxSvc.RegisteredBoxesById.Values.Count(static r => r.MatchKind == DonorMatchKind.FallbackBoxTypeBundle);
 
-        Assert.Equal(148, exactGridCount);
-        Assert.Equal(20, anyGridCount);
-        Assert.Equal(168, exactGridCount + anyGridCount);
-        Assert.Equal(5, fallbackCount);
+        Assert.Equal(157, exactGridCount);
+        Assert.Equal(1, siblingGridCount);
+        Assert.Equal(27, anyGridCount);
+        Assert.Equal(185, exactGridCount + siblingGridCount + anyGridCount);
+        Assert.Equal(1, fallbackCount);
+        Assert.Equal(DonorMatchKind.FallbackBoxTypeBundle, boxSvc.RegisteredBoxesById[catalogSvc.CuratedCatalog.AmmoBoxesByKey["Disk"].BoxMongoId].MatchKind);
+        Assert.Equal(DonorMatchKind.ExactBulletAnyGrid, boxSvc.RegisteredBoxesById[catalogSvc.CuratedCatalog.AmmoBoxesByKey["50bmg_M33"].BoxMongoId].MatchKind);
 
         Dictionary<MongoId, double> hbPriceById = env.TemplateTable.Handbook.Items
             .Where(static h => h.Price.HasValue)
@@ -616,7 +726,7 @@ public sealed class CatalogAndBoxGenerationTests
             .ToDictionary(static g => g.Key, static g => g.Last().Price!.Value);
         Dictionary<string, string> enLocales = env.LocaleService.GetLocaleDb("en");
 
-        // Verify every single registered BOOBS box obeys SPT 4.1.6 policy and owns fresh reference instances
+        // Verify every single registered BOOBS box obeys SPT 5.0 policy and owns fresh reference instances
         foreach (CuratedAmmoBox curated in catalogSvc.CuratedCatalog.AmmoBoxes)
         {
             Assert.True(env.TemplateTable.Items.TryGetValue(curated.BoxMongoId, out TemplateItem? customTpl));
@@ -720,18 +830,18 @@ public sealed class CatalogAndBoxGenerationTests
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
         CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
 
-        // Pass 1 (499,950): all playable boxes (173 curated + 2 playable modded) are registered for Stash save safety,
+        // Pass 1 (499,950): all playable boxes (186 curated + 2 playable modded) are registered for Stash save safety,
         // while active loot catalog only exposes curated + explicitly included (via BoxMongoId).
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary pass1 = boxSvc.RegisterPendingBoxes();
 
-        Assert.Equal(175, pass1.TotalRegisteredCount);
+        Assert.Equal(188, pass1.TotalRegisteredCount);
         Assert.Contains(earlyModBoxMongoId, boxSvc.RegisteredBoxIds);
         Assert.Contains(optedInBoxMongoId, boxSvc.RegisteredBoxIds);
         Assert.True(env.TemplateTable.Items.ContainsKey(earlyModBoxMongoId));
         Assert.True(env.TemplateTable.Items.ContainsKey(optedInBoxMongoId));
 
-        Assert.Equal(174, catalogSvc.AmmoBoxes.Count);
+        Assert.Equal(187, catalogSvc.AmmoBoxes.Count);
         Assert.True(catalogSvc.AmmoBoxesByBoxId.ContainsKey(optedInBoxMongoId));
         Assert.False(catalogSvc.AmmoBoxesByBoxId.ContainsKey(earlyModBoxMongoId));
 
@@ -739,21 +849,14 @@ public sealed class CatalogAndBoxGenerationTests
         env.AddAmmoTemplate(lateModBulletId, "patron_mod_late_556", "Caliber556x45NATO", 50, 45.0, handbookPrice: 900.0);
         env.TemplateTable.Items[modGunId].Properties!.Chambers =
         [
-            new Slot
-            {
-                Name = "patron_in_weapon",
-                Properties = new SlotProperties
-                {
-                    Filters = [new SlotFilter { Filter = [earlyModBulletId, optedInByBoxIdBullet, lateModBulletId] }]
-                }
-            }
+            SptDatabaseLoader.CreateSlot("patron_in_weapon", [earlyModBulletId, optedInByBoxIdBullet, lateModBulletId], parent: modGunId.ToString())
         ];
 
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary pass2 = boxSvc.RegisterPendingBoxes();
 
         Assert.Equal(1, pass2.NewlyRegisteredCount);
-        Assert.Equal(176, pass2.TotalRegisteredCount);
+        Assert.Equal(189, pass2.TotalRegisteredCount);
         Assert.Contains(lateModBoxMongoId, boxSvc.RegisteredBoxIds);
         Assert.True(env.TemplateTable.Items.ContainsKey(lateModBoxMongoId));
         Assert.False(catalogSvc.AmmoBoxesByBoxId.ContainsKey(lateModBoxMongoId));
@@ -890,7 +993,7 @@ public sealed class CatalogAndBoxGenerationTests
         fallbackCatalog.HydrateOrCatchUp();
         BoxRegistrationSummary fallbackSummary = fallbackBoxSvc.RegisterPendingBoxes();
 
-        Assert.Equal(173, fallbackSummary.TotalRegisteredCount);
+        Assert.Equal(186, fallbackSummary.TotalRegisteredCount);
         MongoId bpBoxId = fallbackCatalog.CuratedCatalog.AmmoBoxesByKey["5_45x39_BP"].BoxMongoId;
         TemplateItem bpCreated = fallbackEnv.TemplateTable.Items[bpBoxId];
         Assert.Equal(DonorMatchKind.FallbackBoxTypeBundle, fallbackBoxSvc.RegisteredBoxesById[bpBoxId].MatchKind);
@@ -1058,7 +1161,7 @@ public sealed class CatalogAndBoxGenerationTests
 
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary summary = boxSvc.RegisterPendingBoxes();
-        Assert.Equal(174, summary.NewlyRegisteredCount);
+        Assert.Equal(187, summary.NewlyRegisteredCount);
 
         MongoId modBoxId = catalogSvc.AmmoBoxesByBulletId[modEnOnlyBullet].BoxMongoId;
 
@@ -1126,7 +1229,7 @@ public sealed class CatalogAndBoxGenerationTests
 
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary summary = boxSvc.RegisterPendingBoxes();
-        Assert.Equal(173, summary.TotalRegisteredCount);
+        Assert.Equal(186, summary.TotalRegisteredCount);
 
         foreach (string lang in new[] { "en", "ru", "ch", "ge", "fr", "pl" })
         {
@@ -1165,6 +1268,9 @@ public sealed class CatalogAndBoxGenerationTests
         CuratedAmmoBox bmg50Hp = catalogSvc.CuratedCatalog.AmmoBoxesByKey["50bmg_HP"];
         CuratedAmmoBox snb54R = catalogSvc.CuratedCatalog.AmmoBoxesByKey["7_62x54R_SNB"];
         CuratedAmmoBox diskBox = catalogSvc.CuratedCatalog.AmmoBoxesByKey["Disk"];
+        CuratedAmmoBox dbp58 = catalogSvc.CuratedCatalog.AmmoBoxesByKey["5_8x42_DBP191"];
+        CuratedAmmoBox me308 = catalogSvc.CuratedCatalog.AmmoBoxesByKey["308me_ME"];
+        CuratedAmmoBox n3393 = catalogSvc.CuratedCatalog.AmmoBoxesByKey["9_3x64_7N33"];
         foreach (string lang in new[] { "en", "ru", "ch", "ge", "fr", "pl" })
         {
             GlobalLocaleDictionary db = env.LocaleTable.Global[lang].Value!;
@@ -1172,6 +1278,9 @@ public sealed class CatalogAndBoxGenerationTests
             Assert.EndsWith(" - .50 BMG", db[$"{bmg50Hp.BoxMongoId} ShortName"], StringComparison.Ordinal);
             Assert.EndsWith(" - 7.62x54R", db[$"{snb54R.BoxMongoId} ShortName"], StringComparison.Ordinal);
             Assert.EndsWith(" - 20x1", db[$"{diskBox.BoxMongoId} ShortName"], StringComparison.Ordinal);
+            Assert.EndsWith(" - 5.8x42", db[$"{dbp58.BoxMongoId} ShortName"], StringComparison.Ordinal);
+            Assert.EndsWith(" - .308 ME", db[$"{me308.BoxMongoId} ShortName"], StringComparison.Ordinal);
+            Assert.EndsWith(" - 9.3x64", db[$"{n3393.BoxMongoId} ShortName"], StringComparison.Ordinal);
         }
     }
 
@@ -1234,7 +1343,7 @@ public sealed class CatalogAndBoxGenerationTests
         // Second RefreshStatsAtPostLoad call is idempotent
         Assert.Equal(0, balancedCatalog.RefreshStatsAtPostLoad());
 
-        // 3. Classic preset immunity: identical ballistics mutations leave ALL 173 curated tiers & Classic weights untouched (<= 1e-9)!
+        // 3. Classic preset immunity: identical ballistics mutations leave ALL 186 curated tiers & Classic weights untouched (<= 1e-9)!
         BoobsTestEnvironment envClassicClean = SptDatabaseLoader.CreateSyntheticEnvironment();
         BoobsTestEnvironment envClassicModded = SptDatabaseLoader.CreateSyntheticEnvironment();
         ResolvedSettings classicSettings = ConfigLoader.Resolve(new BoobsConfig
@@ -1273,20 +1382,16 @@ public sealed class CatalogAndBoxGenerationTests
         BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
         MongoId launcherModBaseId = new("55818b014bdc2ddc698b456b");
         MongoId modBaseNodeId = new("55802f3e4bdc2de7118b4584");
-        env.TemplateTable.Items[modBaseNodeId] = new TemplateItem
-        {
-            Id = modBaseNodeId,
-            Name = "Mod",
-            Parent = new MongoId("54009119af1c881c0700002a"),
-            Type = "Node"
-        };
-        env.TemplateTable.Items[launcherModBaseId] = new TemplateItem
-        {
-            Id = launcherModBaseId,
-            Name = "Launcher",
-            Parent = modBaseNodeId,
-            Type = "Node"
-        };
+        env.TemplateTable.Items[modBaseNodeId] = SptDatabaseLoader.CreateTemplateItem(
+            modBaseNodeId,
+            parent: new MongoId("54009119af1c881c0700002a"),
+            type: "Node",
+            name: "Mod");
+        env.TemplateTable.Items[launcherModBaseId] = SptDatabaseLoader.CreateTemplateItem(
+            launcherModBaseId,
+            parent: modBaseNodeId,
+            type: "Node",
+            name: "Launcher");
 
         // 1. Nested weapon slots (depth <= 4):
         //    Weapon (slot depth 1) -> Receiver (depth 2) -> Handguard (depth 3) -> Adapter (depth 4) -> [NestedMag, NestedM203Ugl]
@@ -1318,11 +1423,7 @@ public sealed class CatalogAndBoxGenerationTests
             {
                 Chambers =
                 [
-                    new Slot
-                    {
-                        Name = "patron_in_weapon",
-                        Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [nestedUglShellId] }] }
-                    }
+                    SptDatabaseLoader.CreateSlot("patron_in_weapon", [nestedUglShellId], parent: nestedUglModId.ToString())
                 ]
             }
         };
@@ -1338,11 +1439,7 @@ public sealed class CatalogAndBoxGenerationTests
                 {
                     Slots =
                     [
-                        new Slot
-                        {
-                            Name = "mod_mount",
-                            Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [.. slotFilterIds] }] }
-                        }
+                        SptDatabaseLoader.CreateSlot("mod_mount", slotFilterIds, parent: id.ToString())
                     ]
                 }
             };
@@ -1372,16 +1469,8 @@ public sealed class CatalogAndBoxGenerationTests
         TemplateItem modularRifle = env.AddWeaponTemplate(modularRifleId, "weapon_modular_ar", "Caliber556x45NATO");
         modularRifle.Properties!.Slots =
         [
-            new Slot
-            {
-                Name = "mod_reciever",
-                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [receiverD1Id, cycleAId] }] }
-            },
-            new Slot
-            {
-                Name = "mod_handguard_direct",
-                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [sharedAdapterId] }] }
-            }
+            SptDatabaseLoader.CreateSlot("mod_reciever", [receiverD1Id, cycleAId], parent: modularRifleId.ToString()),
+            SptDatabaseLoader.CreateSlot("mod_handguard_direct", [sharedAdapterId], parent: modularRifleId.ToString())
         ];
 
         // 2. Slug-only modded shotguns (zero buckshot rounds in either caliber):
@@ -1545,13 +1634,11 @@ public sealed class CatalogAndBoxGenerationTests
         CuratedCatalog curated = CuratedCatalogLoader.LoadEmbeddedDefault();
         CuratedAmmoBox collidedBp = curated.AmmoBoxesByKey["5_45x39_BP"];
 
-        env.TemplateTable.Items[collidedBp.BoxMongoId] = new TemplateItem
-        {
-            Id = collidedBp.BoxMongoId,
-            Name = "external_colliding_box",
-            Parent = BoobsConstants.AmmoBoxBaseclassId,
-            Type = "Item"
-        };
+        env.TemplateTable.Items[collidedBp.BoxMongoId] = SptDatabaseLoader.CreateTemplateItem(
+            collidedBp.BoxMongoId,
+            parent: BoobsConstants.AmmoBoxBaseclassId,
+            type: "Item",
+            name: "external_colliding_box");
 
         string repoRoot = TestRepoHelper.RepoRoot;
         ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig { EnableAutoDiscovery = true });
@@ -1562,11 +1649,11 @@ public sealed class CatalogAndBoxGenerationTests
         AmmoCatalogService catalogSvc = new(configProvider, env.TemplateTable, catLogger);
         CustomAmmoBoxService boxSvc = new(catalogSvc, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, boxLogger);
 
-        // Pass 1 (499,950): registers 172 boxes and warns once on collidedBp
+        // Pass 1 (499,950): registers 185 boxes and warns once on collidedBp
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary pass1 = boxSvc.RegisterPendingBoxes();
-        Assert.Equal(172, pass1.NewlyRegisteredCount);
-        Assert.Equal(172, pass1.TotalRegisteredCount);
+        Assert.Equal(185, pass1.NewlyRegisteredCount);
+        Assert.Equal(185, pass1.TotalRegisteredCount);
         Assert.DoesNotContain(collidedBp.BoxMongoId, boxSvc.RegisteredBoxIds);
         Assert.False(boxSvc.RegisteredBoxesById.ContainsKey(collidedBp.BoxMongoId));
         Assert.Single(boxRecorder.Entries, e => e.Level == "Warning" && e.Message.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
@@ -1584,7 +1671,7 @@ public sealed class CatalogAndBoxGenerationTests
         catalogSvc.HydrateOrCatchUp();
         BoxRegistrationSummary pass2 = boxSvc.RegisterPendingBoxes();
         Assert.Equal(1, pass2.NewlyRegisteredCount);
-        Assert.Equal(173, pass2.TotalRegisteredCount);
+        Assert.Equal(186, pass2.TotalRegisteredCount);
         Assert.DoesNotContain(collidedBp.BoxMongoId, boxSvc.RegisteredBoxIds);
         Assert.Single(boxRecorder.Entries, e => e.Level == "Warning" && e.Message.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
 
@@ -1717,13 +1804,13 @@ public sealed class CatalogAndBoxGenerationTests
         MongoId launcherModBaseId = new("55818b014bdc2ddc698b456b");
         MongoId modRootBaseId = new("5448fe124bdc2da5018b4567");
 
-        env.TemplateTable.Items[modRootBaseId] = new TemplateItem { Id = modRootBaseId, Name = "Mod", Parent = default, Type = "Node" };
-        env.TemplateTable.Items[launcherModBaseId] = new TemplateItem { Id = launcherModBaseId, Name = "Launcher", Parent = modRootBaseId, Type = "Node" };
-        env.TemplateTable.Items[customAmmoNodeId] = new TemplateItem { Id = customAmmoNodeId, Name = "CustomAmmoNode", Parent = BoobsConstants.AmmoBaseclassId, Type = "Node" };
-        env.TemplateTable.Items[customMagAmmoNodeId] = new TemplateItem { Id = customMagAmmoNodeId, Name = "CustomMagAmmoNode", Parent = BoobsConstants.AmmoBaseclassId, Type = "Node" };
-        env.TemplateTable.Items[customMagNodeId] = new TemplateItem { Id = customMagNodeId, Name = "CustomMagNode", Parent = BoobsConstants.MagazineBaseclassId, Type = "Node" };
-        env.TemplateTable.Items[customModNodeId] = new TemplateItem { Id = customModNodeId, Name = "CustomHandguardNode", Parent = modRootBaseId, Type = "Node" };
-        env.TemplateTable.Items[customLauncherNodeId] = new TemplateItem { Id = customLauncherNodeId, Name = "CustomLauncherModNode", Parent = launcherModBaseId, Type = "Node" };
+        env.TemplateTable.Items[modRootBaseId] = SptDatabaseLoader.CreateTemplateItem(modRootBaseId, default, "Node", "Mod");
+        env.TemplateTable.Items[launcherModBaseId] = SptDatabaseLoader.CreateTemplateItem(launcherModBaseId, modRootBaseId, "Node", "Launcher");
+        env.TemplateTable.Items[customAmmoNodeId] = SptDatabaseLoader.CreateTemplateItem(customAmmoNodeId, BoobsConstants.AmmoBaseclassId, "Node", "CustomAmmoNode");
+        env.TemplateTable.Items[customMagAmmoNodeId] = SptDatabaseLoader.CreateTemplateItem(customMagAmmoNodeId, BoobsConstants.AmmoBaseclassId, "Node", "CustomMagAmmoNode");
+        env.TemplateTable.Items[customMagNodeId] = SptDatabaseLoader.CreateTemplateItem(customMagNodeId, BoobsConstants.MagazineBaseclassId, "Node", "CustomMagNode");
+        env.TemplateTable.Items[customModNodeId] = SptDatabaseLoader.CreateTemplateItem(customModNodeId, modRootBaseId, "Node", "CustomHandguardNode");
+        env.TemplateTable.Items[customLauncherNodeId] = SptDatabaseLoader.CreateTemplateItem(customLauncherNodeId, launcherModBaseId, "Node", "CustomLauncherModNode");
 
         MongoId chamberBulletId = new("e90000000000000000000011");
         MongoId unlootableChamberBulletId = new("e90000000000000000000012");
@@ -1764,14 +1851,7 @@ public sealed class CatalogAndBoxGenerationTests
             {
                 Slots =
                 [
-                    new Slot
-                    {
-                        Name = "mod_launcher",
-                        Properties = new SlotProperties
-                        {
-                            Filters = [new SlotFilter { Filter = [customLauncherNodeId] }]
-                        }
-                    }
+                    SptDatabaseLoader.CreateSlot("mod_launcher", [customLauncherNodeId], parent: handguardId.ToString())
                 ]
             }
         };
@@ -1788,14 +1868,7 @@ public sealed class CatalogAndBoxGenerationTests
             {
                 Chambers =
                 [
-                    new Slot
-                    {
-                        Name = "patron_in_weapon",
-                        Properties = new SlotProperties
-                        {
-                            Filters = [new SlotFilter { Filter = [uglNodeShellId] }]
-                        }
-                    }
+                    SptDatabaseLoader.CreateSlot("patron_in_weapon", [uglNodeShellId], parent: uglAttachmentId.ToString())
                 ]
             }
         };
@@ -1813,33 +1886,12 @@ public sealed class CatalogAndBoxGenerationTests
                 AmmoCaliber = "Caliber68x51Mod",
                 Chambers =
                 [
-                    new Slot
-                    {
-                        Name = "patron_in_weapon",
-                        Properties = new SlotProperties
-                        {
-                            Filters = [new SlotFilter { Filter = [customAmmoNodeId] }]
-                        }
-                    }
+                    SptDatabaseLoader.CreateSlot("patron_in_weapon", [customAmmoNodeId], parent: rifleId.ToString())
                 ],
                 Slots =
                 [
-                    new Slot
-                    {
-                        Name = "mod_magazine",
-                        Properties = new SlotProperties
-                        {
-                            Filters = [new SlotFilter { Filter = [customMagNodeId] }]
-                        }
-                    },
-                    new Slot
-                    {
-                        Name = "mod_handguard",
-                        Properties = new SlotProperties
-                        {
-                            Filters = [new SlotFilter { Filter = [customModNodeId] }]
-                        }
-                    }
+                    SptDatabaseLoader.CreateSlot("mod_magazine", [customMagNodeId], parent: rifleId.ToString()),
+                    SptDatabaseLoader.CreateSlot("mod_handguard", [customModNodeId], parent: rifleId.ToString())
                 ]
             }
         };
@@ -1882,7 +1934,8 @@ public sealed class CatalogAndBoxGenerationTests
             Id = shotgunBaseId,
             Name = "Shotgun",
             Parent = BoobsConstants.WeaponBaseclassId,
-            Type = "Node"
+            Type = "Node",
+            Properties = new TemplateItemProperties()
         };
 
         env.AddAmmoTemplate(wtt9x19Id, "patron_9x19_loa_ftx", "Caliber9x19PARA", penetrationPower: 10, damage: 78.0, handbookPrice: 260.0);
@@ -1931,11 +1984,21 @@ public sealed class CatalogAndBoxGenerationTests
         // WTT wires 9x19 and FRAG-12 into weapon filters, while Beowulf still has no gun installed.
         env.TemplateTable.Items[pistolId].Properties!.Chambers =
         [
-            new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wtt9x19Id] }] } }
+            new Slot
+            {
+                Id = "ea0000000000000000000020",
+                Parent = pistolId,
+                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wtt9x19Id] }] }
+            }
         ];
         env.TemplateTable.Items[shotgunId].Properties!.Chambers =
         [
-            new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wttFrag12Id] }] } }
+            new Slot
+            {
+                Id = "ea0000000000000000000021",
+                Parent = shotgunId,
+                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wttFrag12Id] }] }
+            }
         ];
 
         // PostLoad+100,000 (1,100,000): RefreshStatsAtPostLoad promotes newly wired bullets into active pool.
@@ -1976,7 +2039,12 @@ public sealed class CatalogAndBoxGenerationTests
         disabledCatalog.HydrateOrCatchUp();
         env.TemplateTable.Items[pistolId].Properties!.Chambers =
         [
-            new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wtt9x19Id] }] } }
+            new Slot
+            {
+                Id = "ea0000000000000000000020",
+                Parent = pistolId,
+                Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wtt9x19Id] }] }
+            }
         ];
         disabledCatalog.RefreshStatsAtPostLoad();
         Assert.False(disabledCatalog.AmmoBoxesByBulletId.ContainsKey(wtt9x19Id));

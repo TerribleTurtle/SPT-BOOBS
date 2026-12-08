@@ -36,8 +36,10 @@
 
   // ===========================================================================
   // 4. OPTIONAL OVERRIDES
-  //    - mapMultipliers: "factory" (day + night), customs, factory_day, factory_night, ground_zero,
-  //      ground_zero_high, interchange, laboratory (or labs), labyrinth, lighthouse, reserve, shoreline, streets, woods.
+  //    - mapMultipliers: "factory" (factory_day + factory_night + factory_event), customs, factory_day, factory_night,
+  //      factory_event, ground_zero, ground_zero_high, icebreaker, interchange, laboratory (or labs; also inherited by
+  //      laboratory_dark + laboratory_event), laboratory_dark, laboratory_event, labyrinth, lighthouse, reserve,
+  //      shoreline, streets, terminal, woods.
   //    - caliberMultipliers: any key from Section 5 caliberWeights ("UGL" = 40mm shells; "12x70"/"20x70"/"23x75" = shotguns).
   //    - itemMultipliers / excludedItems / includedItems: 24-hex IDs from data/ammo_catalog.jsonc or https://db.sp-tarkov.com/
   //    - spawnpointItemBlacklist: config.user.jsonc entries append onto these 4 defaults (set to null to clear).
@@ -79,7 +81,7 @@
       "Grenades": 0.4,
       "UGL": 0.1,
       "Flares": 0.2,
-      // Canonical boxed ammo calibers (25 vanilla calibers; 0.0 disables, null in config.user.jsonc resets):
+      // Canonical boxed ammo calibers (28 vanilla calibers; 0.0 disables, null in config.user.jsonc resets):
       "7_62x25": 0.7,
       "7_62x39": 1.0,
       "7_62x51": 0.8,
@@ -89,13 +91,16 @@
       "9x19": 1.0,
       "9x21": 0.65,
       "9x39": 0.65,
+      "9_3x64": 0.35,
       "357": 0.45,
       "45": 0.85,
       "4_6x30": 0.55,
       "5_7x28": 0.65,
       "5_45x39": 1.0,
       "5_56x45": 1.0,
+      "5_8x42": 0.55,
       "300blk": 0.70,
+      "308me": 0.40,
       "338lapua": 0.30,
       "366tkm": 0.60,
       "12_7x55": 0.35,

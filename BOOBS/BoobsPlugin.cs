@@ -242,6 +242,12 @@ public sealed class BoobsLatePlugin : IOnLoad
                     ? location.Base.Id
                     : mapKey;
 
+                if (MapSlugResolver.IsTutorialMapId(resolvedMapId)
+                    || MapSlugResolver.IsTutorialMapId(mapKey))
+                {
+                    continue;
+                }
+
                 MapSlugResolver.CollectMatchableMapSlugs(loadedMapSlugs, resolvedMapId);
                 MapSlugResolver.CollectMatchableMapSlugs(loadedMapSlugs, mapKey);
 
@@ -598,8 +604,9 @@ public sealed class BoobsLatePlugin : IOnLoad
             return true;
         }
 
-        string canonical = MapSlugResolver.CanonicalizeMapSlug(trimmed);
-        return !string.Equals(canonical, trimmed, StringComparison.OrdinalIgnoreCase)
+        string normalized = MapSlugResolver.NormalizeLocationId(trimmed);
+        string canonical = MapSlugResolver.CanonicalizeMapSlug(normalized);
+        return !string.Equals(canonical, normalized, StringComparison.OrdinalIgnoreCase)
             || MapSlugResolver.PlayableLocationIdToFriendlySlug.Values.Contains(canonical, StringComparer.OrdinalIgnoreCase);
     }
 

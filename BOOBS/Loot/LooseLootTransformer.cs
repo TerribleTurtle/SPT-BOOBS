@@ -449,7 +449,7 @@ public sealed class LooseLootTransformer : ILooseLootTransformer
             ? null
             : entry.Source.Template with
             {
-                Items = clonedItems
+                Items = clonedItems ?? []
             };
 
         List<LooseLootItemDistribution>? clonedDist = null;

@@ -139,7 +139,7 @@ if (-not [string]::IsNullOrWhiteSpace($BumpVersion)) {
     $newSection = @(
         "## [$newVersion]"
         ""
-        "SPT ``4.1.x`` (``.NET 10``), server-only (FIKA host only). Extract ``BOOBS-$newVersion.zip`` into your SPT root folder so the mod sits at ``SPT_Runtime/user/mods/BOOBS/``."
+        "SPT ``5.0.x`` (``.NET 10``), server-only (FIKA host only). Extract ``BOOBS-$newVersion.zip`` into your SPT root folder so the mod sits at ``SPT_Runtime/user/mods/BOOBS/``."
         ""
         "### Changes"
         "<!-- TODO: Replace this line with accurate release notes for $newVersion before releasing -->"

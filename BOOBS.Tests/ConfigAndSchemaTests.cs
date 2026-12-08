@@ -27,8 +27,8 @@ public sealed partial class ConfigAndSchemaTests
         CuratedCatalog diskCatalog = CuratedCatalogLoader.Load(RepoRoot);
 
         Assert.Equal(BoobsConstants.CurrentCatalogVersion, catalog.CatalogVersion);
-        Assert.Equal(173, catalog.AmmoBoxes.Length);
-        Assert.Equal(173, diskCatalog.AmmoBoxes.Length);
+        Assert.Equal(186, catalog.AmmoBoxes.Length);
+        Assert.Equal(186, diskCatalog.AmmoBoxes.Length);
 
         Dictionary<string, string> legacyMongoMap = JsonSerializer.Deserialize<Dictionary<string, string>>(
             TestRepoHelper.GitShow(TestRepoHelper.LegacyBaselineCommit, "db/mongo_mappings.json"))!;
@@ -120,6 +120,28 @@ public sealed partial class ConfigAndSchemaTests
         Assert.Equal(173, seenKeys.Count);
         Assert.Equal(173, seenBoxIds.Count);
         Assert.Equal(173, seenBulletIds.Count);
+
+        // Verify the 13 newly curated SPT 5.0 boxes are unique and match DeterministicIdGenerator.ComputeHashId(bulletId) 1:1
+        int newSpt50Boxes = 0;
+        foreach (CuratedAmmoBox curated in catalog.AmmoBoxes)
+        {
+            if (seenKeys.Contains(curated.Key))
+            {
+                continue;
+            }
+
+            Assert.Equal(DeterministicIdGenerator.ComputeHashId(curated.BulletId, 0), curated.BoxMongoId);
+            Assert.Equal(curated, diskCatalog.AmmoBoxesByKey[curated.Key]);
+            Assert.True(seenKeys.Add(curated.Key));
+            Assert.True(seenBoxIds.Add(curated.BoxMongoId));
+            Assert.True(seenBulletIds.Add(curated.BulletId));
+            newSpt50Boxes++;
+        }
+
+        Assert.Equal(13, newSpt50Boxes);
+        Assert.Equal(186, seenKeys.Count);
+        Assert.Equal(186, seenBoxIds.Count);
+        Assert.Equal(186, seenBulletIds.Count);
     }
 
     [GitCommitFact]
@@ -133,12 +155,17 @@ public sealed partial class ConfigAndSchemaTests
         Assert.False(classic.IncludeLooseAmmoSpawnpoints);
         Assert.Equal(legacy.GlobalSpawnChanceMultiplier, classic.BaseSpawnChanceMultiplier);
 
-        Assert.Equal(legacy.CaliberWeightMultipliers.Count, classic.CaliberWeights.Count);
+        Assert.Equal(28, legacy.CaliberWeightMultipliers.Count);
+        Assert.Equal(31, classic.CaliberWeights.Count);
         foreach (var (caliber, weight) in legacy.CaliberWeightMultipliers)
         {
             Assert.True(classic.CaliberWeights.TryGetValue(caliber, out double actual), $"Missing caliber '{caliber}' in ClassicPreset");
             Assert.Equal(weight, actual, precision: 12);
         }
+
+        Assert.Equal(0.80, classic.CaliberWeights["5_8x42"], precision: 12);
+        Assert.Equal(0.70, classic.CaliberWeights["308me"], precision: 12);
+        Assert.Equal(0.60, classic.CaliberWeights["9_3x64"], precision: 12);
 
         Dictionary<string, Dictionary<string, double>> legacyCatMults = legacy.CategoryWeightMultipliers
             .ToDictionary(static c => c.Type, static c => c.Multipliers, StringComparer.Ordinal);
@@ -171,20 +198,23 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     [Fact]
-    public void CuratedCatalog_Includes31LooseItemsWithFixedFlaresV40AndRop30White()
+    public void CuratedCatalog_Includes32LooseItemsWithFixedFlaresV40Rop30WhiteAndM8230()
     {
         CuratedCatalog catalog = CuratedCatalogLoader.LoadEmbeddedDefault();
 
-        Assert.Equal(31, catalog.LooseItems.Length);
-        Assert.Equal(12, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.Grenades));
+        Assert.Equal(32, catalog.LooseItems.Length);
+        Assert.Equal(13, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.Grenades));
         Assert.Equal(7, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.UGL));
         Assert.Equal(12, catalog.LooseItems.Count(static x => x.Category == LooseItemCategory.Flares));
 
         Dictionary<string, CuratedLooseItem> byKey = catalog.LooseItems.ToDictionary(static x => x.Key, StringComparer.Ordinal);
 
-        // New SPT 4.1 additions
+        // SPT 4.1 + SPT 5.0 additions
         Assert.Equal(new MongoId("66dae7cbeb28f0f96809f325"), byKey["V40"].ItemId);
         Assert.Equal(LooseItemCategory.Grenades, byKey["V40"].Category);
+        Assert.Equal(new MongoId("69f07893e761ac1c200ae15b"), byKey["M8230"].ItemId);
+        Assert.Equal(LooseItemCategory.Grenades, byKey["M8230"].Category);
+        Assert.Equal(LooseItemTier.Low, byKey["M8230"].Tier);
         Assert.Equal(new MongoId("62178be9d0050232da3485d9"), byKey["ROP-30_WHITE"].ItemId);
         Assert.Equal(LooseItemCategory.Flares, byKey["ROP-30_WHITE"].Category);
 
@@ -205,9 +235,12 @@ public sealed partial class ConfigAndSchemaTests
             Assert.False(catalog.LooseItemsByItemId.ContainsKey(new MongoId(badId)));
         }
 
-        // All 25 boxed EFT caliber aliases present
-        Assert.Equal(25, catalog.CaliberAliases.Count);
+        // All 28 boxed EFT caliber aliases present
+        Assert.Equal(28, catalog.CaliberAliases.Count);
         Assert.Equal("5_45x39", catalog.CaliberAliases["Caliber545x39"]);
+        Assert.Equal("5_8x42", catalog.CaliberAliases["Caliber58x42"]);
+        Assert.Equal("308me", catalog.CaliberAliases["Caliber784x49"]);
+        Assert.Equal("9_3x64", catalog.CaliberAliases["Caliber93x64"]);
         Assert.Equal("45", catalog.CaliberAliases["Caliber1143x23ACP"]);
         Assert.Equal("338lapua", catalog.CaliberAliases["Caliber86x70"]);
         Assert.Equal("50bmg", catalog.CaliberAliases["Caliber127x99"]);
@@ -218,7 +251,7 @@ public sealed partial class ConfigAndSchemaTests
     }
 
     [SptDataFact]
-    public void LiveSptData_ContainsAll173BulletIdsAnd31CuratedLooseItemIds()
+    public void LiveSptData_ContainsAll186BulletIdsAnd32CuratedLooseItemIdsWithZeroBoxIdCollisions()
     {
         string sptDataPath = Environment.GetEnvironmentVariable("SPT_DATA_PATH")!;
         string itemsPath = Path.Combine(sptDataPath, "database", "templates", "items.json");
@@ -232,15 +265,18 @@ public sealed partial class ConfigAndSchemaTests
         {
             Assert.True(
                 root.TryGetProperty(box.BulletId.ToString(), out JsonElement bullet),
-                $"Curated bullet '{box.Key}' ({box.BulletId}) missing from live SPT 4.1.6 items.json");
+                $"Curated bullet '{box.Key}' ({box.BulletId}) missing from live SPT 5.0 items.json");
             Assert.Equal(BoobsConstants.AmmoBaseclassId.ToString(), bullet.GetProperty("_parent").GetString());
+            Assert.False(
+                root.TryGetProperty(box.BoxMongoId.ToString(), out _),
+                $"Curated boxMongoId '{box.BoxMongoId}' for '{box.Key}' collided with existing vanilla template in live SPT 5.0 items.json");
         }
 
         foreach (CuratedLooseItem item in catalog.LooseItems)
         {
             Assert.True(
                 root.TryGetProperty(item.ItemId.ToString(), out JsonElement looseEl),
-                $"Curated loose item '{item.Key}' ({item.ItemId}) missing from live SPT 4.1.6 items.json");
+                $"Curated loose item '{item.Key}' ({item.ItemId}) missing from live SPT 5.0 items.json");
             string itemName = looseEl.GetProperty("_name").GetString() ?? string.Empty;
             Assert.False(
                 itemName.StartsWith("patron_rsp_", StringComparison.OrdinalIgnoreCase),
@@ -778,8 +814,8 @@ public sealed partial class ConfigAndSchemaTests
         CuratedCatalog loaded = CuratedCatalogLoader.Load(dir.Path, warnings.Add);
 
         Assert.Equal(broken, File.ReadAllText(diskPath, Encoding.UTF8));
-        Assert.Equal(173, loaded.AmmoBoxes.Length);
-        Assert.Equal(31, loaded.LooseItems.Length);
+        Assert.Equal(186, loaded.AmmoBoxes.Length);
+        Assert.Equal(32, loaded.LooseItems.Length);
         Assert.Single(warnings);
     }
 
@@ -813,7 +849,8 @@ public sealed partial class ConfigAndSchemaTests
         CuratedCatalog loaded = CuratedCatalogLoader.Load(dir.Path, warnings.Add);
 
         Assert.Equal(tampered, File.ReadAllText(diskPath, Encoding.UTF8));
-        Assert.Equal(173, loaded.AmmoBoxes.Length);
+        Assert.Equal(186, loaded.AmmoBoxes.Length);
+        Assert.Equal(32, loaded.LooseItems.Length);
         Assert.Single(warnings);
     }
 
@@ -1195,8 +1232,13 @@ public sealed partial class ConfigAndSchemaTests
                 Path.Combine(tempBumpRepo.Path, ".github", "ISSUE_TEMPLATE", "bug_report.yml"),
                 Encoding.UTF8);
             Assert.DoesNotContain("\r", bumpedBugReport, StringComparison.Ordinal);
-            Assert.Contains("placeholder: \"4.1.6\"", bumpedBugReport, StringComparison.Ordinal);
+            Assert.Contains("placeholder: \"5.0.0\"", bumpedBugReport, StringComparison.Ordinal);
             Assert.Contains($"placeholder: \"{NextVer}\"", bumpedBugReport, StringComparison.Ordinal);
+
+            string bumpedChangelog = File.ReadAllText(
+                Path.Combine(tempBumpRepo.Path, "CHANGELOG.md"),
+                Encoding.UTF8);
+            Assert.Contains("SPT `5.0.x`", bumpedChangelog, StringComparison.Ordinal);
         }
     }
 
@@ -1717,17 +1759,17 @@ public sealed partial class ConfigAndSchemaTests
         }
         Assert.Equal(33, describedDefProps); // 32 newly documented + caliberWeights
 
-        // Typed mapMultipliers properties: overarching "factory" + all 13 canonical slugs + aliases (22 total)
+        // Typed mapMultipliers properties: overarching "factory" + all 18 canonical slugs + aliases (27 total)
         HashSet<string> expectedMapKeys = new(StringComparer.Ordinal) { "factory", "labs" };
         expectedMapKeys.UnionWith(MapSlugResolver.PlayableLocationIdToFriendlySlug.Values);
         expectedMapKeys.UnionWith(MapSlugResolver.PlayableLocationIdToFriendlySlug.Keys);
-        Assert.Equal(22, expectedMapKeys.Count);
+        Assert.Equal(27, expectedMapKeys.Count);
 
         AssertTypedMultiplierObjectSchema(props["mapMultipliers"]!.AsObject(), cfgDefs, expectedMapKeys, "mapMultipliers");
 
-        // Typed caliberMultipliers & custom.caliberWeights properties: all 28 canonical calibers & categories
+        // Typed caliberMultipliers & custom.caliberWeights properties: all 31 canonical calibers & categories
         HashSet<string> expectedCaliberKeys = new(BoobsConstants.BalancedCaliberWeights.Keys, StringComparer.Ordinal);
-        Assert.Equal(28, expectedCaliberKeys.Count);
+        Assert.Equal(31, expectedCaliberKeys.Count);
 
         AssertTypedMultiplierObjectSchema(props["caliberMultipliers"]!.AsObject(), cfgDefs, expectedCaliberKeys, "caliberMultipliers");
         AssertTypedMultiplierObjectSchema(

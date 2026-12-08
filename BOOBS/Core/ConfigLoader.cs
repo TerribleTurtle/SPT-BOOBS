@@ -95,7 +95,7 @@ public static partial class ConfigLoader
           // "enableLevelScaling": null,
           // "includeLooseAmmoSpawnpoints": null,
           //
-          // Map overrides: "factory" covers day + night ("labs" == "laboratory"; set a key to null to clear a base entry).
+          // Map overrides: "factory" covers day + night + factory_event; "laboratory"/"labs" also covers laboratory_dark + laboratory_event (set a key to null to clear a base entry).
           // "mapMultipliers": { "factory": 1.15, "reserve": 1.25 },
           //
           // Caliber/category overrides: "UGL" = 40mm launcher shells; "12x70"/"20x70"/"23x75" = shotgun shells.

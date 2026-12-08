@@ -24,9 +24,9 @@ using IoPath = System.IO.Path;
 namespace BOOBS.Tests;
 
 /// <summary>
-/// Empirical balance verification and reporting against live SPT 4.1.6 data comparing
+/// Empirical balance verification and reporting against live SPT 5.0 data comparing
 /// Vanilla EFT, Jehree's Classic (v3.2.1), and v4.0.0 level-scaled presets across
-/// wipe milestones and all 13 playable maps, including per-round AP economics,
+/// wipe milestones and all 18 playable maps, including per-round AP economics,
 /// lossless mixed-spot invariants, and symmetric Monte Carlo verification with mean +/- SE.
 /// </summary>
 public sealed class BalanceSimulationTests(ITestOutputHelper output)
@@ -41,11 +41,16 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
         ("interchange", "interchange", nameof(LocationTable.Interchange)),
         ("lighthouse", "lighthouse", nameof(LocationTable.Lighthouse)),
         ("laboratory", "laboratory", nameof(LocationTable.Laboratory)),
+        ("laboratory_dark", "laboratory_dark", nameof(LocationTable.LaboratoryDark)),
+        ("laboratory_event", "laboratory_event", nameof(LocationTable.LaboratoryEvent)),
         ("labyrinth", "labyrinth", nameof(LocationTable.Labyrinth)),
         ("sandbox", "ground_zero", nameof(LocationTable.Sandbox)),
         ("sandbox_high", "ground_zero_high", nameof(LocationTable.SandboxHigh)),
         ("factory4_day", "factory_day", nameof(LocationTable.Factory4Day)),
-        ("factory4_night", "factory_night", nameof(LocationTable.Factory4Night))
+        ("factory4_night", "factory_night", nameof(LocationTable.Factory4Night)),
+        ("factory_event", "factory_event", nameof(LocationTable.FactoryEvent)),
+        ("icebreaker", "icebreaker", nameof(LocationTable.Icebreaker)),
+        ("terminal", "terminal", nameof(LocationTable.Terminal))
     ];
 
     [SptDataFact]
@@ -73,11 +78,11 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
         LootWeightCalculator weightCalc = new(catalogService);
 
         StringBuilder sb = new();
-        sb.AppendLine("# BOOBS v4.0.0 Empirical Balance Audit (Live SPT 4.1.6 SPT_Data)");
+        sb.AppendLine("# BOOBS v4.0.0 Empirical Balance Audit (Live SPT 5.0 SPT_Data)");
         sb.AppendLine();
 
         // ---------------------------------------------------------------------
-        // 1. VANILLA SPT 4.1.6 BASELINE & LOSSLESS MIXED-SPOT MODEL (ALL 13 MAPS)
+        // 1. VANILLA SPT 5.0 BASELINE & LOSSLESS MIXED-SPOT MODEL (ALL 18 MAPS)
         // ---------------------------------------------------------------------
         Dictionary<string, double> vanillaCaliberWeight = new(StringComparer.OrdinalIgnoreCase);
         double[] vanillaBoxPenBuckets = new double[5];
@@ -232,7 +237,7 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
             mapStats[slug] = (pureSpots, mixedSpots, blacklistedSpots, expVanilla, exp10, exp075, exp140, maxNonAmmoDrift);
         }
 
-        sb.AppendLine("## 1. Per-Map Active Spots & Lossless Expected Ammo-Box Draws (All 13 Maps)");
+        sb.AppendLine("## 1. Per-Map Active Spots & Lossless Expected Ammo-Box Draws (All 18 Maps)");
         sb.AppendLine("| Map | Pure Spots | Mixed Spots | Blacklisted | Vanilla Exp. | BOOBS 1.0x | BOOBS Hardcore 0.75x | BOOBS Abundant 1.4x |");
         sb.AppendLine("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
         foreach ((_, string slug, _) in PlayableMaps)
@@ -243,12 +248,20 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
                 $"| {slug} | {m.PureSpots} | {m.MixedSpots} | {m.BlacklistedSpots} | {m.VanillaBoxes:F1} | {m.Boobs10x:F1} | {m.Boobs075x:F1} | {m.Boobs140x:F1} |"));
         }
 
-        // Assert exact 1.0x parity with Vanilla expected ammo box draws (zero Labyrinth 19x / Ground Zero 2.7x inflation!)
-        // plus active-spot coverage and monotonic spawn-chance scaling (0.75x <= 1.0x <= 1.40x) across all 13 maps.
+        // Assert exact 1.0x parity with Vanilla expected ammo box draws
+        // plus active-spot coverage across all 17 ammo-bearing maps (icebreaker has 0 vanilla ammo-box spots in SPT 5.0)
+        // and monotonic spawn-chance scaling (0.75x <= 1.0x <= 1.40x) across all 18 maps.
         foreach ((_, string slug, _) in PlayableMaps)
         {
             var m = mapStats[slug];
-            Assert.True(m.PureSpots + m.MixedSpots > 0, $"Expected at least one active ammo-box spawnpoint on {slug}.");
+            if (string.Equals(slug, "icebreaker", StringComparison.Ordinal))
+            {
+                Assert.Equal(0, m.PureSpots + m.MixedSpots);
+            }
+            else
+            {
+                Assert.True(m.PureSpots + m.MixedSpots > 0, $"Expected at least one active ammo-box spawnpoint on {slug}.");
+            }
             Assert.Equal(m.VanillaBoxes, m.Boobs10x, precision: 6);
             Assert.True(
                 m.Boobs075x <= m.Boobs10x + 1e-9 && m.Boobs10x <= m.Boobs140x + 1e-9,
@@ -267,7 +280,7 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
         double vRoundSum = vanillaRoundPenBuckets.Sum();
         sb.AppendLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"| Vanilla SPT 4.1.6 (flat) | {Pct(vanillaBoxPenBuckets[0], vBoxSum)} | {Pct(vanillaBoxPenBuckets[1], vBoxSum)} | {Pct(vanillaBoxPenBuckets[2], vBoxSum)} | {Pct(vanillaBoxPenBuckets[3], vBoxSum)} | {Pct(vanillaBoxPenBuckets[4], vBoxSum)} | {Pct(vanillaBoxPenBuckets[3] + vanillaBoxPenBuckets[4], vBoxSum)} | {Pct(vanillaRoundPenBuckets[3] + vanillaRoundPenBuckets[4], vRoundSum)} | {(vBoxSum > 0 ? vRoundSum / vBoxSum : 0.0):F1} |"));
+            $"| Vanilla SPT 5.0 (flat) | {Pct(vanillaBoxPenBuckets[0], vBoxSum)} | {Pct(vanillaBoxPenBuckets[1], vBoxSum)} | {Pct(vanillaBoxPenBuckets[2], vBoxSum)} | {Pct(vanillaBoxPenBuckets[3], vBoxSum)} | {Pct(vanillaBoxPenBuckets[4], vBoxSum)} | {Pct(vanillaBoxPenBuckets[3] + vanillaBoxPenBuckets[4], vBoxSum)} | {Pct(vanillaRoundPenBuckets[3] + vanillaRoundPenBuckets[4], vRoundSum)} | {(vBoxSum > 0 ? vRoundSum / vBoxSum : 0.0):F1} |"));
 
         (string Label, PresetName Preset, int? Level)[] profiles =
         [
@@ -420,7 +433,7 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
     }
 
     [SptDataFact]
-    public void LiveSptData_DirectLooseLootTransformer_ZeroNonAmmoDriftAcrossAll13Maps()
+    public void LiveSptData_DirectLooseLootTransformer_ZeroNonAmmoDriftAcrossAll18Maps()
     {
         string sptDataRoot = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
@@ -468,7 +481,7 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
             }
         }
 
-        Assert.True(totalCheckedMixedSpots > 0, "Expected at least one mixed ammo/non-ammo spawnpoint across the 13 live maps.");
+        Assert.True(totalCheckedMixedSpots > 0, "Expected at least one mixed ammo/non-ammo spawnpoint across the 18 live maps.");
     }
 
     private static Dictionary<string, (double ExpectedNonAmmo, HashSet<string> NonAmmoKeys)> CaptureVanillaNonAmmoBySpot(
@@ -654,7 +667,9 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
         TestReflectionHelpers.SetInitProperty(locTable, nameof(LocationTable.RezervBase), reserve);
         TestReflectionHelpers.SetInitProperty(locTable, nameof(LocationTable.Labyrinth), labyrinth);
 
-        GlobalTable globalTable = jsonUtil.DeserializeFromFile<GlobalTable>(IoPath.Combine(sptDataRoot, "database", "globals.json"))!;
+        GlobalTable globalTable = SptDatabaseLoader.DeserializeGlobalTableForLoot(
+            jsonUtil,
+            IoPath.Combine(sptDataRoot, "database", "globals.json"));
         SeasonalEventConfig seasonalEventConfig = jsonUtil.DeserializeFromFile<SeasonalEventConfig>(IoPath.Combine(sptDataRoot, "configs", "seasonalevents.json"))!;
         seasonalEventConfig.EnableSeasonalEventDetection = false;
         seasonalEventConfig.Events = [];
@@ -669,12 +684,7 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
             typeof(ItemHelper),
             [TestLoggerProxy.CreateNoOp<ItemHelper>(), env.TemplateTable, randomUtil, hbHelper, env.ItemBaseClassService, itemFilterService, serverLoc, env.LocaleService, env.Cloner])!;
         PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
-        BotTable botTable = TestReflectionHelpers.CreateUninitialized<BotTable>();
-        TestReflectionHelpers.SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
-        SeasonalEventService seasonalEventService = new(
-            TestLoggerProxy.CreateNoOp<SeasonalEventService>(), env.LocaleTable, globalTable, botTable, locTable,
-            new TimeUtil(), null!, serverLoc, null!, TestReflectionHelpers.CreateUninitialized<HttpConfig>(), locationConfig,
-            TestReflectionHelpers.CreateUninitialized<QuestConfig>(), seasonalEventConfig, TestReflectionHelpers.CreateUninitialized<WeatherConfig>(), randomUtil);
+        SeasonalEventService seasonalEventService = SptDatabaseLoader.CreateTestSeasonalEventService(seasonalEventConfig);
         LocationLootGenerator lootGenerator = new(
             TestLoggerProxy.CreateNoOp<LocationLootGenerator>(), locTable, randomUtil, itemHelper, presetHelper,
             serverLoc, seasonalEventService, itemFilterService, locationConfig, seasonalEventConfig,
@@ -718,11 +728,11 @@ public sealed class BalanceSimulationTests(ITestOutputHelper output)
             Assert.All(pen40Rounds, static v => Assert.True(double.IsFinite(v) && v >= 0.0));
             Assert.All(specials, static v => Assert.True(double.IsFinite(v) && v >= 0.0));
 
-            sb.AppendLine(CultureInfo.InvariantCulture, $"| {slug} | Vanilla SPT 4.1.6 | {MeanSe(spots)} | {MeanSe(boxes)} | {MeanSe(pen40Boxes)} | {MeanSe(pen40Rounds)} | {MeanSe(specials)} |");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {slug} | Vanilla SPT 5.0 | {MeanSe(spots)} | {MeanSe(boxes)} | {MeanSe(pen40Boxes)} | {MeanSe(pen40Rounds)} | {MeanSe(specials)} |");
         }
 
         // 2. BOOBS Balanced at Level 1, 24, 42 (identical symmetric counters, including any untouched/blacklisted vanilla boxes).
-        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateNoOp<CustomAmmoBoxService>());
+        CustomAmmoBoxService boxService = new(catalogService, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateNoOp<CustomAmmoBoxService>());
         LootWeightCalculator weightCalc = new(catalogService);
         StubSessionLevelTracker levelTracker = new(1);
         LooseLootTransformer transformer = new(cfgProvider, weightCalc, levelTracker, env.TemplateTable, TestLoggerProxy.CreateNoOp<LooseLootTransformer>());

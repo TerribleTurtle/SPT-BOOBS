@@ -18,7 +18,7 @@ For larger balance or architecture changes, open an issue first so we can align 
 - `.NET 10` SDK
 - PowerShell 7 (`pwsh`) for `release.ps1`
 - Optional: Git (`v3.2.1` legacy baseline history tests skip on shallow clones or source archives)
-- Optional: a local SPT `4.1.x` installation (or `SPT_Data` assets directory) to run read-only live `SPT_Data` and balance simulation tests
+- Optional: a local SPT `5.0.x` installation (or `SPT_Data` assets directory) to run read-only live `SPT_Data` and balance simulation tests
 
 There is no root `.sln` file; pass target `.csproj` paths explicitly from the repository root.
 
@@ -36,7 +36,7 @@ Run unit, JSON Schema (including `config.schema.json` and `config.user.schema.js
 dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release
 ```
 
-Run the full test suite including read-only live SPT `4.1.x` `SPT_Data` parity, playable-ammo discovery, and preset balance checks:
+Run the full test suite including read-only live SPT `5.0.x` `SPT_Data` parity, playable-ammo discovery, and preset balance checks:
 
 ```powershell
 $env:SPT_DATA_PATH = "C:\Path\To\SPT\SPT_Runtime\SPT_Data"

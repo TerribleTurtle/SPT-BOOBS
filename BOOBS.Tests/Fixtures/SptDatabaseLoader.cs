@@ -1,9 +1,11 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using BOOBS.Core;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.Server.Core.Helpers.Items;
 using SPTarkov.Server.Core.Models.Common;
+using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Config;
@@ -133,21 +135,7 @@ public sealed class BoobsTestEnvironment
                 IsMagazineForStationaryWeapon = isStationaryMag,
                 Cartridges =
                 [
-                    new Slot
-                    {
-                        Name = "cartridges",
-                        MaxCount = 30,
-                        Properties = new SlotProperties
-                        {
-                            Filters =
-                            [
-                                new SlotFilter
-                                {
-                                    Filter = [.. allowedAmmoIds]
-                                }
-                            ]
-                        }
-                    }
+                    SptDatabaseLoader.CreateSlot("cartridges", allowedAmmoIds, parent: id.ToString(), maxCount: 30)
                 ]
             }
         };
@@ -172,14 +160,7 @@ public sealed class BoobsTestEnvironment
             HashSet<MongoId> chamberSet = [.. chamberAmmoIds];
             if (chamberSet.Count > 0)
             {
-                chambers.Add(new Slot
-                {
-                    Name = "patron_in_weapon",
-                    Properties = new SlotProperties
-                    {
-                        Filters = [new SlotFilter { Filter = chamberSet }]
-                    }
-                });
+                chambers.Add(SptDatabaseLoader.CreateSlot("patron_in_weapon", chamberSet, parent: id.ToString()));
             }
         }
 
@@ -189,14 +170,7 @@ public sealed class BoobsTestEnvironment
             HashSet<MongoId> magSet = [.. compatibleMagazineIds];
             if (magSet.Count > 0)
             {
-                slots.Add(new Slot
-                {
-                    Name = "mod_magazine",
-                    Properties = new SlotProperties
-                    {
-                        Filters = [new SlotFilter { Filter = magSet }]
-                    }
-                });
+                slots.Add(SptDatabaseLoader.CreateSlot("mod_magazine", magSet, parent: id.ToString()));
             }
         }
 
@@ -244,6 +218,9 @@ public sealed class BoobsTestEnvironment
                 Width = width,
                 Height = height,
                 CanSellOnRagfair = true,
+                ExaminedByDefault = true,
+                Unlootable = false,
+                QuestItem = false,
                 Prefab = new Prefab
                 {
                     Path = bundlePath,
@@ -753,4 +730,123 @@ public static class SptDatabaseLoader
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public static JsonUtil CreateSptJsonUtil() => SharedSptJsonUtil.Value;
+
+    public static Slot CreateSlot(
+        string name,
+        IEnumerable<MongoId> filterIds,
+        string? parent = null,
+        double? maxCount = null) =>
+        new()
+        {
+            Id = new MongoId().ToString(),
+            Name = name,
+            Parent = parent ?? new MongoId().ToString(),
+            MaxCount = maxCount,
+            Properties = new SlotProperties
+            {
+                Filters =
+                [
+                    new SlotFilter
+                    {
+                        Filter = [.. filterIds]
+                    }
+                ]
+            }
+        };
+
+    public static TemplateItem CreateTemplateItem(
+        MongoId id,
+        MongoId parent = default,
+        string type = "Item",
+        string? name = null,
+        TemplateItemProperties? properties = null) =>
+        new()
+        {
+            Id = id,
+            Name = name ?? id.ToString(),
+            Parent = parent,
+            Type = type,
+            Properties = properties ?? new TemplateItemProperties()
+        };
+
+    public static SpawnpointTemplate CreateSpawnpointTemplate(
+        string id,
+        string? root,
+        IEnumerable<SptLootItem> items,
+        bool isAlwaysSpawn = false,
+        bool isContainer = false,
+        bool isGroupPosition = false) =>
+        new()
+        {
+            Id = id,
+            IsContainer = isContainer,
+            UseGravity = false,
+            RandomRotation = false,
+            Position = default,
+            Rotation = default,
+            IsAlwaysSpawn = isAlwaysSpawn,
+            IsGroupPosition = isGroupPosition,
+            GroupPositions = [],
+            Root = root,
+            Items = items
+        };
+
+    public static LocationBase CreateLocationBase(string id)
+    {
+        LocationBase locBase = TestReflectionHelpers.CreateUninitialized<LocationBase>();
+        locBase.Id = id;
+        return locBase;
+    }
+
+    public static GlobalTable DeserializeGlobalTableForLoot(JsonUtil jsonUtil, string globalsPath)
+    {
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(globalsPath));
+        GlobalTable gt = TestReflectionHelpers.CreateUninitialized<GlobalTable>();
+        if (doc.RootElement.TryGetProperty("ItemPresets", out JsonElement presetsEl))
+        {
+            Dictionary<MongoId, Preset> presets = jsonUtil.Deserialize<Dictionary<MongoId, Preset>>(presetsEl.GetRawText()) ?? [];
+            TestReflectionHelpers.SetInitProperty(gt, nameof(GlobalTable.ItemPresets), presets);
+        }
+
+        PropertyInfo cfgProp = typeof(GlobalTable).GetProperty(nameof(GlobalTable.Configuration))!;
+        object cfgObj = RuntimeHelpers.GetUninitializedObject(cfgProp.PropertyType);
+        PropertyInfo? eventTypeProp = cfgProp.PropertyType.GetProperty("EventType");
+        if (eventTypeProp != null)
+        {
+            object? emptyEvents = Activator.CreateInstance(eventTypeProp.PropertyType);
+            eventTypeProp.SetValue(cfgObj, emptyEvents);
+        }
+
+        cfgProp.SetValue(gt, cfgObj);
+        return gt;
+    }
+
+    public static SeasonalEventService CreateTestSeasonalEventService(SeasonalEventConfig? seasonalConfig = null)
+    {
+        ConstructorInfo ctor = typeof(SeasonalEventService).GetConstructors()[0];
+        ParameterInfo[] parameters = ctor.GetParameters();
+        object?[] args = new object?[parameters.Length];
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            Type pType = parameters[i].ParameterType;
+            if (pType == typeof(ISptLogger<SeasonalEventService>))
+            {
+                args[i] = TestLoggerProxy.CreateNoOp<SeasonalEventService>();
+            }
+            else if (pType == typeof(SeasonalEventConfig) && seasonalConfig != null)
+            {
+                args[i] = seasonalConfig;
+            }
+            else if (pType == typeof(TimeUtil))
+            {
+                args[i] = new TimeUtil();
+            }
+            else if (pType.IsGenericType && pType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            {
+                args[i] = Array.CreateInstance(pType.GetGenericArguments()[0], 0);
+            }
+        }
+
+        return (SeasonalEventService)ctor.Invoke(args);
+    }
 }

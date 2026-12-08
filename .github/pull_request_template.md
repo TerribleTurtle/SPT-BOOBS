@@ -10,7 +10,7 @@
 
 ## Testing
 
-<!-- List what you ran (dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release, .\release.ps1 -PackageOnly, live SPT 4.1.x solo or FIKA check) and any mod compatibility notes. -->
+<!-- List what you ran (dotnet test .\BOOBS.Tests\BOOBS.Tests.csproj -c Release, .\release.ps1 -PackageOnly, live SPT 5.0.x solo or FIKA check) and any mod compatibility notes. -->
 
 <details>
 <summary>Before / after trace (optional)</summary>

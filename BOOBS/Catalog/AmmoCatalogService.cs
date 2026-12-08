@@ -56,8 +56,8 @@ public interface IAmmoCatalogService
 }
 
 /// <summary>
-/// Consolidates the 173 curated Classic ammo boxes and 31 curated loose items with
-/// playable EFT 4.1+ / modded auto-discovery, delta catch-up before <c>SaveCallbacks</c>,
+/// Consolidates the 186 curated ammo boxes and 32 curated loose items with
+/// playable SPT 5.0+ / modded auto-discovery, delta catch-up before <c>SaveCallbacks</c>,
 /// and post-load stat tier refreshes.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
@@ -1287,24 +1287,40 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
         PassesStaticAutoAmmoChecks(id, tpl, handbookPrices)
         && (standardGunAmmo.Contains(id) || launcherAmmo.Contains(id));
 
-    private static bool IsAutoEligibleThrowWeap(
+    internal static bool IsAutoEligibleThrowWeap(
         MongoId id,
         TemplateItem tpl,
         Dictionary<MongoId, double> handbookPrices)
     {
+        ArgumentNullException.ThrowIfNull(tpl);
+        ArgumentNullException.ThrowIfNull(handbookPrices);
+
         TemplateItemProperties? props = tpl.Properties;
         if (props?.Unlootable == true || props?.QuestItem == true)
         {
             return false;
         }
 
-        string name = tpl.Name ?? string.Empty;
-        if (name.EndsWith("_event", StringComparison.OrdinalIgnoreCase))
+        ReadOnlySpan<char> name = (tpl.Name ?? string.Empty).AsSpan().Trim();
+        if (name.EndsWith("_event", StringComparison.OrdinalIgnoreCase)
+            || EndsWithHalloweenEventSuffix(name))
         {
             return false;
         }
 
         return handbookPrices.TryGetValue(id, out double price) && price > 0.0;
+    }
+
+    private static bool EndsWithHalloweenEventSuffix(ReadOnlySpan<char> name)
+    {
+        int digitStart = name.Length;
+        while (digitStart > 0 && char.IsAsciiDigit(name[digitStart - 1]))
+        {
+            digitStart--;
+        }
+
+        return digitStart < name.Length
+            && name[..digitStart].EndsWith("_hell", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsAutoEligibleHandheldFlare(

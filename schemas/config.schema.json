@@ -60,7 +60,7 @@
     "enableAutoDiscovery": {
       "type": "boolean",
       "default": true,
-      "description": "Automatically discover new playable EFT 4.1+ and third-party modded rounds, grenades, UGL shells, and flares at startup."
+      "description": "Automatically discover new playable SPT 5.0+ and third-party modded rounds, grenades, UGL shells, and flares at startup."
     },
     "debugLogs": {
       "type": "boolean",
@@ -89,11 +89,11 @@
         "null"
       ],
       "default": {},
-      "description": "Case-insensitive per-map spawn probability multipliers ('factory' covers both day and night Factory unless overridden by 'factory_day'/'factory_night'; set a key to null in config.user.jsonc to clear).",
+      "description": "Case-insensitive per-map spawn probability multipliers ('factory' covers factory_day, factory_night, and factory_event unless overridden specifically; 'laboratory'/'labs' is also inherited by laboratory_dark and laboratory_event; set a key to null in config.user.jsonc to clear).",
       "properties": {
         "factory": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
-          "description": "Overarching Factory multiplier covering both factory_day and factory_night unless overridden specifically (null clears in config.user.jsonc)."
+          "description": "Overarching Factory multiplier covering factory_day, factory_night, and factory_event unless overridden specifically (null clears in config.user.jsonc)."
         },
         "customs": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
@@ -107,6 +107,10 @@
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Nighttime Factory (factory4_night) spawn probability multiplier (overrides overarching 'factory' when set)."
         },
+        "factory_event": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "Factory event variant (factory_event) spawn probability multiplier (overrides overarching 'factory' when set)."
+        },
         "ground_zero": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Ground Zero levels 1-20 (sandbox) spawn probability multiplier."
@@ -115,17 +119,29 @@
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Ground Zero level 21+ (sandbox_high) spawn probability multiplier."
         },
+        "icebreaker": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "Icebreaker (Boreas) spawn probability multiplier."
+        },
         "interchange": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Interchange spawn probability multiplier."
         },
         "laboratory": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
-          "description": "The Lab (laboratory; alias 'labs') spawn probability multiplier."
+          "description": "The Lab (laboratory; alias 'labs') spawn probability multiplier (also inherited by laboratory_dark and laboratory_event unless overridden specifically)."
         },
         "labs": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
-          "description": "Alias for 'laboratory' (The Lab) spawn probability multiplier."
+          "description": "Alias for 'laboratory' (The Lab) spawn probability multiplier (also inherited by laboratory_dark and laboratory_event unless overridden specifically)."
+        },
+        "laboratory_dark": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "The Lab dark variant (laboratory_dark) spawn probability multiplier (overrides inherited 'laboratory'/'labs' when set)."
+        },
+        "laboratory_event": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "The Lab event variant (laboratory_event) spawn probability multiplier (overrides inherited 'laboratory'/'labs' when set)."
         },
         "labyrinth": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
@@ -146,6 +162,10 @@
         "streets": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "Streets of Tarkov (tarkovstreets) spawn probability multiplier."
+        },
+        "terminal": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "Terminal spawn probability multiplier."
         },
         "woods": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
@@ -245,6 +265,10 @@
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "9x39mm caliber multiplier."
         },
+        "9_3x64": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "9.3x64mm Brenneke (7N33) caliber multiplier."
+        },
         "357": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".357 Magnum (9x33mmR) caliber multiplier."
@@ -269,9 +293,17 @@
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": "5.56x45mm NATO caliber multiplier."
         },
+        "5_8x42": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": "5.8x42mm DBP caliber multiplier."
+        },
         "300blk": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
           "description": ".300 Blackout (7.62x35mm) caliber multiplier."
+        },
+        "308me": {
+          "$ref": "#/$defs/nullableNonNegativeNumber",
+          "description": ".308 Marlin Express (7.84x49mm) caliber multiplier."
         },
         "338lapua": {
           "$ref": "#/$defs/nullableNonNegativeNumber",
@@ -647,6 +679,10 @@
               "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "9x39mm base caliber weight (Balanced default: 0.65)."
             },
+            "9_3x64": {
+              "$ref": "#/$defs/nullableNonNegativeNumber",
+              "description": "9.3x64mm Brenneke (7N33) base caliber weight (Balanced default: 0.35)."
+            },
             "357": {
               "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".357 Magnum (9x33mmR) base caliber weight (Balanced default: 0.45)."
@@ -671,9 +707,17 @@
               "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": "5.56x45mm NATO base caliber weight (Balanced default: 1.0)."
             },
+            "5_8x42": {
+              "$ref": "#/$defs/nullableNonNegativeNumber",
+              "description": "5.8x42mm DBP base caliber weight (Balanced default: 0.55)."
+            },
             "300blk": {
               "$ref": "#/$defs/nullableNonNegativeNumber",
               "description": ".300 Blackout (7.62x35mm) base caliber weight (Balanced default: 0.70)."
+            },
+            "308me": {
+              "$ref": "#/$defs/nullableNonNegativeNumber",
+              "description": ".308 Marlin Express (7.84x49mm) base caliber weight (Balanced default: 0.40)."
             },
             "338lapua": {
               "$ref": "#/$defs/nullableNonNegativeNumber",

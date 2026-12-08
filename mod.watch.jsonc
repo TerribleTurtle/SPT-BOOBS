@@ -1,8 +1,8 @@
 {
-  "$schema": "https://raw.githubusercontent.com/TerribleTurtle/spt-data-diff/main/schemas/watch-profile.v1.schema.json",
-  "schemaVersion": 1,
+  "$schema": "https://raw.githubusercontent.com/TerribleTurtle/spt-data-diff/main/schemas/watch-profile.v2.schema.json",
+  "schemaVersion": 2,
   // Mod source directories scanned for 24-hex item ID (MongoID) references (resolved from this file's folder).
-  // Omitting "excludeDirs" keeps the defaults: .*, bin, obj, dist, node_modules, schemas, tools, tests, *Tests*.
+  // Omitting "excludeDirs" keeps the defaults: .*, bin, obj, dist, build, out, artifacts, node_modules, schemas, tools, tests, *Tests*.
   "scanDirs": ["."],
   // Monitor Ammo, AmmoBox, ThrowWeap, and GrenadeLauncher subtrees for new rounds, vanilla ammo packs, thrown ordnance/UGL/signal cartridges, and handheld RSP-30/ROP-30 signal flares.
   "watchedParents": [
@@ -12,7 +12,7 @@
     "GrenadeLauncher"
   ],
   "watchedIds": [],
-  // Curated BOOBS box 24-hex item IDs (MongoIDs) defined in data/ammo_catalog.jsonc (173 save-safe IDs).
+  // Curated BOOBS box 24-hex item IDs (MongoIDs) defined in data/ammo_catalog.jsonc (186 save-safe IDs).
   "ignoredIds": [
     "6761ec4be75d0da748000001",
     "6761ec4be75d0da748000002",
@@ -186,7 +186,20 @@
     "694626392184ea851ff16c50",
     "6946263c742dc9efbe2cbc73",
     "69462640cec431c8446c08e9",
-    "694626467539394f35062421"
+    "694626467539394f35062421",
+    "fd08a1471f04b33f9771b50b",
+    "138fc17629b081d048001e7f",
+    "9d75f8a5fe9bc5c65b75ee32",
+    "8152652c5b8cef0c8d7cd0ce",
+    "d11a736abdb1c7b211569c8a",
+    "5c8fda04b3a266810024b697",
+    "bd1437896dd3f85774d2fe07",
+    "3f4af479b27afd7330c1fe0b",
+    "efdb3804d0f7125772f65a44",
+    "bdbfced96bafce8cd2cd1f6e",
+    "46f938a3de6f6d47c098a5ae",
+    "d1a487f9a2a03837d915d2c9",
+    "b1b2c8fc828a5feedeef704d"
   ],
   "watchedProps": [
     "Caliber",
