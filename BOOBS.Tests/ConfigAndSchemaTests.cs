@@ -347,12 +347,12 @@ public sealed partial class ConfigAndSchemaTests
     {
         Assert.Equal(499_950, BoobsConstants.EarlyLoadPriority);
         Assert.Equal(599_990, BoobsConstants.PreSaveCatchupPriority);
-        Assert.Equal(1_000_000, BoobsConstants.LateLoadPriority);
+        Assert.Equal(1_100_000, BoobsConstants.LateLoadPriority);
         Assert.Equal(0, BoobsConstants.SessionRouterPriority);
         Assert.Equal("com.jehree.boobs:ammobox:v1:", BoobsConstants.DeterministicIdNamespace);
         Assert.Equal(OnLoadOrder.HandbookCallbacks - 50, BoobsConstants.EarlyLoadPriority);
         Assert.Equal(OnLoadOrder.SaveCallbacks - 10, BoobsConstants.PreSaveCatchupPriority);
-        Assert.Equal(OnLoadOrder.PostLoad, BoobsConstants.LateLoadPriority);
+        Assert.Equal(OnLoadOrder.PostLoad + 100_000, BoobsConstants.LateLoadPriority);
 
         string embeddedConfig = ConfigLoader.ReadEmbeddedDefaultConfig();
         string repoConfig = File.ReadAllText(Path.Combine(RepoRoot, "config.jsonc"), Encoding.UTF8);
