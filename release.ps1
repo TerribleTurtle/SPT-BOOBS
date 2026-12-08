@@ -423,6 +423,7 @@ if (-not $PackageOnly) {
         throw "Failed to resolve fetched origin/main commit SHA."
     }
 
+    $isPrerelease = $version.Contains("-")
     $headMatchesRemote = ($localHead -eq $originMain)
     if (-not $headMatchesRemote) {
         $prevFetchEap = $ErrorActionPreference
@@ -437,21 +438,26 @@ if (-not $PackageOnly) {
         if ($tagFetchExit -eq 0) {
             $originTagCommit = (& git @("-C", $repoRoot, "rev-parse", "FETCH_HEAD^{commit}")).Trim()
             if ($LASTEXITCODE -eq 0 -and $originTagCommit -eq $localHead) {
-                $prevAncEap = $ErrorActionPreference
-                $ErrorActionPreference = "Continue"
-                try {
-                    & git @("-C", $repoRoot, "merge-base", "--is-ancestor", $localHead, $originMain) *> $null
-                    $isOnMainExit = $LASTEXITCODE
-                } finally {
-                    $ErrorActionPreference = $prevAncEap
-                }
+                if ($isPrerelease) {
+                    Write-Host "Verified local HEAD ($localHead) matches pushed prerelease tag 'refs/tags/$releaseTag'."
+                    $headMatchesRemote = $true
+                } else {
+                    $prevAncEap = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
+                    try {
+                        & git @("-C", $repoRoot, "merge-base", "--is-ancestor", $localHead, $originMain) *> $null
+                        $isOnMainExit = $LASTEXITCODE
+                    } finally {
+                        $ErrorActionPreference = $prevAncEap
+                    }
 
-                if ($isOnMainExit -ne 0) {
-                    throw "Refusing to publish GitHub Release: pushed tag 'refs/tags/$releaseTag' ($localHead) is not an ancestor of origin/main ($originMain). Merge your PR to main first, then tag a commit on main."
-                }
+                    if ($isOnMainExit -ne 0) {
+                        throw "Refusing to publish GitHub Release: pushed tag 'refs/tags/$releaseTag' ($localHead) is not an ancestor of origin/main ($originMain). Merge your PR to main first, then tag a commit on main."
+                    }
 
-                Write-Host "Verified local HEAD ($localHead) matches pushed remote tag 'refs/tags/$releaseTag' on origin/main."
-                $headMatchesRemote = $true
+                    Write-Host "Verified local HEAD ($localHead) matches pushed remote tag 'refs/tags/$releaseTag' on origin/main."
+                    $headMatchesRemote = $true
+                }
             }
         }
     }
@@ -735,8 +741,12 @@ try {
             }
         }
     } else {
-        Write-Host "Creating new GitHub Release '$releaseTag' (target commit $localHead)..."
-        & gh @("release", "create", $releaseTag, $resolvedZipPath, "--repo", $repoSlug, "--title", $releaseTag, "--target", $localHead, "--notes-file", $notesFile)
+        $createArgs = @("release", "create", $releaseTag, $resolvedZipPath, "--repo", $repoSlug, "--title", $releaseTag, "--target", $localHead, "--notes-file", $notesFile)
+        if ($version.Contains("-")) {
+            $createArgs += "--prerelease"
+        }
+        Write-Host "Creating new GitHub Release '$releaseTag' (target commit $localHead, prerelease=$($version.Contains('-')))..."
+        & gh $createArgs
         if ($LASTEXITCODE -ne 0) {
             throw "gh release create failed with exit code $LASTEXITCODE"
         }

@@ -15,7 +15,7 @@ SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip`
 ### Added
 - Five balance presets: `Balanced` (default), `Classic` (Jehree's v3.2.1 static weights, with optional level scaling via `"enableLevelScaling": true`), `Hardcore`, `Abundant`, and `Custom`.
 - Solo and FIKA co-op level progression that ramps AP ammo and high-tier ordnance across a wipe while ignoring FIKA Headless host profiles.
-- Automatic discovery for new vanilla and modded playable ammo, shotgun shells, grenades, 40mm UGL shells, and signal flares with stable save-safe item IDs and stat-based rarity tiers, while skipping shrapnel, mounted weapons, airsoft BBs, and unfireable items.
+- Automatic discovery for new vanilla and modded playable ammo, shotgun shells, grenades, 40mm UGL shells, and signal flares (including `WTT-CommonLib` deferred `PostLoad` caliber wiring) with stable save-safe item IDs and stat-based rarity tiers, while skipping shrapnel, mounted weapons, airsoft BBs, and unfireable items.
 - Localized custom box names across all SPT client languages (`{bullet} ammo pack ({count} pcs)` in English, `{bullet} ({count})` in other languages) plus clear short caliber labels (such as `.50 AE` vs `.50 BMG` and `12/70`).
 - Auto-generated `config.user.jsonc` starter file on first start (never overwritten by updates), per-map/caliber/item overrides (`mapMultipliers`, `caliberMultipliers`, `itemMultipliers`, `excludedItems`, `includedItems`), overarching `"factory"` map support, and a startup notice if a legacy v3.2.1 `config.json` is still present.
 - Per-field config salvage with `"did you mean"` hints in the server console, line/column JSON parse errors, and a single-line `Ready` boot banner reporting active counts and non-default overrides.
@@ -23,7 +23,7 @@ SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip`
 
 ### Changed
 - Inherit matching vanilla ammo pack 3D models, icons, and grid dimensions for curated boxes (avoiding stretched icons while keeping custom capacities and leaving vanilla templates untouched).
-- Re-tier ammo automatically on startup when a ballistics or realism mod changes bullet stats (disabled on `Classic` so static weights stay untouched).
+- Re-tier ammo automatically at `PostLoad + 100,000` (`1,100,000`) when a ballistics or realism mod (such as `P.L.A.T.E.`) changes bullet stats (disabled on `Classic` so static weights stay untouched).
 - Keep all 173 curated v3.2.1 box IDs and register custom box templates for all playable ammo even when `enabled` or `enableAutoDiscovery` is `false`, so disabling BOOBS mid-wipe won't break stash saves.
 - Exclude custom boxes from the Flea Market while letting traders buy them and keeping unpacked rounds tradeable.
 - Preserve 100% of non-ammo loot share on mixed spawnpoints so maps like Labyrinth and Ground Zero don't suffer box inflation.

@@ -1938,7 +1938,7 @@ public sealed class CatalogAndBoxGenerationTests
             new Slot { Properties = new SlotProperties { Filters = [new SlotFilter { Filter = [wttFrag12Id] }] } }
         ];
 
-        // PostLoad+10 (1,000,010): RefreshStatsAtPostLoad promotes newly wired bullets into active pool.
+        // PostLoad+100,000 (1,100,000): RefreshStatsAtPostLoad promotes newly wired bullets into active pool.
         int retiered = catalog.RefreshStatsAtPostLoad();
         Assert.Equal(0, retiered);
         Assert.Equal(2, catalog.PostLoadPromotedCount);

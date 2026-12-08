@@ -154,10 +154,11 @@ public sealed class BoobsPreSavePlugin : IOnLoad
 }
 
 /// <summary>
-/// Late post-load phase (<c>1,000,000</c> = <see cref="OnLoadOrder.PostLoad"/>):
-/// refreshes auto-discovered and modified curated bullet tiers after late rebalance mods, attaches
-/// <see cref="ILooseLootTransformer"/> across all loaded locations, logs config override diagnostics,
-/// and prints a single readiness line. Skipped when <c>enabled: false</c>.
+/// Late post-load phase (<c>1,100,000</c> = <see cref="OnLoadOrder.PostLoad"/> + <c>100,000</c>):
+/// promotes deferred modded ammo wired at <c>PostLoad</c>, refreshes auto-discovered and modified
+/// curated bullet tiers after late ballistics overhauls, attaches <see cref="ILooseLootTransformer"/>
+/// across all loaded locations, logs config override diagnostics, and prints a single readiness line.
+/// Skipped when <c>enabled: false</c>.
 /// </summary>
 [Injectable(TypePriority = BoobsConstants.LateLoadPriority)]
 public sealed class BoobsLatePlugin : IOnLoad
