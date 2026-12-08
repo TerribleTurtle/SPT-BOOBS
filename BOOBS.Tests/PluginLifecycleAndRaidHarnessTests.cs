@@ -203,7 +203,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.True(env.TemplateTable.Items.ContainsKey(moddedBox.BoxMongoId));
         Assert.Contains(preSaveLogs.Infos, static m => m.Contains("1 late modded box", StringComparison.Ordinal));
 
-        // 3. PostLoad (1,000,000): skips completely so LooseLoot is untouched and zero Ready log emitted.
+        // 3. PostLoad + 100,000 (1,100,000): skips completely so LooseLoot is untouched and zero Ready log emitted.
         await late.OnLoadAsync(CancellationToken.None);
         LooseLoot? readBack = locationTable.Bigmap!.LooseLoot!.Value;
         Assert.Same(originalLoose, readBack);
@@ -322,7 +322,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Contains(preSaveLogs.Infos, static m => m.Contains("1 late modded box", StringComparison.Ordinal));
         Assert.Empty(preSaveLogs.Errors);
 
-        // Phase 3: Late rebalance mod raises pen to 55 before PostLoad (1,000,000)
+        // Phase 3: Late rebalance mod raises pen to 55 before PostLoad + 100,000 (1,100,000)
         env.TemplateTable.Items[lateBulletId].Properties!.PenetrationPower = 55;
         await late.OnLoadAsync(CancellationToken.None);
 
@@ -915,7 +915,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Contains(lateBoxId, boxService.RegisteredBoxIds);
         Assert.True(env.TemplateTable.Items.ContainsKey(lateBoxId));
 
-        // Phase 3 (1,000,000): LooseLoot pool MUST NOT spawn either uncurated modded box!
+        // Phase 3 (1,100,000): LooseLoot pool MUST NOT spawn either uncurated modded box!
         await late.OnLoadAsync(CancellationToken.None);
         LooseLoot transformed = locationTable.Bigmap!.LooseLoot!.Value!;
         Spawnpoint spot = Assert.Single(transformed.Spawnpoints!);

@@ -1,7 +1,7 @@
 # BOOBS (Balanced Overhaul Of Bullet Spawns)
 
 > [!NOTE]
-> Built on **Jehree's** original [BOOBS](https://github.com/Jehree/BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, curated ammo box catalog, and `Classic` preset weights goes to Jehree; this SPT 4.1 (`.NET 10`) port is maintained by **TerribleTurtle**.
+> Built on **Jehree's** original [BOOBS](https://github.com/Jehree/SPT-BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, curated ammo box catalog, and `Classic` preset weights goes to Jehree; this SPT 4.1 (`.NET 10`) port is maintained by **TerribleTurtle**.
 
 BOOBS overhauls world loose-loot ammo spawns in SPT 4.1.x. Instead of seeing the same handful of vanilla packs every raid, ammo box spots draw from balanced custom boxes across every playable caliber, plus grenades, 40mm UGL shells, and signal flares. Static containers, bot loadouts, traders, quests, and hideout crafts stay untouched.
 
@@ -76,8 +76,8 @@ Updates overwrite `config.jsonc`. On first start, BOOBS generates a commented `c
 ## Mod compatibility
 
 - **Loot and Flea mods:** Tested alongside `SVM`, `Lots of Loot Redux`, `Custom Loot Pool`, `Ultimate Loot Editor`, and `Live Flea Prices`.
-- **Custom weapons, traders, and maps:** Picks up playable ammo and ordnance from packs like `WTT-CommonLib` and `Lotus`, and runs cleanly with `SPT-MapVariants`.
-- **AI and ballistics mods:** Tested with `SAIN`, `QuestingBots`, `LootingBots`, `MoreBotsAPI`, `ProgressiveBotSystem`, and `HardcoreLoot`. If a realism or ballistics mod changes bullet stats, BOOBS re-tiers affected rounds automatically (except on `Classic`, which keeps Jehree's static tiers).
+- **Custom weapons, ammo, ordnance, and maps:** Picks up playable ammo and ordnance from packs like `WTT-CommonLib`, `Lots of Ammo`, `Make Shotguns Great Again`, `WTT-Legends`, `9x39 Pack`, `CSGas`, `AmmoStats`, and `Lotus` (including rounds whose weapon filters are wired at `PostLoad`), and runs cleanly with `SPT-MapVariants`.
+- **AI and ballistics mods:** Tested with `SAIN`, `QuestingBots`, `LootingBots`, `MoreBotsAPI`, `ProgressiveBotSystem`, `HardcoreLoot`, and `P.L.A.T.E.`. If a realism or ballistics mod changes bullet stats, BOOBS re-tiers affected rounds automatically (except on `Classic`, which keeps Jehree's static tiers).
 - **FIKA Co-op (`2.4.x`):** Scales loot to your active human PMC squad average and ignores Headless host profiles.
 - **Disabling mid-wipe:** Set `"enabled": false` to stop all loot changes (or `"enableAutoDiscovery": false` to stop spawning uncurated modded ammo) while keeping existing stash boxes working.
 
@@ -86,7 +86,7 @@ Updates overwrite `config.jsonc`. On first start, BOOBS generates a commented `c
 
 - **FIKA Raid 1 vs. map transits:** On P2P-hosted FIKA sessions, Raid 1 scales to the host's PMC level because FIKA generates initial map loot when the lobby is created before guests join. Subsequent map transits average the full joined human squad. Headless-hosted Raid 1 falls back to logged-in human sessions rather than the level-1 Headless profile.
 - **Loose containers:** BOOBS only edits world loose-loot spawnpoints. Mods that populate loose backpacks or ammo cases from the global item database (such as `Lots of Loot Redux`) can still roll filled BOOBS boxes naturally while custom boxes remain excluded from the Flea Market.
-- **Late modded ammo and ballistics:** BOOBS runs a second discovery pass right before profile load so late-loading weapon and trader mods are caught before saves lock, and refreshes stat tiers at `PostLoad` after ballistics mods finish editing ammo stats.
+- **Late modded ammo and ballistics:** BOOBS runs a second discovery pass right before profile load (pre-registering dormant save-safe box templates for priced modded ammo), then promotes weapon-wired rounds and refreshes stat tiers at `PostLoad + 100,000` (`1,100,000`) after frameworks like `WTT-CommonLib` and ballistics overhauls like `P.L.A.T.E.` finish editing filters and bullet stats. Rounds with no compatible gun installed stay dormant and never spawn.
 
 </details>
 

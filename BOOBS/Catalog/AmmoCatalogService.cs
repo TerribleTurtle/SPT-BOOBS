@@ -471,7 +471,7 @@ public sealed class AmmoCatalogService : IAmmoCatalogService
             HashSet<MongoId> rejectedAmmoIds = [.. _snapshot.RejectedAmmoIds];
             HashSet<MongoId> newlyPromotedBulletIds = [];
 
-            // 1. Re-scan weapon & magazine filters at PostLoad+10 to catch deferred caliber patching
+            // 1. Re-scan weapon & magazine filters at PostLoad+100,000 to catch deferred caliber patching
             //    (e.g. WTT-ServerCommonLib's addCaliberToAllCloneLocations which runs at PostLoad = 1,000,000).
             bool hasLooseRejectedCandidates = false;
             foreach (MongoId rejectedId in rejectedAmmoIds)
