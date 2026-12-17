@@ -2,6 +2,14 @@
 
 Built on Jehree's original BOOBS (`v3.2.1` for SPT 4.0).
 
+## [5.0.0-pre.2]
+
+Bleeding-edge pre-release for SPT `5.0.x` (`.NET 10`, built against `5.0.0-pre.202612152000`), server-only (FIKA host only). For stable SPT `4.1.x`, use `v4.0.0`. Extract `BOOBS-5.0.0-pre.2.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.
+
+### Changed
+- Update SPT 5.0 server package target from `5.0.0-pre.202612031808` to `5.0.0-pre.202612152000` (verified against `5.0.0-BEM-20261215` / EFT `1.3.5.1.48982`).
+- Re-baseline live 18-map loose-loot invariants for upstream's December 15 loose-loot dump updates (35,610 total spawnpoints, 9,731 active ammo-box spots, 22 blacklisted spots across Customs, Streets, and Woods, 49 loose-round-only spots, and 1,874 spared weapon/magazine child-ammo spots) and verify verbatim `Template.Root` preservation on untouched upstream spawnpoints across multi-raid idempotence tests.
+
 ## [5.0.0-pre.1]
 
 Bleeding-edge pre-release for SPT `5.0.x` (`.NET 10`), server-only (FIKA host only). For stable SPT `4.1.x`, use `v4.0.0`. Extract `BOOBS-5.0.0-pre.1.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.

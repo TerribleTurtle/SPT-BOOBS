@@ -17,7 +17,7 @@ public static class BoobsConstants
     public const string ModGuid = "com.jehree.boobs";
     public const string ModName = "BOOBS";
     public const string ModAuthor = "Jehree";
-    public const string ModVersion = "5.0.0-pre.1";
+    public const string ModVersion = "5.0.0-pre.2";
     public const string SptVersionRange = "~5.0.0";
     public const string ModLicense = "MIT";
     public const string ModUrl = "https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs";

@@ -795,17 +795,17 @@ public sealed class LooseLootTransformerTests
             Assert.Same(mapLoose.SpawnpointsForced, transformedDefault.SpawnpointsForced);
         }
 
-        // Exact live SPT 5.0 invariants across all 18 playable maps
-        Assert.Equal(35_255, totalSpawnpoints);
-        Assert.Equal(9_711, totalActiveAmmoBoxSpots);
-        Assert.Equal(21, totalBlacklistedAmmoBoxSpots);
-        Assert.Equal(9_732, totalActiveAmmoBoxSpots + totalBlacklistedAmmoBoxSpots);
+        // Exact live SPT 5.0 (5.0.0-BEM-20261215) invariants across all 18 playable maps
+        Assert.Equal(35_610, totalSpawnpoints);
+        Assert.Equal(9_731, totalActiveAmmoBoxSpots);
+        Assert.Equal(22, totalBlacklistedAmmoBoxSpots);
+        Assert.Equal(9_753, totalActiveAmmoBoxSpots + totalBlacklistedAmmoBoxSpots);
         Assert.Equal(49, totalRootLooseRoundOnlySpots);
-        Assert.Equal(1_845, totalWeaponMagChildAmmoSpots);
+        Assert.Equal(1_874, totalWeaponMagChildAmmoSpots);
         Assert.Equal(3, blacklistedByMap.Count);
         Assert.Equal(2, blacklistedByMap["bigmap"]);
         Assert.Equal(15, blacklistedByMap["tarkovstreets"]);
-        Assert.Equal(4, blacklistedByMap["woods"]);
+        Assert.Equal(5, blacklistedByMap["woods"]);
 
         // 3-raid idempotence with simulated in-place Template.Root & Template.Items mutation on live Customs & Streets
         AssertThreeRaidIdempotenceOnLiveMap(transformer, "bigmap", customsLoose!, defaultSettings);
@@ -819,6 +819,14 @@ public sealed class LooseLootTransformerTests
         ResolvedSettings settings)
     {
         ResolvedSettings scaledSettings = settings with { SpawnChanceMultiplier = 1.15 };
+        Spawnpoint[] sourceSpots = liveLooseLoot.Spawnpoints!.ToArray();
+        string?[] sourceRoots = sourceSpots.Select(static s => s.Template?.Root).ToArray();
+        int[] sourceDistCounts = sourceSpots.Select(static s => s.ItemDistribution?.Count() ?? 0).ToArray();
+        bool[] sourceHasLiveRoot = sourceSpots
+            .Select(static s => s.Template?.Items != null
+                && s.Template.Items.Any(i => i != null && string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == s.Template.Root))
+            .ToArray();
+
         double[]? expectedProbs = null;
         int[]? expectedDistCounts = null;
 
@@ -830,14 +838,24 @@ public sealed class LooseLootTransformerTests
             double[] probs = spots.Select(static s => s.Probability ?? 0.0).ToArray();
             int[] distCounts = spots.Select(static s => s.ItemDistribution?.Count() ?? 0).ToArray();
 
-            foreach (Spawnpoint sp in spots)
+            Assert.Equal(sourceSpots.Length, spots.Length);
+            for (int idx = 0; idx < spots.Length; idx++)
             {
+                Spawnpoint sp = spots[idx];
                 Assert.NotEqual("SIMULATED_RAID_MUTATION", sp.Template?.Root);
-                if (sp.Template?.Items != null && sp.Template.Items.Any(static i => i != null && string.IsNullOrEmpty(i.ParentId)))
+                bool spotModifiedByBoobs = distCounts[idx] != sourceDistCounts[idx];
+                if (sp.Template?.Items != null
+                    && sp.Template.Items.Any(static i => i != null && string.IsNullOrEmpty(i.ParentId))
+                    && (sourceHasLiveRoot[idx] || spotModifiedByBoobs))
                 {
                     Assert.Contains(
                         sp.Template.Items,
                         i => i != null && string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == sp.Template.Root);
+                }
+                else if (!sourceHasLiveRoot[idx] && !spotModifiedByBoobs)
+                {
+                    // Untouched upstream spots whose raw SPT_Data Root is not in Items must be preserved verbatim across raids
+                    Assert.Equal(sourceRoots[idx], sp.Template?.Root);
                 }
             }
 
