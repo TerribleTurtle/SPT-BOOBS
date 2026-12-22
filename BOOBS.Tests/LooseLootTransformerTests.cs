@@ -795,16 +795,16 @@ public sealed class LooseLootTransformerTests
             Assert.Same(mapLoose.SpawnpointsForced, transformedDefault.SpawnpointsForced);
         }
 
-        // Exact live SPT 5.0 (5.0.0-BEM-20261215) invariants across all 18 playable maps
-        Assert.Equal(35_610, totalSpawnpoints);
-        Assert.Equal(9_731, totalActiveAmmoBoxSpots);
-        Assert.Equal(22, totalBlacklistedAmmoBoxSpots);
-        Assert.Equal(9_753, totalActiveAmmoBoxSpots + totalBlacklistedAmmoBoxSpots);
+        // Exact live SPT 5.0.0 (5.0.0-RELEASE) invariants across all 18 playable maps
+        Assert.Equal(35_940, totalSpawnpoints);
+        Assert.Equal(9_810, totalActiveAmmoBoxSpots);
+        Assert.Equal(24, totalBlacklistedAmmoBoxSpots);
+        Assert.Equal(9_834, totalActiveAmmoBoxSpots + totalBlacklistedAmmoBoxSpots);
         Assert.Equal(49, totalRootLooseRoundOnlySpots);
-        Assert.Equal(1_874, totalWeaponMagChildAmmoSpots);
+        Assert.Equal(1_920, totalWeaponMagChildAmmoSpots);
         Assert.Equal(3, blacklistedByMap.Count);
         Assert.Equal(2, blacklistedByMap["bigmap"]);
-        Assert.Equal(15, blacklistedByMap["tarkovstreets"]);
+        Assert.Equal(17, blacklistedByMap["tarkovstreets"]);
         Assert.Equal(5, blacklistedByMap["woods"]);
 
         // 3-raid idempotence with simulated in-place Template.Root & Template.Items mutation on live Customs & Streets

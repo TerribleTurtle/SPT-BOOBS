@@ -28,9 +28,9 @@ BOOBS overhauls world loose-loot ammo spawns in SPT 5.0.x. Instead of seeing the
 ## Install
 
 1. Stop your SPT server.
-2. Extract `BOOBS-5.0.0-pre.2.zip` into your SPT root folder (the folder with `EscapeFromTarkov.exe` and `SPT_Runtime/`) so the mod lands at `SPT_Runtime/user/mods/BOOBS/`.
+2. Extract `BOOBS-5.0.0.zip` into your SPT root folder (the folder with `EscapeFromTarkov.exe` and `SPT_Runtime/`) so the mod lands at `SPT_Runtime/user/mods/BOOBS/`.
 3. Check that all 7 files (`BOOBS.dll`, `LICENSE.txt`, `config.jsonc`, `data/ammo_catalog.jsonc`, `schemas/config.schema.json`, `schemas/config.user.schema.json`, and `schemas/ammo_catalog.schema.json`) are in that folder.
-4. Start the server and look for `[BOOBS] Ready v5.0.0-pre.2 (...)` in the console (it prints active box/ordnance counts and any non-default overrides).
+4. Start the server and look for `[BOOBS] Ready v5.0.0 (...)` in the console (it prints active box/ordnance counts and any non-default overrides).
 
 > [!NOTE]
 > FIKA Co-op: Install on the SPT server host only. Clients and Headless machines don't need BOOBS.
