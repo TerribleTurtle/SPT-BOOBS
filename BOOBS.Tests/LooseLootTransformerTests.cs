@@ -20,13 +20,17 @@ namespace BOOBS.Tests;
 
 public sealed class LooseLootTransformerTests
 {
-    private static readonly string[] PlayableSpt416LocationIds =
+    private static readonly string[] PlayableSpt50LocationIds =
     [
         "bigmap",
         "factory4_day",
         "factory4_night",
+        "factory_event",
+        "icebreaker",
         "interchange",
         "laboratory",
+        "laboratory_dark",
+        "laboratory_event",
         "labyrinth",
         "lighthouse",
         "rezervbase",
@@ -34,6 +38,7 @@ public sealed class LooseLootTransformerTests
         "sandbox_high",
         "shoreline",
         "tarkovstreets",
+        "terminal",
         "woods"
     ];
 
@@ -346,20 +351,18 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = "sp_mixed_tree",
             Probability = 0.50,
-            Template = new SpawnpointTemplate
-            {
-                Id = "sp_mixed_tree",
-                IsAlwaysSpawn = false,
-                Root = ammoBoxId.ToString(),
-                Items =
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: "sp_mixed_tree",
+                root: ammoBoxId.ToString(),
+                items:
                 [
                     new SptLootItem { Id = weaponId, ComposedKey = weaponId.ToString(), Template = new MongoId("5ac4cd105acfc40016339859") },
                     new SptLootItem { Id = magId, ParentId = weaponId.ToString(), SlotId = "mod_magazine", Template = new MongoId("55d480c04bdc2d1d4e8b456a") },
                     new SptLootItem { Id = magAmmoId, ParentId = magId.ToString(), SlotId = "cartridges", Template = new MongoId("56dff3afd2720bba668b4567") },
                     new SptLootItem { Id = ammoBoxId, ComposedKey = ammoBoxId.ToString(), Template = ItemTpl.AMMOBOX_545X39_BP_30RND },
                     new SptLootItem { Id = boxAmmoId, ParentId = ammoBoxId.ToString(), SlotId = "cartridges", Template = new MongoId("56dfef82d2720bbd668b4567") }
-                ]
-            },
+                ],
+                isAlwaysSpawn: false),
             ItemDistribution =
             [
                 new LooseLootItemDistribution { ComposedKey = new ComposedKey { Key = weaponId.ToString() }, RelativeProbability = 90.0 },
@@ -459,12 +462,10 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = "sp_always_mixed_ck",
             Probability = 1.0,
-            Template = new SpawnpointTemplate
-            {
-                Id = "sp_always_mixed_ck",
-                IsAlwaysSpawn = true,
-                Root = ammoBoxId.ToString(),
-                Items =
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: "sp_always_mixed_ck",
+                root: ammoBoxId.ToString(),
+                items:
                 [
                     origWeaponItem,
                     new SptLootItem
@@ -473,8 +474,8 @@ public sealed class LooseLootTransformerTests
                         ComposedKey = ammoComposedKey,
                         Template = ItemTpl.AMMOBOX_545X39_BP_30RND
                     }
-                ]
-            },
+                ],
+                isAlwaysSpawn: true),
             ItemDistribution =
             [
                 origWeaponDist,
@@ -490,13 +491,11 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = "sp_unmatched_upd",
             Probability = 0.5,
-            Template = new SpawnpointTemplate
-            {
-                Id = "sp_unmatched_upd",
-                IsAlwaysSpawn = false,
-                Root = unmatchedItemId.ToString(),
-                Items = [origUnmatchedItem]
-            },
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: "sp_unmatched_upd",
+                root: unmatchedItemId.ToString(),
+                items: [origUnmatchedItem],
+                isAlwaysSpawn: false),
             ItemDistribution = [origUnmatchedDist]
         };
 
@@ -625,11 +624,11 @@ public sealed class LooseLootTransformerTests
     }
 
     // =========================================================================
-    // 6. LIVE SPT_DATA VERIFICATION ACROSS ALL 13 PLAYABLE MAPS
+    // 6. LIVE SPT_DATA VERIFICATION ACROSS ALL 18 PLAYABLE MAPS
     // =========================================================================
 
     [SptDataFact]
-    public void LiveSptData_All13PlayableMaps_VerifyExactSpotCountsBlacklistGunRackSafetyAnd3RaidIdempotence()
+    public void LiveSptData_All18PlayableMaps_VerifyExactSpotCountsBlacklistGunRackSafetyAnd3RaidIdempotence()
     {
         string sptDataPath = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataPath);
@@ -665,7 +664,7 @@ public sealed class LooseLootTransformerTests
         LooseLoot? customsLoose = null;
         LooseLoot? streetsLoose = null;
 
-        foreach (string mapId in PlayableSpt416LocationIds)
+        foreach (string mapId in PlayableSpt50LocationIds)
         {
             string loosePath = IoPath.Combine(sptDataPath, "database", "locations", mapId, "looseLoot.json");
             Assert.True(File.Exists(loosePath), $"Expected live SPT_Data looseLoot.json at '{loosePath}'.");
@@ -796,17 +795,17 @@ public sealed class LooseLootTransformerTests
             Assert.Same(mapLoose.SpawnpointsForced, transformedDefault.SpawnpointsForced);
         }
 
-        // Exact live SPT 4.1.6 invariants across all 13 playable maps
-        Assert.Equal(30_286, totalSpawnpoints);
-        Assert.Equal(8_845, totalActiveAmmoBoxSpots);
-        Assert.Equal(36, totalBlacklistedAmmoBoxSpots);
-        Assert.Equal(8_881, totalActiveAmmoBoxSpots + totalBlacklistedAmmoBoxSpots);
-        Assert.Equal(74, totalRootLooseRoundOnlySpots);
-        Assert.Equal(1_809, totalWeaponMagChildAmmoSpots);
+        // Exact live SPT 5.0.0 (5.0.0-RELEASE) invariants across all 18 playable maps
+        Assert.Equal(35_940, totalSpawnpoints);
+        Assert.Equal(9_810, totalActiveAmmoBoxSpots);
+        Assert.Equal(24, totalBlacklistedAmmoBoxSpots);
+        Assert.Equal(9_834, totalActiveAmmoBoxSpots + totalBlacklistedAmmoBoxSpots);
+        Assert.Equal(49, totalRootLooseRoundOnlySpots);
+        Assert.Equal(1_920, totalWeaponMagChildAmmoSpots);
         Assert.Equal(3, blacklistedByMap.Count);
         Assert.Equal(2, blacklistedByMap["bigmap"]);
-        Assert.Equal(23, blacklistedByMap["tarkovstreets"]);
-        Assert.Equal(11, blacklistedByMap["woods"]);
+        Assert.Equal(17, blacklistedByMap["tarkovstreets"]);
+        Assert.Equal(5, blacklistedByMap["woods"]);
 
         // 3-raid idempotence with simulated in-place Template.Root & Template.Items mutation on live Customs & Streets
         AssertThreeRaidIdempotenceOnLiveMap(transformer, "bigmap", customsLoose!, defaultSettings);
@@ -820,6 +819,14 @@ public sealed class LooseLootTransformerTests
         ResolvedSettings settings)
     {
         ResolvedSettings scaledSettings = settings with { SpawnChanceMultiplier = 1.15 };
+        Spawnpoint[] sourceSpots = liveLooseLoot.Spawnpoints!.ToArray();
+        string?[] sourceRoots = sourceSpots.Select(static s => s.Template?.Root).ToArray();
+        int[] sourceDistCounts = sourceSpots.Select(static s => s.ItemDistribution?.Count() ?? 0).ToArray();
+        bool[] sourceHasLiveRoot = sourceSpots
+            .Select(static s => s.Template?.Items != null
+                && s.Template.Items.Any(i => i != null && string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == s.Template.Root))
+            .ToArray();
+
         double[]? expectedProbs = null;
         int[]? expectedDistCounts = null;
 
@@ -831,14 +838,24 @@ public sealed class LooseLootTransformerTests
             double[] probs = spots.Select(static s => s.Probability ?? 0.0).ToArray();
             int[] distCounts = spots.Select(static s => s.ItemDistribution?.Count() ?? 0).ToArray();
 
-            foreach (Spawnpoint sp in spots)
+            Assert.Equal(sourceSpots.Length, spots.Length);
+            for (int idx = 0; idx < spots.Length; idx++)
             {
+                Spawnpoint sp = spots[idx];
                 Assert.NotEqual("SIMULATED_RAID_MUTATION", sp.Template?.Root);
-                if (sp.Template?.Items != null && sp.Template.Items.Any(static i => i != null && string.IsNullOrEmpty(i.ParentId)))
+                bool spotModifiedByBoobs = distCounts[idx] != sourceDistCounts[idx];
+                if (sp.Template?.Items != null
+                    && sp.Template.Items.Any(static i => i != null && string.IsNullOrEmpty(i.ParentId))
+                    && (sourceHasLiveRoot[idx] || spotModifiedByBoobs))
                 {
                     Assert.Contains(
                         sp.Template.Items,
                         i => i != null && string.IsNullOrEmpty(i.ParentId) && i.Id.ToString() == sp.Template.Root);
+                }
+                else if (!sourceHasLiveRoot[idx] && !spotModifiedByBoobs)
+                {
+                    // Untouched upstream spots whose raw SPT_Data Root is not in Items must be preserved verbatim across raids
+                    Assert.Equal(sourceRoots[idx], sp.Template?.Root);
                 }
             }
 
@@ -909,38 +926,30 @@ public sealed class LooseLootTransformerTests
         out MongoId containerChildId)
     {
         MongoId itemNodeId = new("54009119af1c881c0700002a");
-        env.TemplateTable.Items[BoobsConstants.KeycardBaseclassId] = new TemplateItem
-        {
-            Id = BoobsConstants.KeycardBaseclassId,
-            Name = "Keycard",
-            Parent = itemNodeId,
-            Type = "Node"
-        };
-        env.TemplateTable.Items[BoobsConstants.SimpleContainerBaseclassId] = new TemplateItem
-        {
-            Id = BoobsConstants.SimpleContainerBaseclassId,
-            Name = "SimpleContainer",
-            Parent = itemNodeId,
-            Type = "Node"
-        };
+        env.TemplateTable.Items[BoobsConstants.KeycardBaseclassId] = SptDatabaseLoader.CreateTemplateItem(
+            BoobsConstants.KeycardBaseclassId,
+            parent: itemNodeId,
+            type: "Node",
+            name: "Keycard");
+        env.TemplateTable.Items[BoobsConstants.SimpleContainerBaseclassId] = SptDatabaseLoader.CreateTemplateItem(
+            BoobsConstants.SimpleContainerBaseclassId,
+            parent: itemNodeId,
+            type: "Node",
+            name: "SimpleContainer");
 
         keycardChildId = new MongoId("c00000000000000000000001");
-        env.TemplateTable.Items[keycardChildId] = new TemplateItem
-        {
-            Id = keycardChildId,
-            Name = "item_keycard_red",
-            Parent = BoobsConstants.KeycardBaseclassId,
-            Type = "Item"
-        };
+        env.TemplateTable.Items[keycardChildId] = SptDatabaseLoader.CreateTemplateItem(
+            keycardChildId,
+            parent: BoobsConstants.KeycardBaseclassId,
+            type: "Item",
+            name: "item_keycard_red");
 
         containerChildId = new MongoId("c00000000000000000000002");
-        env.TemplateTable.Items[containerChildId] = new TemplateItem
-        {
-            Id = containerChildId,
-            Name = "item_container_ammo_case",
-            Parent = BoobsConstants.SimpleContainerBaseclassId,
-            Type = "Item"
-        };
+        env.TemplateTable.Items[containerChildId] = SptDatabaseLoader.CreateTemplateItem(
+            containerChildId,
+            parent: BoobsConstants.SimpleContainerBaseclassId,
+            type: "Item",
+            name: "item_container_ammo_case");
     }
 
     private static Spawnpoint CreateAmmoBoxSpawnpoint(
@@ -954,12 +963,10 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = id,
             Probability = probability,
-            Template = new SpawnpointTemplate
-            {
-                Id = id,
-                IsAlwaysSpawn = isAlwaysSpawn,
-                Root = rootItemId,
-                Items =
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: id,
+                root: rootItemId,
+                items:
                 [
                     new SptLootItem
                     {
@@ -967,8 +974,8 @@ public sealed class LooseLootTransformerTests
                         ComposedKey = rootItemId,
                         Template = boxTemplateId
                     }
-                ]
-            },
+                ],
+                isAlwaysSpawn: isAlwaysSpawn),
             ItemDistribution =
             [
                 new LooseLootItemDistribution
@@ -987,12 +994,10 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = id,
             Probability = probability,
-            Template = new SpawnpointTemplate
-            {
-                Id = id,
-                IsAlwaysSpawn = false,
-                Root = rootItemId,
-                Items =
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: id,
+                root: rootItemId,
+                items:
                 [
                     new SptLootItem
                     {
@@ -1000,8 +1005,8 @@ public sealed class LooseLootTransformerTests
                         ComposedKey = rootItemId,
                         Template = bulletTemplateId
                     }
-                ]
-            },
+                ],
+                isAlwaysSpawn: false),
             ItemDistribution =
             [
                 new LooseLootItemDistribution
@@ -1027,18 +1032,16 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = id,
             Probability = probability,
-            Template = new SpawnpointTemplate
-            {
-                Id = id,
-                IsAlwaysSpawn = false,
-                Root = rootWeaponId,
-                Items =
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: id,
+                root: rootWeaponId,
+                items:
                 [
                     new SptLootItem { Id = rootWeaponId, ComposedKey = rootWeaponId, Template = weaponId },
                     new SptLootItem { Id = childMagId, ParentId = rootWeaponId, Template = magId, SlotId = "mod_magazine" },
                     new SptLootItem { Id = grandchildAmmoId, ParentId = childMagId, Template = bulletId, SlotId = "cartridges" }
-                ]
-            },
+                ],
+                isAlwaysSpawn: false),
             ItemDistribution =
             [
                 new LooseLootItemDistribution
@@ -1063,12 +1066,10 @@ public sealed class LooseLootTransformerTests
         {
             LocationId = id,
             Probability = probability,
-            Template = new SpawnpointTemplate
-            {
-                Id = id,
-                IsAlwaysSpawn = false,
-                Root = rootBoxId,
-                Items =
+            Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                id: id,
+                root: rootBoxId,
+                items:
                 [
                     new SptLootItem { Id = rootBoxId, ComposedKey = rootBoxId, Template = boxTemplateId },
                     new SptLootItem
@@ -1078,8 +1079,8 @@ public sealed class LooseLootTransformerTests
                         ComposedKey = isChildItem ? null : (string?)otherId,
                         Template = otherTemplateId
                     }
-                ]
-            },
+                ],
+                isAlwaysSpawn: false),
             ItemDistribution =
             [
                 new LooseLootItemDistribution
@@ -1096,7 +1097,7 @@ public sealed class LooseLootTransformerTests
         Location location = (Location)RuntimeHelpers.GetUninitializedObject(typeof(Location));
         typeof(Location).GetProperty(nameof(Location.Base))!.SetValue(
             location,
-            new LocationBase { Id = mapId });
+            SptDatabaseLoader.CreateLocationBase(mapId));
         typeof(Location).GetProperty(nameof(Location.LooseLoot))!.SetValue(
             location,
             new LazyLoad<LooseLoot>(() => looseLoot, false));

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/TerribleTurtle/spt-boobs/main/schemas/ammo_catalog.schema.json",
   "title": "BOOBS Curated Ammo & Ordnance Catalog Schema (v1)",
-  "description": "Curated baseline catalog for BOOBS v4.0.0+ (catalogVersion 1): box types, EFT caliber aliases, 173 curated boxes with preserved v3.2.1 24-hex item IDs (MongoIDs), and 31 curated ordnance & flares.",
+  "description": "Curated baseline catalog for BOOBS v4.0.0+ (catalogVersion 1): box types, EFT caliber aliases, 186 curated boxes (173 preserved v3.2.1 + 13 deterministic SPT 5.0 24-hex item IDs), and 32 curated ordnance & flares.",
   "type": "object",
   "required": [
     "catalogVersion",

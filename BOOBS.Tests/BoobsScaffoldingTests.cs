@@ -12,7 +12,7 @@ namespace BOOBS.Tests;
 public sealed partial class BoobsScaffoldingTests
 {
     [Fact]
-    public void ModMetadata_MatchesSpt41Baseline()
+    public void ModMetadata_MatchesSpt50Baseline()
     {
         ModMetadata metadata = new();
 
@@ -22,19 +22,22 @@ public sealed partial class BoobsScaffoldingTests
         Assert.Equal(BoobsConstants.ModName, metadata.Name);
         Assert.Equal("Jehree", metadata.Author);
         Assert.Equal("MIT", metadata.License);
-        Assert.Equal("~4.1.0", metadata.SptVersion.ToString());
+        Assert.Equal("~5.0.0", metadata.SptVersion.ToString());
         Assert.NotNull(metadata.Url);
         Assert.StartsWith("https://sp-mod.com/", metadata.Url, StringComparison.Ordinal);
         Assert.Contains("TerribleTurtle", metadata.Contributors ?? []);
 
+        Assert.Equal(BoobsConstants.ModVersion, metadata.Version.ToString());
+
+        string coreVersion = BoobsConstants.ModVersion.Split('-', 2)[0];
         Assembly modAssembly = typeof(ModMetadata).Assembly;
         Version? asmVersion = modAssembly.GetName().Version;
         Assert.NotNull(asmVersion);
-        Assert.Equal(BoobsConstants.ModVersion, $"{asmVersion.Major}.{asmVersion.Minor}.{asmVersion.Build}");
+        Assert.Equal(coreVersion, $"{asmVersion.Major}.{asmVersion.Minor}.{asmVersion.Build}");
 
         FileVersionInfo fileVersion = FileVersionInfo.GetVersionInfo(modAssembly.Location);
         Assert.Equal(
-            BoobsConstants.ModVersion,
+            coreVersion,
             $"{fileVersion.FileMajorPart}.{fileVersion.FileMinorPart}.{fileVersion.FileBuildPart}");
         string productVersion = fileVersion.ProductVersion?.Trim() ?? string.Empty;
         Assert.True(
@@ -53,7 +56,7 @@ public sealed partial class BoobsScaffoldingTests
         CuratedCatalog catalog = CuratedCatalogLoader.Load(repoRoot);
         Assert.NotNull(catalog);
         Assert.NotEmpty(catalog.AmmoBoxes);
-        Assert.Equal(173, catalog.AmmoBoxes.Length);
+        Assert.Equal(186, catalog.AmmoBoxes.Length);
 
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         foreach (CuratedAmmoBox box in catalog.AmmoBoxes)
@@ -234,8 +237,8 @@ public sealed partial class BoobsScaffoldingTests
     private static void AssertCatalogParity(CuratedCatalog expected, CuratedCatalog actual)
     {
         Assert.Equal(expected.CatalogVersion, actual.CatalogVersion);
-        Assert.Equal(173, actual.AmmoBoxes.Length);
-        Assert.Equal(31, actual.LooseItems.Length);
+        Assert.Equal(186, actual.AmmoBoxes.Length);
+        Assert.Equal(32, actual.LooseItems.Length);
         Assert.Equal(expected.AmmoBoxes.AsSpan().ToArray(), actual.AmmoBoxes.AsSpan().ToArray());
         Assert.Equal(expected.LooseItems.AsSpan().ToArray(), actual.LooseItems.AsSpan().ToArray());
         Assert.Equal(

@@ -47,7 +47,7 @@ public interface ICustomAmmoBoxService
 /// <summary>
 /// Registers custom BOOBS ammo box templates via <see cref="CustomItemService.CreateItemFromClone"/>
 /// before <c>SaveCallbacks</c> (<c>600,000</c>), inheriting authentic non-<c>_damaged</c> vanilla/modded
-/// <c>AMMO_BOX</c> prefabs without mutating donor templates and enforcing SPT 4.1.6 Flea/Handbook policy.
+/// <c>AMMO_BOX</c> prefabs without mutating donor templates and enforcing SPT 5.0 Flea/Handbook policy.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
 public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
@@ -69,12 +69,15 @@ public sealed class CustomAmmoBoxService : ICustomAmmoBoxService
             ["5_7x28"] = "5.7x28",
             ["5_45x39"] = "5.45x39",
             ["5_56x45"] = "5.56x45",
+            ["5_8x42"] = "5.8x42",
             ["300blk"] = ".300",
+            ["308me"] = ".308 ME",
             ["7_62x39"] = "7.62x39",
             ["7_62x51"] = "7.62x51",
             ["7_62x54R"] = "7.62x54R",
             ["338lapua"] = ".338",
             ["9x39"] = "9x39",
+            ["9_3x64"] = "9.3x64",
             ["366tkm"] = ".366",
             ["12_7x55"] = "12.7x55",
             ["12x70"] = "12/70",

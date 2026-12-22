@@ -4,7 +4,7 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 namespace BOOBS.Catalog;
 
 /// <summary>
-/// Stat-based tier and box-capacity classifier for auto-discovered EFT 4.1+ and modded
+/// Stat-based tier and box-capacity classifier for auto-discovered SPT 5.0+ and modded
 /// rounds, shotgun shells, grenades, underbarrel shells, and flares.
 /// </summary>
 public static class AmmoTierClassifier
@@ -123,7 +123,7 @@ public static class AmmoTierClassifier
         ArgumentNullException.ThrowIfNull(tpl);
 
         int anchor = siblingMedianCapacity
-            ?? (tpl.Properties?.StackMaxSize is > 0 ? tpl.Properties.StackMaxSize.Value : 30);
+            ?? (tpl.Properties?.StackMaxSize is int stackMax and > 0 ? stackMax : 30);
 
         double taper = tier switch
         {

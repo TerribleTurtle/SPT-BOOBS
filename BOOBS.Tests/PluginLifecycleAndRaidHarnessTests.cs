@@ -33,7 +33,7 @@ namespace BOOBS.Tests;
 public sealed class PluginLifecycleAndRaidHarnessTests
 {
     // =========================================================================
-    // 1. FORGE METADATA & SPT 4.1.6 DI / REFLECTION CONTRACT
+    // 1. FORGE METADATA & SPT 5.0 DI / REFLECTION CONTRACT
     // =========================================================================
 
     [Fact]
@@ -188,9 +188,9 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             locationTable,
             TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
-        // 1. Early load (499,950): registers all 173 curated custom boxes even when enabled: false.
+        // 1. Early load (499,950): registers all 186 curated custom boxes even when enabled: false.
         await early.OnLoadAsync(CancellationToken.None);
-        Assert.Equal(173, boxService.RegisteredBoxIds.Count);
+        Assert.Equal(186, boxService.RegisteredBoxIds.Count);
         Assert.Contains(earlyLogs.Warnings, static w => w.Contains("enabled: false", StringComparison.OrdinalIgnoreCase)
                                                         && w.Contains("save-file safety", StringComparison.OrdinalIgnoreCase));
 
@@ -198,7 +198,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         MongoId lateModBulletId = InjectModdedRifleAndAmmo(env, "65creedmoor_disabled", "Caliber65Creedmoor", pen: 30, dmg: 75);
         await preSave.OnLoadAsync(CancellationToken.None);
 
-        Assert.Equal(174, boxService.RegisteredBoxIds.Count);
+        Assert.Equal(187, boxService.RegisteredBoxIds.Count);
         Assert.True(catalogService.AmmoBoxesByBulletId.TryGetValue(lateModBulletId, out ResolvedAmmoBox? moddedBox));
         Assert.True(env.TemplateTable.Items.ContainsKey(moddedBox.BoxMongoId));
         Assert.Contains(preSaveLogs.Infos, static m => m.Contains("1 late modded box", StringComparison.Ordinal));
@@ -305,14 +305,14 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         // Phase 1: Early load (499,950)
         await early.OnLoadAsync(CancellationToken.None);
-        Assert.Equal(173, boxService.RegisteredBoxIds.Count);
+        Assert.Equal(186, boxService.RegisteredBoxIds.Count);
         Assert.Empty(earlyLogs.Errors);
 
         // Phase 2: Modded weapon & round added between 499,951 and 599,989 (initially Crap tier)
         MongoId lateBulletId = InjectModdedRifleAndAmmo(env, "65creedmoor_late", "Caliber65Creedmoor", pen: 18, dmg: 50);
         await preSave.OnLoadAsync(CancellationToken.None);
 
-        Assert.Equal(174, boxService.RegisteredBoxIds.Count);
+        Assert.Equal(187, boxService.RegisteredBoxIds.Count);
         Assert.True(catalogService.AmmoBoxesByBulletId.TryGetValue(lateBulletId, out ResolvedAmmoBox? beforeRetier));
         Assert.Equal(AmmoTier.Crap, beforeRetier.Tier);
         Assert.Equal(
@@ -347,9 +347,9 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         // Exactly 1 readiness success line reporting preset, counts, locations, and retiered count.
         string readyLine = Assert.Single(lateLogs.Successes);
         Assert.Contains($"Ready v{BoobsConstants.ModVersion}", readyLine, StringComparison.Ordinal);
-        Assert.Contains("boxes: 174", readyLine, StringComparison.Ordinal);
-        Assert.Contains("boxes: 174 (172 active)", readyLine, StringComparison.Ordinal);
-        Assert.Contains("ordnance: 19", readyLine, StringComparison.Ordinal);
+        Assert.Contains("boxes: 187", readyLine, StringComparison.Ordinal);
+        Assert.Contains("boxes: 187 (185 active)", readyLine, StringComparison.Ordinal);
+        Assert.Contains("ordnance: 20", readyLine, StringComparison.Ordinal);
         Assert.Contains("locations: 1", readyLine, StringComparison.Ordinal);
         Assert.Contains("disabled: flares", readyLine, StringComparison.Ordinal);
         Assert.Contains("overrides: 2 maps/3 calibers/3 items/2 excluded/1 included", readyLine, StringComparison.Ordinal);
@@ -424,7 +424,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     }
 
     // =========================================================================
-    // 5. LIVE SPT 4.1.6 LOCATIONLOOTGENERATOR.GENERATEDYNAMICLOOT RAID HARNESS
+    // 5. LIVE SPT 5.0 LOCATIONLOOTGENERATOR.GENERATEDYNAMICLOOT RAID HARNESS
     // =========================================================================
 
     [SptDataFact]
@@ -434,7 +434,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         BoobsTestEnvironment env = SptDatabaseLoader.CreateLiveEnvironment(sptDataRoot);
         JsonUtil jsonUtil = SptDatabaseLoader.CreateSptJsonUtil();
 
-        // Wire live Locations (Customs + Streets) and real SPT 4.1.6 LocationLootGenerator.
+        // Wire live Locations (Customs + Streets) and real SPT 5.0 LocationLootGenerator.
         Location bigmap = LoadLiveLocation(sptDataRoot, "bigmap", jsonUtil);
         Location streets = LoadLiveLocation(sptDataRoot, "tarkovstreets", jsonUtil);
 
@@ -442,9 +442,9 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         TestReflectionHelpers.SetInitProperty(locationTable, nameof(LocationTable.Bigmap), bigmap);
         TestReflectionHelpers.SetInitProperty(locationTable, nameof(LocationTable.TarkovStreets), streets);
 
-        GlobalTable globalTable = jsonUtil.DeserializeFromFile<GlobalTable>(
-            IoPath.Combine(sptDataRoot, "database", "globals.json"))
-            ?? throw new InvalidDataException("Failed to deserialize live globals.json.");
+        GlobalTable globalTable = SptDatabaseLoader.DeserializeGlobalTableForLoot(
+            jsonUtil,
+            IoPath.Combine(sptDataRoot, "database", "globals.json"));
 
         LocationConfig locationConfig = jsonUtil.DeserializeFromFile<LocationConfig>(
             IoPath.Combine(sptDataRoot, "configs", "location.json"))
@@ -482,26 +482,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             ])!;
 
         PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
-
-        BotTable botTable = TestReflectionHelpers.CreateUninitialized<BotTable>();
-        TestReflectionHelpers.SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
-
-        SeasonalEventService seasonalEventService = new(
-            TestLoggerProxy.CreateRecording<SeasonalEventService>(out _),
-            env.LocaleTable,
-            globalTable,
-            botTable,
-            locationTable,
-            new TimeUtil(),
-            null!,
-            serverLoc,
-            null!,
-            TestReflectionHelpers.CreateUninitialized<HttpConfig>(),
-            locationConfig,
-            TestReflectionHelpers.CreateUninitialized<QuestConfig>(),
-            seasonalEventConfig,
-            TestReflectionHelpers.CreateUninitialized<WeatherConfig>(),
-            randomUtil);
+        SeasonalEventService seasonalEventService = SptDatabaseLoader.CreateTestSeasonalEventService(seasonalEventConfig);
 
         CounterTrackerHelper counterTrackerHelper = new();
 
@@ -642,17 +623,21 @@ public sealed class PluginLifecycleAndRaidHarnessTests
     }
 
     [SptDataFact]
-    public async Task LiveSptData_LocationLootGenerator_All13PlayableMaps_GenerateValidPopulatedBoxes()
+    public async Task LiveSptData_LocationLootGenerator_All18PlayableMaps_GenerateValidPopulatedBoxes_AndSkipTutorialSandboxStart()
     {
         string sptDataRoot = SptDatabaseLoader.GetLiveSptDataPathOrThrow();
 
-        (string MapId, string PropertyName)[] all13Maps =
+        (string MapId, string PropertyName)[] all18Maps =
         [
             ("bigmap", nameof(LocationTable.Bigmap)),
             ("factory4_day", nameof(LocationTable.Factory4Day)),
             ("factory4_night", nameof(LocationTable.Factory4Night)),
+            ("factory_event", nameof(LocationTable.FactoryEvent)),
+            ("icebreaker", nameof(LocationTable.Icebreaker)),
             ("interchange", nameof(LocationTable.Interchange)),
             ("laboratory", nameof(LocationTable.Laboratory)),
+            ("laboratory_dark", nameof(LocationTable.LaboratoryDark)),
+            ("laboratory_event", nameof(LocationTable.LaboratoryEvent)),
             ("labyrinth", nameof(LocationTable.Labyrinth)),
             ("lighthouse", nameof(LocationTable.Lighthouse)),
             ("rezervbase", nameof(LocationTable.RezervBase)),
@@ -660,6 +645,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             ("sandbox_high", nameof(LocationTable.SandboxHigh)),
             ("shoreline", nameof(LocationTable.Shoreline)),
             ("tarkovstreets", nameof(LocationTable.TarkovStreets)),
+            ("terminal", nameof(LocationTable.Terminal)),
             ("woods", nameof(LocationTable.Woods))
         ];
 
@@ -668,16 +654,21 @@ public sealed class PluginLifecycleAndRaidHarnessTests
 
         LocationTable locationTable = TestReflectionHelpers.CreateUninitialized<LocationTable>();
         List<(string MapId, Location Location)> loadedMaps = [];
-        foreach ((string mapId, string propName) in all13Maps)
+        foreach ((string mapId, string propName) in all18Maps)
         {
             Location loc = LoadLiveLocation(sptDataRoot, mapId, jsonUtil);
             TestReflectionHelpers.SetInitProperty(locationTable, propName, loc);
             loadedMaps.Add((mapId, loc));
         }
 
-        GlobalTable globalTable = jsonUtil.DeserializeFromFile<GlobalTable>(
-            IoPath.Combine(sptDataRoot, "database", "globals.json"))
-            ?? throw new InvalidDataException("Failed to deserialize live globals.json.");
+        // Also populate live tutorial sandbox_start on LocationTable to verify BoobsLatePlugin skips it cleanly
+        Location tutorialSandboxStart = LoadLiveLocation(sptDataRoot, "sandbox_start", jsonUtil);
+        LooseLoot tutorialBaselineRef = tutorialSandboxStart.LooseLoot!.Value!;
+        TestReflectionHelpers.SetInitProperty(locationTable, nameof(LocationTable.SandboxStart), tutorialSandboxStart);
+
+        GlobalTable globalTable = SptDatabaseLoader.DeserializeGlobalTableForLoot(
+            jsonUtil,
+            IoPath.Combine(sptDataRoot, "database", "globals.json"));
         LocationConfig locationConfig = jsonUtil.DeserializeFromFile<LocationConfig>(
             IoPath.Combine(sptDataRoot, "configs", "location.json"))
             ?? throw new InvalidDataException("Failed to deserialize live configs/location.json.");
@@ -709,24 +700,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 env.Cloner
             ])!;
         PresetHelper presetHelper = new(globalTable, itemHelper, env.Cloner);
-        BotTable botTable = TestReflectionHelpers.CreateUninitialized<BotTable>();
-        TestReflectionHelpers.SetInitProperty(botTable, nameof(BotTable.Types), new Dictionary<string, BotType>());
-        SeasonalEventService seasonalEventService = new(
-            TestLoggerProxy.CreateRecording<SeasonalEventService>(out _),
-            env.LocaleTable,
-            globalTable,
-            botTable,
-            locationTable,
-            new TimeUtil(),
-            null!,
-            serverLoc,
-            null!,
-            TestReflectionHelpers.CreateUninitialized<HttpConfig>(),
-            locationConfig,
-            TestReflectionHelpers.CreateUninitialized<QuestConfig>(),
-            seasonalEventConfig,
-            TestReflectionHelpers.CreateUninitialized<WeatherConfig>(),
-            randomUtil);
+        SeasonalEventService seasonalEventService = SptDatabaseLoader.CreateTestSeasonalEventService(seasonalEventConfig);
         LocationLootGenerator lootGenerator = new(
             TestLoggerProxy.CreateRecording<LocationLootGenerator>(out LogCapture generatorLogs),
             locationTable,
@@ -764,6 +738,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Empty(earlyLogs.Errors);
         Assert.Empty(preSaveLogs.Errors);
         Assert.Empty(lateLogs.Errors);
+        Assert.Contains("locations: 18", Assert.Single(lateLogs.Successes), StringComparison.Ordinal);
+        Assert.Same(tutorialBaselineRef, locationTable.SandboxStart!.LooseLoot!.Value);
 
         int mapsWithSpawnedBoobsBoxes = 0;
         foreach ((string mapId, Location location) in loadedMaps)
@@ -812,7 +788,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             }
         }
 
-        Assert.True(mapsWithSpawnedBoobsBoxes >= 10, $"Expected BOOBS boxes on at least 10/13 maps, got {mapsWithSpawnedBoobsBoxes}.");
+        Assert.True(mapsWithSpawnedBoobsBoxes >= 13, $"Expected BOOBS boxes on at least 13/17 ammo-bearing maps across 18 playable maps, got {mapsWithSpawnedBoobsBoxes}.");
         Assert.Empty(generatorLogs.Errors);
     }
 
@@ -900,10 +876,10 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         BoobsPreSavePlugin preSave = new(cfgProvider, catalogService, boxService, TestLoggerProxy.CreateRecording<BoobsPreSavePlugin>(out LogCapture preSaveLogs));
         BoobsLatePlugin late = new(cfgProvider, catalogService, boxService, weightCalc, transformer, locationTable, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs));
 
-        // Phase 1 (499,950): registers 173 curated + 1 early modded box template for Stash save safety.
+        // Phase 1 (499,950): registers 186 curated + 1 early modded box template for Stash save safety.
         await early.OnLoadAsync(CancellationToken.None);
         MongoId earlyBoxId = DeterministicIdGenerator.ComputeHashId(earlyModBulletId, 0);
-        Assert.Equal(174, boxService.RegisteredBoxIds.Count);
+        Assert.Equal(187, boxService.RegisteredBoxIds.Count);
         Assert.Contains(earlyBoxId, boxService.RegisteredBoxIds);
         Assert.True(env.TemplateTable.Items.ContainsKey(earlyBoxId));
 
@@ -911,7 +887,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         MongoId lateModBulletId = InjectModdedRifleAndAmmo(env, "late_nodisc", "Caliber65Creedmoor", pen: 50, dmg: 65);
         await preSave.OnLoadAsync(CancellationToken.None);
         MongoId lateBoxId = DeterministicIdGenerator.ComputeHashId(lateModBulletId, 0);
-        Assert.Equal(175, boxService.RegisteredBoxIds.Count);
+        Assert.Equal(188, boxService.RegisteredBoxIds.Count);
         Assert.Contains(lateBoxId, boxService.RegisteredBoxIds);
         Assert.True(env.TemplateTable.Items.ContainsKey(lateBoxId));
 
@@ -939,13 +915,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         CuratedAmmoBox validBt = curated.AmmoBoxesByKey["5_45x39_BT"];
 
         // Pre-populate a colliding third-party template on 5_45x39_BP's BoxMongoId before BOOBS loads.
-        env.TemplateTable.Items[collidedBp.BoxMongoId] = new TemplateItem
-        {
-            Id = collidedBp.BoxMongoId,
-            Name = "third_party_colliding_item",
-            Parent = BoobsConstants.AmmoBoxBaseclassId,
-            Type = "Item"
-        };
+        env.TemplateTable.Items[collidedBp.BoxMongoId] = SptDatabaseLoader.CreateTemplateItem(
+            collidedBp.BoxMongoId,
+            parent: BoobsConstants.AmmoBoxBaseclassId,
+            type: "Item",
+            name: "third_party_colliding_item");
 
         ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
         {
@@ -975,8 +949,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Assert.Single(boxLogs.Warnings, w => w.Contains(collidedBp.BoxMongoId.ToString(), StringComparison.Ordinal));
         Assert.DoesNotContain(collidedBp.BoxMongoId, boxService.RegisteredBoxIds);
         Assert.Contains(validBt.BoxMongoId, boxService.RegisteredBoxIds);
-        Assert.Equal(172, boxService.RegisteredBoxIds.Count);
-        Assert.Contains("boxes: 172,", Assert.Single(lateLogs.Successes), StringComparison.Ordinal);
+        Assert.Equal(185, boxService.RegisteredBoxIds.Count);
+        Assert.Contains("boxes: 185,", Assert.Single(lateLogs.Successes), StringComparison.Ordinal);
 
         LooseLoot transformed = locationTable.Bigmap!.LooseLoot!.Value!;
         Spawnpoint spot = Assert.Single(transformed.Spawnpoints!);
@@ -1076,8 +1050,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         await new BoobsLatePlugin(defaultCfg, defaultCatalog, defaultBoxes, defaultCalc, defaultTransformer, defaultLocations, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture defaultLateLogs)).OnLoadAsync(CancellationToken.None);
 
         string defaultReady = Assert.Single(defaultLateLogs.Successes);
-        Assert.Contains("boxes: 173,", defaultReady, StringComparison.Ordinal);
-        Assert.Contains("ordnance: 31,", defaultReady, StringComparison.Ordinal);
+        Assert.Contains("boxes: 186,", defaultReady, StringComparison.Ordinal);
+        Assert.Contains("ordnance: 32,", defaultReady, StringComparison.Ordinal);
         Assert.DoesNotContain("active)", defaultReady, StringComparison.Ordinal);
         Assert.DoesNotContain("mult:", defaultReady, StringComparison.Ordinal);
         Assert.DoesNotContain("looseRounds:", defaultReady, StringComparison.Ordinal);
@@ -1107,7 +1081,7 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         await new BoobsLatePlugin(customCfg, customCatalog, customBoxes, customCalc, customTransformer, customLocations, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture customLateLogs)).OnLoadAsync(CancellationToken.None);
 
         string customReady = Assert.Single(customLateLogs.Successes);
-        Assert.Contains("boxes: 174 (173 active)", customReady, StringComparison.Ordinal);
+        Assert.Contains("boxes: 187 (186 active)", customReady, StringComparison.Ordinal);
         Assert.Contains("ordnance: 0,", customReady, StringComparison.Ordinal);
         Assert.Contains("mult: 1.35x", customReady, StringComparison.Ordinal);
         Assert.Contains("looseRounds: on", customReady, StringComparison.Ordinal);
@@ -1292,6 +1266,67 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                                                       && w.Contains("did you mean 'labs'?", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task BoobsLatePlugin_SkipsTutorialSandboxStart_RegistersTerminalAndVariants_AndInheritsFactoryLabsMultipliers()
+    {
+        BoobsTestEnvironment env = SptDatabaseLoader.CreateSyntheticEnvironment();
+        ResolvedSettings settings = ConfigLoader.Resolve(new BoobsConfig
+        {
+            ConfigVersion = 1,
+            Preset = "Balanced",
+            MapMultipliers = new Dictionary<string, double?>
+            {
+                ["factory"] = 1.50,
+                ["labs"] = 1.40,
+                ["terminal"] = 1.20,
+                ["sandbox_start"] = 2.00,
+                ["factroy"] = 1.10,
+                ["lbas"] = 1.15
+            }
+        });
+
+        StubConfigProvider cfg = new(settings);
+        AmmoCatalogService catalog = new(cfg, env.TemplateTable, TestLoggerProxy.CreateRecording<AmmoCatalogService>(out _));
+        CustomAmmoBoxService boxes = new(catalog, env.TemplateTable, env.LocaleTable, env.LocaleService, env.CustomItemService, TestLoggerProxy.CreateRecording<CustomAmmoBoxService>(out _));
+        LootWeightCalculator calc = new(catalog, boxes);
+        LooseLootTransformer transformer = new(cfg, calc, new StubSessionLevelTracker(24), env.TemplateTable, TestLoggerProxy.CreateRecording<LooseLootTransformer>(out _));
+
+        await new BoobsEarlyPlugin(cfg, catalog, boxes, TestLoggerProxy.CreateRecording<BoobsEarlyPlugin>(out _)).OnLoadAsync(CancellationToken.None);
+
+        LooseLoot tutorialLoose = CreateSimpleAmmoBoxLooseLoot("sp_tutorial_sandbox_start");
+        LooseLoot sandboxLoose = CreateSimpleAmmoBoxLooseLoot("sp_sandbox");
+        LooseLoot terminalLoose = CreateSimpleAmmoBoxLooseLoot("sp_terminal");
+        LooseLoot factoryEventLoose = CreateSimpleAmmoBoxLooseLoot("sp_factory_event");
+        LooseLoot labDarkLoose = CreateSimpleAmmoBoxLooseLoot("sp_lab_dark");
+
+        LocationTable table = CreateLocationTableWith(
+            (nameof(LocationTable.SandboxStart), "Sandbox_start", tutorialLoose),
+            (nameof(LocationTable.Sandbox), "sandbox", sandboxLoose),
+            (nameof(LocationTable.Terminal), "terminal", terminalLoose),
+            (nameof(LocationTable.FactoryEvent), "factory_event", factoryEventLoose),
+            (nameof(LocationTable.LaboratoryDark), "laboratory_dark", labDarkLoose));
+
+        await new BoobsLatePlugin(cfg, catalog, boxes, calc, transformer, table, TestLoggerProxy.CreateRecording<BoobsLatePlugin>(out LogCapture lateLogs))
+            .OnLoadAsync(CancellationToken.None);
+
+        // 1. Tutorial sandbox_start is skipped untouched; the 4 raid maps are registered
+        Assert.Same(tutorialLoose, table.SandboxStart!.LooseLoot!.Value);
+        Assert.Contains("locations: 4", Assert.Single(lateLogs.Successes), StringComparison.Ordinal);
+
+        // 2. FactoryEvent inherits "factory" (1.50x), LaboratoryDark inherits "labs" (1.40x), Terminal uses "terminal" (1.20x)
+        Assert.Equal(0.50 * 1.50, table.FactoryEvent!.LooseLoot!.Value!.Spawnpoints!.Single().Probability!.Value, precision: 6);
+        Assert.Equal(0.50 * 1.40, table.LaboratoryDark!.LooseLoot!.Value!.Spawnpoints!.Single().Probability!.Value, precision: 6);
+        Assert.Equal(0.50 * 1.20, table.Terminal!.LooseLoot!.Value!.Spawnpoints!.Single().Probability!.Value, precision: 6);
+        Assert.Equal(0.50 * 1.00, table.Sandbox!.LooseLoot!.Value!.Spawnpoints!.Single().Probability!.Value, precision: 6);
+
+        // 3. Diagnostics: sandbox_start warns as unmatched loaded map; variant-only FactoryEvent & LaboratoryDark enable 'factory'/'labs' suggestions!
+        Assert.Contains(lateLogs.Warnings, static w => w.Contains("'sandbox_start'", StringComparison.Ordinal));
+        Assert.Contains(lateLogs.Warnings, static w => w.Contains("'factroy'", StringComparison.Ordinal)
+                                                       && w.Contains("did you mean 'factory'?", StringComparison.Ordinal));
+        Assert.Contains(lateLogs.Warnings, static w => w.Contains("'lbas'", StringComparison.Ordinal)
+                                                       && w.Contains("did you mean 'labs'?", StringComparison.Ordinal));
+    }
+
     // =========================================================================
     // TEST HELPERS
     // =========================================================================
@@ -1365,13 +1400,11 @@ public sealed class PluginLifecycleAndRaidHarnessTests
                 {
                     LocationId = spotId,
                     Probability = 0.50,
-                    Template = new SpawnpointTemplate
-                    {
-                        Id = spotId,
-                        IsAlwaysSpawn = false,
-                        Root = itemId.ToString(),
-                        Items = [item]
-                    },
+                    Template = SptDatabaseLoader.CreateSpawnpointTemplate(
+                        id: spotId,
+                        root: itemId.ToString(),
+                        items: [item],
+                        isAlwaysSpawn: false),
                     ItemDistribution =
                     [
                         new LooseLootItemDistribution
