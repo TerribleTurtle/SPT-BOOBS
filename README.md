@@ -1,9 +1,9 @@
-# BOOBS (Balanced Overhaul Of Bullet Spawns)
+# BOOBS (Balanced Overhaul Of Bullet Spawns) — SPT 5.0 & 4.1
 
 > [!NOTE]
-> Built on **Jehree's** original [BOOBS](https://github.com/Jehree/SPT-BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, curated ammo box catalog, and `Classic` preset weights goes to Jehree; this SPT 5.0 (`.NET 10`) port is maintained by **TerribleTurtle**.
+> Built on **Jehree's** original [BOOBS](https://github.com/Jehree/SPT-BOOBS) (`v3.2.1`, [Forge #981](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)). All credit for the original mod, curated ammo box catalog, and `Classic` preset weights goes to Jehree; this Single Player Tarkov (SPT 5.0 & 4.1, `.NET 10`) port is maintained by **TerribleTurtle**.
 
-BOOBS overhauls world loose-loot ammo spawns in SPT 5.0.x. Instead of seeing the same handful of vanilla packs every raid, ammo box spots draw from balanced custom boxes across every playable caliber, plus grenades, 40mm UGL shells, and signal flares. Static containers, bot loadouts, traders, quests, and hideout crafts stay untouched.
+BOOBS is a Single Player Tarkov (SPTarkov) server mod that overhauls world loose-loot ammo spawns for SPT 5.0.x (with a final SPT 4.1.x build also available below). Instead of seeing the same handful of vanilla packs every raid, ammo box spots draw from balanced custom boxes across every playable caliber, plus grenades, 40mm UGL shells, and signal flares. Static containers, bot loadouts, traders, quests, and hideout crafts stay untouched.
 
 ## Downloads by SPT version
 
@@ -106,7 +106,7 @@ AI writes the code; I handle the design, testing, and maintenance.
 ## Credits, license, and deeper docs
 
 - Jehree: original creator of BOOBS (SPT 3.11 and 4.0), curated boxes catalog, preserved item IDs, and `Classic` preset weights.
-- TerribleTurtle: SPT 5.0 (`.NET 10`) port, Server Information Center web UI, modded ammo auto-discovery, and level-scaling presets.
+- TerribleTurtle: SPT 4.1 & 5.0 (`.NET 10`) port, Server Information Center web UI, modded ammo auto-discovery, and level-scaling presets.
 
 Licensed under MIT. See [LICENSE.txt](LICENSE.txt).
 
