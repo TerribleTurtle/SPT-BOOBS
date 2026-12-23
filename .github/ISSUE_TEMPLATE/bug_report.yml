@@ -21,7 +21,7 @@ body:
     id: mod-version
     attributes:
       label: BOOBS Version
-      placeholder: "5.0.0"
+      placeholder: "5.1.0"
     validations:
       required: true
 
