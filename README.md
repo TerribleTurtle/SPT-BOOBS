@@ -99,6 +99,10 @@ Use SPT's Server Information Center (**BOOBS** at `/boobs`, or `/configs` → **
 
 </details>
 
+## How this is built
+
+AI writes the code; I handle the design, testing, and maintenance.
+
 ## Credits, license, and deeper docs
 
 - Jehree: original creator of BOOBS (SPT 3.11 and 4.0), curated boxes catalog, preserved item IDs, and `Classic` preset weights.
