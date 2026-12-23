@@ -12,19 +12,24 @@ namespace BOOBS.Core;
 public interface IConfigProvider
 {
     ResolvedSettings Settings { get; }
+    ResolvedSettings StartupSettings { get; }
     string ModDirectory { get; }
+    void UpdateSettings(ResolvedSettings nextSettings);
 }
 
 /// <summary>
 /// Loads, validates, and resolves <c>config.jsonc</c> (<c>configVersion: 1</c>) plus optional
 /// <c>config.user.jsonc</c> overrides merged at the JSON DOM layer, writing the embedded default
 /// only when <c>config.jsonc</c> is missing, leaving malformed or unsupported files untouched on disk,
-/// and warning on unrecognized <c>[JsonExtensionData]</c> keys.
+/// warning on unrecognized <c>[JsonExtensionData]</c> keys, and supporting atomic runtime settings swaps.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
 public sealed class ConfigProvider : IConfigProvider
 {
-    public ResolvedSettings Settings { get; }
+    private ResolvedSettings _settings;
+
+    public ResolvedSettings Settings => Volatile.Read(ref _settings);
+    public ResolvedSettings StartupSettings { get; }
     public string ModDirectory { get; }
 
     public ConfigProvider(ISptLogger<ConfigProvider> logger)
@@ -41,21 +46,31 @@ public sealed class ConfigProvider : IConfigProvider
         {
             string? resolvedDir = resolveModDirectory();
             ModDirectory = !string.IsNullOrWhiteSpace(resolvedDir) ? resolvedDir : AppContext.BaseDirectory;
-            Settings = loadSettings(ModDirectory, logger);
+            _settings = loadSettings(ModDirectory, logger);
         }
         catch (Exception ex)
         {
             ModDirectory ??= AppContext.BaseDirectory;
             logger?.Error(
                 $"[{BoobsConstants.ModName}] Unhandled error initializing ConfigProvider ({ex.Message}); falling back to default Balanced settings.");
-            Settings = ConfigLoader.Resolve(new BoobsConfig(), logger);
+            _settings = ConfigLoader.Resolve(new BoobsConfig(), logger);
         }
+
+        StartupSettings = _settings;
     }
 
     internal ConfigProvider(ResolvedSettings settings, string modDirectory)
     {
-        Settings = settings;
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        StartupSettings = settings;
         ModDirectory = modDirectory;
+    }
+
+    public void UpdateSettings(ResolvedSettings nextSettings)
+    {
+        ArgumentNullException.ThrowIfNull(nextSettings);
+        Volatile.Write(ref _settings, nextSettings);
     }
 
     private static string ResolveDefaultModDirectory()
@@ -67,8 +82,8 @@ public sealed class ConfigProvider : IConfigProvider
 
 public static partial class ConfigLoader
 {
-    private const string BaseConfigFileName = "config.jsonc";
-    private const string UserConfigFileName = "config.user.jsonc";
+    public const string BaseConfigFileName = "config.jsonc";
+    public const string UserConfigFileName = "config.user.jsonc";
     private const string LegacyConfigFileName = "config.json";
 
     private static readonly ConditionalWeakTable<ResolvedSettings, ConfigOverlayProvenance> ProvenanceBySettings = new();
@@ -78,7 +93,7 @@ public static partial class ConfigLoader
           "$schema": "./schemas/config.user.schema.json",
 
           // Personal BOOBS overrides (never overwritten by mod updates).
-          // To enable any line below, remove the leading // and restart the SPT server.
+          // Edit live via SPT's Server Information Center (/boobs), or remove the leading // on any line below and restart the SPT server.
           // See config.jsonc for all map slugs, caliber keys, and the Section 5 "custom" block.
           //
           // Presets: "Classic" (Jehree's v3.2.1 flat weights) | "Hardcore" | "Balanced" (default) | "Abundant" | "Custom"
@@ -110,6 +125,107 @@ public static partial class ConfigLoader
           // "spawnpointItemBlacklist": []
         }
         """;
+
+    internal static string GetDefaultUserConfigTemplateText() =>
+        DefaultUserConfigTemplate.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
+
+    public static BoobsConfig LoadBaseRawConfig(
+        string modDirectory,
+        ISptLogger<ConfigProvider>? logger = null)
+    {
+        string configPath = Path.Combine(modDirectory, BaseConfigFileName);
+        (_, BoobsConfig baseConfig) = LoadBaseConfig(configPath, logger);
+        baseConfig.ConfigVersion ??= BoobsConstants.CurrentConfigVersion;
+        return baseConfig;
+    }
+
+    public static BoobsConfig LoadEffectiveRawConfig(
+        string modDirectory,
+        ISptLogger<ConfigProvider>? logger = null)
+    {
+        string configPath = Path.Combine(modDirectory, BaseConfigFileName);
+        string userConfigPath = Path.Combine(modDirectory, UserConfigFileName);
+
+        (JsonObject baseObj, BoobsConfig baseConfig) = LoadBaseConfig(configPath, logger);
+        BoobsConfig effectiveConfig = File.Exists(userConfigPath)
+            ? TryApplyUserOverrides(baseObj, baseConfig, userConfigPath, logger).Config
+            : baseConfig;
+        effectiveConfig.ConfigVersion ??= BoobsConstants.CurrentConfigVersion;
+        return effectiveConfig;
+    }
+
+    internal static bool HasActiveUserOverrides(string modDirectory)
+    {
+        string userConfigPath = Path.Combine(modDirectory, UserConfigFileName);
+        if (!File.Exists(userConfigPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string userText = File.ReadAllText(userConfigPath, Encoding.UTF8);
+            if (JsonNode.Parse(userText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject userObj)
+            {
+                return false;
+            }
+
+            if (userObj.TryGetPropertyValue("configVersion", out JsonNode? verNode)
+                && (!IsJsonInt32(verNode, out int verInt) || verInt != BoobsConstants.CurrentConfigVersion))
+            {
+                return false;
+            }
+
+            return HasAnyEffectiveOverride(userObj);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static JsonObject? TryParseNormalizedUserConfigObject(
+        string modDirectory,
+        ISptLogger<ConfigProvider>? logger = null)
+    {
+        string userConfigPath = Path.Combine(modDirectory, UserConfigFileName);
+        if (!File.Exists(userConfigPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            string userText = File.ReadAllText(userConfigPath, Encoding.UTF8);
+            if (JsonNode.Parse(userText, nodeOptions: null, JsoncDocumentOptions) is not JsonObject userObj)
+            {
+                return null;
+            }
+
+            if (userObj.TryGetPropertyValue("configVersion", out JsonNode? userVerNode))
+            {
+                if (!IsJsonInt32(userVerNode, out int verInt) || verInt != BoobsConstants.CurrentConfigVersion)
+                {
+                    logger?.Warning(
+                        $"[{BoobsConstants.ModName}] Ignoring incompatible configVersion in existing {UserConfigFileName} when writing fresh v{BoobsConstants.CurrentConfigVersion} overrides.");
+                    return null;
+                }
+            }
+
+            return SanitizeConfigObject(
+                userObj,
+                scopeKey: "root",
+                fieldPrefix: string.Empty,
+                sourceFileName: UserConfigFileName,
+                fallbackLabel: $"{BaseConfigFileName} value",
+                logger: logger);
+        }
+        catch (Exception ex)
+        {
+            logger?.Warning($"[{BoobsConstants.ModName}] Could not parse existing {UserConfigFileName} ({ex.Message}); rewriting clean overrides.");
+            return null;
+        }
+    }
 
     public static readonly JsonSerializerOptions JsoncOptions = new()
     {

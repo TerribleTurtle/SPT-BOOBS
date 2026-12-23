@@ -12,10 +12,11 @@ BOOBS overhauls world loose-loot ammo spawns in SPT 5.0.x. Instead of seeing the
 - **Automatic support for new and modded ammo:** Playable calibers, shotgun shells, grenades, 40mm UGL shells, and signal flares from SPT updates or weapon mods are picked up automatically with stable IDs and stat-based rarity tiers. Shrapnel, mounted weapons, airsoft BBs, and unfireable items are skipped.
 - **Solo and FIKA level progression:** On level-scaled presets, AP ammo and high-tier ordnance open up as your PMC (or active FIKA squad) levels up. Set `"preset"` to `"Classic"` anytime for Jehree's flat v3.2.1 feel.
 - **Keeps key spots, gun racks, and mixed loot safe:** Keycards, keys, containers, and gun racks stay untouched. Mixed spots keep their full share of non-ammo barter and med loot, and custom cardboard boxes sell to traders without cluttering the Flea Market (unpacked rounds still trade normally).
+- **Server Information Center (SIC) web UI & live reload:** Open **BOOBS** (`/boobs`) from SPT's web dashboard (or edit raw JSON under `/configs` → **Mods**) to switch presets, toggle ordnance categories or level scaling, tune caliber and map multipliers, search ammo boxes and ordnance by name or ID, and apply changes live on your next raid. Saves minimal overrides to `config.user.jsonc` without touching `config.jsonc` comments, warns before and after saving startup-only changes, flags `/configs` drift, and resets `config.user.jsonc` via a confirmed **Reset Overrides** action.
 
 ## Pick a preset
 
-`Balanced` is active out of the box and fits a standard wipe. Change `"preset"` in `config.user.jsonc` (or `config.jsonc`) and restart the server to switch:
+`Balanced` is active out of the box and fits a standard wipe. Switch presets live in SPT's Server Information Center (`/boobs`), or change `"preset"` in `config.user.jsonc` (or `config.jsonc`) and restart the server:
 
 | Preset | Base Spawn Mult | Level Scaling | Curve (min / full / max) | Feel |
 | :--- | :---: | :---: | :---: | :--- |
@@ -35,9 +36,9 @@ BOOBS overhauls world loose-loot ammo spawns in SPT 5.0.x. Instead of seeing the
 > [!NOTE]
 > FIKA Co-op: Install on the SPT server host only. Clients and Headless machines don't need BOOBS.
 
-## Tweaking config (`config.user.jsonc`)
+## Tweaking config (Web UI or `config.user.jsonc`)
 
-Updates overwrite `config.jsonc`. On first start, BOOBS generates a commented `config.user.jsonc` next to it that updates never touch. Remove the leading `//` on any line you want to override and restart the server:
+Use SPT's Server Information Center (**BOOBS** at `/boobs`, or `/configs` → **Mods** for raw JSON and Section 5 `custom` tables) to edit settings live without restarting for most changes. Updates overwrite `config.jsonc`; personal overrides live in `config.user.jsonc`, which updates never touch. For manual edits, remove the leading `//` on any line in `config.user.jsonc` and restart the server:
 
 ```jsonc
 {

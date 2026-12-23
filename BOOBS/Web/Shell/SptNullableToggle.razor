@@ -1,0 +1,38 @@
+@namespace BOOBS.Web.Shell
+
+<div class="spt-mod-nullable-pills" role="group" aria-label="@AriaLabel">
+    <button type="button"
+            class="spt-mod-nullable-pill @(Value is null ? "is-active" : string.Empty)"
+            aria-pressed="@(Value is null ? "true" : "false")"
+            disabled="@Disabled"
+            @onclick="() => SetValueAsync(null)">
+        @InheritedLabel
+    </button>
+    <button type="button"
+            class="spt-mod-nullable-pill @(Value == true ? "is-active-on" : string.Empty)"
+            aria-pressed="@(Value == true ? "true" : "false")"
+            disabled="@Disabled"
+            @onclick="() => SetValueAsync(true)">
+        On
+    </button>
+    <button type="button"
+            class="spt-mod-nullable-pill @(Value == false ? "is-active-off" : string.Empty)"
+            aria-pressed="@(Value == false ? "true" : "false")"
+            disabled="@Disabled"
+            @onclick="() => SetValueAsync(false)">
+        Off
+    </button>
+</div>
+
+@code {
+    [Parameter] public bool? Value { get; set; }
+    [Parameter] public EventCallback<bool?> ValueChanged { get; set; }
+    [Parameter] public bool InheritedValue { get; set; }
+    [Parameter] public string AriaLabel { get; set; } = "Toggle setting";
+    [Parameter] public bool Disabled { get; set; }
+
+    private string InheritedLabel => InheritedValue ? "Preset (On)" : "Preset (Off)";
+
+    private Task SetValueAsync(bool? next) =>
+        Disabled || Value == next ? Task.CompletedTask : ValueChanged.InvokeAsync(next);
+}

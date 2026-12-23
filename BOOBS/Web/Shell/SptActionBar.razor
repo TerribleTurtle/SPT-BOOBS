@@ -1,0 +1,90 @@
+@namespace BOOBS.Web.Shell
+
+<div class="spt-mod-action-bar">
+    <div class="spt-mod-action-bar-inner">
+        <div class="d-flex align-center flex-wrap gap-2">
+            @if (HasUnsavedChanges)
+            {
+                <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">
+                    Unsaved changes
+                </MudChip>
+            }
+            else if (HasSyncDrift)
+            {
+                <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">
+                    Runtime differs from disk
+                </MudChip>
+            }
+            else
+            {
+                <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Size="Size.Small">
+                    Live &amp; synced
+                </MudChip>
+            }
+
+            @if (ShowRestartHintOnSave && HasUnsavedChanges)
+            {
+                <SptRestartBadge Label="Restart needed on save"
+                                 Tooltip="Your unsaved changes include startup-only settings. Save and restart the SPT server for them to take effect." />
+            }
+
+            @if (!string.IsNullOrWhiteSpace(StatusText))
+            {
+                <MudText Typo="Typo.caption" Class="spt-muted spt-mod-action-bar-status">@StatusText</MudText>
+            }
+        </div>
+
+        <div class="d-flex align-center flex-wrap gap-2 spt-mod-action-bar-actions">
+            @if (ShowReset)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           Size="Size.Small"
+                           Disabled="@(IsBusy || !CanReset)"
+                           StartIcon="@Icons.Material.Filled.Restore"
+                           OnClick="OnReset">
+                    @ResetLabel
+                </MudButton>
+            }
+
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Class="spt-mod-neutral-btn"
+                       Size="Size.Small"
+                       Disabled="@(IsBusy || !HasUnsavedChanges)"
+                       StartIcon="@Icons.Material.Filled.Undo"
+                       OnClick="OnDiscard">
+                Discard
+            </MudButton>
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Warning"
+                       Size="Size.Small"
+                       Class="spt-mod-save-btn"
+                       Disabled="@(IsBusy || (!HasUnsavedChanges && !HasSyncDrift))"
+                       StartIcon="@Icons.Material.Filled.Save"
+                       OnClick="OnSave">
+                @if (IsBusy)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                }
+                @SaveLabel
+            </MudButton>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool HasUnsavedChanges { get; set; }
+    [Parameter] public bool HasSyncDrift { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public bool ShowReset { get; set; } = true;
+    [Parameter] public bool CanReset { get; set; } = true;
+    [Parameter] public bool ShowRestartHintOnSave { get; set; }
+    [Parameter] public string SaveLabel { get; set; } = "Save & Apply Live";
+    [Parameter] public string ResetLabel { get; set; } = "Reset Overrides";
+    [Parameter] public string? StatusText { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnDiscard { get; set; }
+    [Parameter] public EventCallback OnReset { get; set; }
+}

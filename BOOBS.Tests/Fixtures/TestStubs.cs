@@ -16,7 +16,9 @@ namespace BOOBS.Tests.Fixtures;
 public sealed class StubConfigProvider(ResolvedSettings settings, string? modDirectory = null) : IConfigProvider
 {
     public ResolvedSettings Settings { get; set; } = settings;
+    public ResolvedSettings StartupSettings { get; set; } = settings;
     public string ModDirectory { get; } = modDirectory ?? AppContext.BaseDirectory;
+    public void UpdateSettings(ResolvedSettings nextSettings) => Settings = nextSettings;
 }
 
 public sealed class StubSessionLevelTracker(int? level = null) : ISessionLevelTracker

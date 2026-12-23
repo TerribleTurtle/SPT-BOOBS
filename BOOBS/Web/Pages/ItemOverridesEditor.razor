@@ -1,0 +1,474 @@
+@namespace BOOBS.Web.Pages
+
+@using BOOBS.Core
+@using BOOBS.Web
+@using SPTarkov.Server.Core.Models.Common
+
+<SptSettingSection Title="Per-Item Exclusions, Multipliers &amp; Force-Includes"
+                   Subtitle="Search any vanilla or modded ammo box, grenade, 40mm UGL shell, or flare by name, caliber, tier, or 24-hex ID. Exclusions and multipliers apply live on your next raid."
+                   Icon="@Icons.Material.Filled.Search">
+    <HeaderEnd>
+        @if (TotalOverrideCount > 0)
+        {
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Error"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="OnClearAllOverrides">
+                Clear All (@TotalOverrideCount)
+            </MudButton>
+        }
+    </HeaderEnd>
+
+    <ChildContent>
+        <MudStack Spacing="3">
+            <search class="d-flex flex-wrap align-center gap-3">
+                <div style="flex: 1 1 320px; min-width: min(100%, 240px);">
+                    <label for="boobs-item-search" class="spt-sr-only">Search ammo boxes and ordnance</label>
+                    <MudTextField T="string"
+                                  InputId="boobs-item-search"
+                                  @bind-Value="_searchText"
+                                  Immediate="true"
+                                  DebounceInterval="120"
+                                  Placeholder="Search by item name, caliber (e.g. 5_45x39), tier, or 24-hex bullet/box ID..."
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Clearable="true"
+                                  FullWidth="true"
+                                  UserAttributes="@SearchInputAttributes" />
+                </div>
+
+                <div class="spt-mod-filter-group" role="group" aria-label="Filter items">
+                    @foreach (string filter in FilterModes)
+                    {
+                        bool active = _activeFilter == filter;
+                        <button type="button"
+                                class="spt-mod-filter-pill @(active ? "is-active" : string.Empty)"
+                                aria-pressed="@(active ? "true" : "false")"
+                                @onclick="() => SetFilter(filter)">
+                            @FormatFilterLabel(filter)
+                        </button>
+                    }
+                </div>
+            </search>
+
+            @{
+                List<ItemRowModel> filtered = BuildFilteredRows();
+                int shownCount = Math.Min(filtered.Count, _visibleLimit);
+            }
+
+            <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                <MudText Typo="Typo.caption" Class="spt-muted">
+                    Showing @shownCount of @filtered.Count matching items (@ExcludedItems.Count excluded, @ItemMultipliers.Count multiplied, @IncludedItems.Count force-included).
+                </MudText>
+                <MudText Typo="Typo.caption" Class="spt-muted">
+                    Tip: Exclusion always wins over multipliers; both bullet IDs and BOOBS custom box IDs are matched.
+                </MudText>
+            </div>
+
+            @if (filtered.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="spt-mod-alert spt-mod-alert-info">
+                    No ammo boxes or ordnance items match your current search or filter.
+                </MudAlert>
+            }
+            else
+            {
+                <MudStack Spacing="2">
+                    @foreach (ItemRowModel row in filtered.Take(_visibleLimit))
+                    {
+                        string rowCss = row.IsExcluded
+                            ? "boobs-item-row is-excluded"
+                            : row.Multiplier.HasValue
+                                ? "boobs-item-row is-modified"
+                                : row.IsIncluded
+                                    ? "boobs-item-row is-included"
+                                    : "boobs-item-row";
+                        string multInputId = $"boobs-item-mult-{row.PrimaryId}";
+
+                        <div @key="row.PrimaryId" class="@rowCss">
+                            <div style="flex: 1 1 320px; min-width: min(100%, 200px);">
+                                <div class="d-flex align-center flex-wrap gap-2">
+                                    <span style="font-weight: 800; font-size: 0.92rem; overflow-wrap: anywhere;">@row.DisplayName</span>
+                                    <span class="boobs-tag @(row.Kind == BoobsCatalogItemKind.AmmoBox ? string.Empty : "is-ordnance")">@row.CaliberOrCategory</span>
+                                    <span class="boobs-tag @(row.IsTopTier ? "is-top" : string.Empty)">@row.TierLabel</span>
+                                    @if (row.BulletCount.HasValue)
+                                    {
+                                        <span class="boobs-tag">@row.BulletCount.Value pcs</span>
+                                    }
+                                    @if (!row.IsCurated && row.IsInCatalog)
+                                    {
+                                        <span class="boobs-tag is-modded">Modded</span>
+                                    }
+                                    @if (row.IsIncluded)
+                                    {
+                                        <span class="boobs-tag is-included">Force-Included</span>
+                                    }
+                                    @if (!row.IsInCatalog)
+                                    {
+                                        <span class="boobs-tag">Unresolved ID</span>
+                                    }
+                                </div>
+                                <div class="d-flex align-center flex-wrap gap-2 mt-1">
+                                    <span class="spt-mono spt-muted" style="font-size: 0.74rem;">@row.PrimaryId</span>
+                                    @if (!string.IsNullOrWhiteSpace(row.SecondaryBoxId))
+                                    {
+                                        <span class="spt-mono spt-muted" style="font-size: 0.72rem;">· box @row.SecondaryBoxId</span>
+                                    }
+                                </div>
+                            </div>
+
+                            <div class="d-flex align-center flex-wrap gap-3" style="max-width: 100%;">
+                                <MudSwitch T="bool"
+                                           Label="Exclude"
+                                           AriaLabel="@($"Exclude {row.DisplayName}")"
+                                           Value="@row.IsExcluded"
+                                           ValueChanged="v => OnExclusionChanged.InvokeAsync((row.PrimaryId, row.SecondaryBoxId, v))"
+                                           Color="Color.Error" />
+
+                                <label for="@multInputId" class="spt-sr-only">@($"{row.DisplayName} spawn multiplier")</label>
+                                <MudNumericField T="double?"
+                                                 InputId="@multInputId"
+                                                 Value="@row.Multiplier"
+                                                 ValueChanged="v => OnMultiplierChanged.InvokeAsync((row.PrimaryId, row.SecondaryBoxId, v))"
+                                                 Disabled="@row.IsExcluded"
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Min="0.0"
+                                                 Max="@BoobsConstants.MaxPerItemMultiplier"
+                                                 Step="0.25"
+                                                 Placeholder="1.0"
+                                                 Adornment="Adornment.End"
+                                                 AdornmentText="x"
+                                                 Style="width: clamp(112px, 34vw, 130px);" />
+
+                                @if (row.IsExcluded || row.Multiplier.HasValue || row.IsIncluded)
+                                {
+                                    <MudTooltip Text="Reset this item to default">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                                       Size="Size.Small"
+                                                       Variant="Variant.Outlined"
+                                                       aria-label="@($"Reset {row.DisplayName} override")"
+                                                       OnClick="() => OnResetItem.InvokeAsync((row.PrimaryId, row.SecondaryBoxId))" />
+                                    </MudTooltip>
+                                }
+                            </div>
+                        </div>
+                    }
+                </MudStack>
+
+                @if (filtered.Count > _visibleLimit)
+                {
+                    <div class="d-flex justify-center pt-2">
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Default"
+                                   Class="spt-mod-neutral-btn"
+                                   Size="Size.Small"
+                                   OnClick="ShowMore">
+                            Show more (@(filtered.Count - _visibleLimit) remaining)
+                        </MudButton>
+                    </div>
+                }
+            }
+
+            <div class="d-flex flex-wrap align-center gap-2 pt-3" style="border-top: 1px solid rgba(38, 38, 44, 0.85);">
+                <div style="flex: 1 1 260px; min-width: min(100%, 220px);">
+                    <label for="boobs-custom-item-id" class="spt-sr-only">Custom 24-hex item template ID</label>
+                    <MudTextField T="string"
+                                  InputId="boobs-custom-item-id"
+                                  @bind-Value="_customItemId"
+                                  Placeholder="24-hex bullet, box, or ordnance template ID..."
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  FullWidth="true"
+                                  Error="@(!string.IsNullOrWhiteSpace(_customItemError))"
+                                  ErrorText="@_customItemError"
+                                  UserAttributes="@SearchInputAttributes" />
+                </div>
+                <MudTooltip Text="Add to includedItems (opts in an uncurated or event item even when auto-discovery is off; newly added unhydrated IDs require restarting SPT).">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Default"
+                               Class="spt-mod-neutral-btn"
+                               Size="Size.Small"
+                               Disabled="@string.IsNullOrWhiteSpace(_customItemId)"
+                               StartIcon="@Icons.Material.Filled.AddCircleOutline"
+                               OnClick="AddForceIncludeIdAsync">
+                        Force Include
+                    </MudButton>
+                </MudTooltip>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           Size="Size.Small"
+                           Disabled="@string.IsNullOrWhiteSpace(_customItemId)"
+                           StartIcon="@Icons.Material.Filled.Block"
+                           OnClick="AddExcludeIdAsync">
+                    Exclude ID
+                </MudButton>
+            </div>
+        </MudStack>
+    </ChildContent>
+</SptSettingSection>
+
+@code {
+    private const int DefaultPageSize = 40;
+
+    private static readonly string[] FilterModes =
+        ["all", "modified", "boxes", "grenades", "ugl", "flares", "toptier", "modded"];
+
+    private static readonly Dictionary<string, object> SearchInputAttributes = new()
+    {
+        ["autocorrect"] = "off",
+        ["autocapitalize"] = "none",
+        ["spellcheck"] = "false"
+    };
+
+    private sealed record ItemRowModel(
+        string PrimaryId,
+        string? SecondaryBoxId,
+        string DisplayName,
+        string Key,
+        BoobsCatalogItemKind Kind,
+        string CaliberOrCategory,
+        string TierLabel,
+        bool IsTopTier,
+        int? BulletCount,
+        bool IsCurated,
+        bool IsInCatalog,
+        bool IsExcluded,
+        bool IsIncluded,
+        double? Multiplier);
+
+    [Parameter, EditorRequired] public IReadOnlyList<BoobsCatalogItemView> CatalogItems { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlySet<string> ExcludedItems { get; set; } = new HashSet<string>();
+    [Parameter, EditorRequired] public IReadOnlySet<string> IncludedItems { get; set; } = new HashSet<string>();
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, double> ItemMultipliers { get; set; } = new Dictionary<string, double>();
+    [Parameter] public EventCallback<(string PrimaryId, string? SecondaryBoxId, bool Excluded)> OnExclusionChanged { get; set; }
+    [Parameter] public EventCallback<(string PrimaryId, string? SecondaryBoxId, double? Multiplier)> OnMultiplierChanged { get; set; }
+    [Parameter] public EventCallback<(string PrimaryId, string? SecondaryBoxId, bool Included)> OnIncludeChanged { get; set; }
+    [Parameter] public EventCallback<(string PrimaryId, string? SecondaryBoxId)> OnResetItem { get; set; }
+    [Parameter] public EventCallback OnClearAllOverrides { get; set; }
+
+    private string _searchText = string.Empty;
+    private string _activeFilter = "all";
+    private int _visibleLimit = DefaultPageSize;
+    private string _customItemId = string.Empty;
+    private string? _customItemError;
+
+    private int TotalOverrideCount
+    {
+        get
+        {
+            Dictionary<string, string> boxToPrimary = new(StringComparer.OrdinalIgnoreCase);
+            foreach (BoobsCatalogItemView item in CatalogItems)
+            {
+                if (!string.IsNullOrEmpty(item.SecondaryBoxId))
+                {
+                    boxToPrimary[item.SecondaryBoxId] = item.PrimaryId;
+                }
+            }
+
+            HashSet<string> distinct = new(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in ExcludedItems
+                         .Concat(IncludedItems)
+                         .Concat(ItemMultipliers.Keys))
+            {
+                distinct.Add(boxToPrimary.TryGetValue(id, out string? primary) ? primary : id);
+            }
+
+            return distinct.Count;
+        }
+    }
+
+    private void SetFilter(string filter)
+    {
+        _activeFilter = filter;
+        _visibleLimit = DefaultPageSize;
+    }
+
+    private void ShowMore() => _visibleLimit += DefaultPageSize;
+
+    private string FormatFilterLabel(string filter) => filter switch
+    {
+        "all" => "All",
+        "modified" => $"Modified ({TotalOverrideCount})",
+        "boxes" => "Ammo Boxes",
+        "grenades" => "Grenades",
+        "ugl" => "UGL",
+        "flares" => "Flares",
+        "toptier" => "Top Tier",
+        "modded" => "Modded",
+        _ => filter
+    };
+
+    private async Task AddForceIncludeIdAsync()
+    {
+        if (!TryValidateCustomId(out string normalizedId))
+        {
+            return;
+        }
+
+        (string primaryId, string? secondaryBoxId) = ResolveCatalogPair(normalizedId);
+        await OnIncludeChanged.InvokeAsync((primaryId, secondaryBoxId, true));
+        _customItemId = string.Empty;
+        _customItemError = null;
+    }
+
+    private async Task AddExcludeIdAsync()
+    {
+        if (!TryValidateCustomId(out string normalizedId))
+        {
+            return;
+        }
+
+        (string primaryId, string? secondaryBoxId) = ResolveCatalogPair(normalizedId);
+        await OnExclusionChanged.InvokeAsync((primaryId, secondaryBoxId, true));
+        _customItemId = string.Empty;
+        _customItemError = null;
+    }
+
+    private (string PrimaryId, string? SecondaryBoxId) ResolveCatalogPair(string normalizedId)
+    {
+        foreach (BoobsCatalogItemView item in CatalogItems)
+        {
+            if (string.Equals(item.PrimaryId, normalizedId, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrEmpty(item.SecondaryBoxId)
+                    && string.Equals(item.SecondaryBoxId, normalizedId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return (item.PrimaryId, item.SecondaryBoxId);
+            }
+        }
+
+        return (normalizedId, null);
+    }
+
+    private bool TryValidateCustomId(out string normalizedId)
+    {
+        if (!ConfigLoader.TryParseMongoId(_customItemId, out MongoId parsed))
+        {
+            normalizedId = string.Empty;
+            _customItemError = "Enter a valid 24-character hex MongoId.";
+            return false;
+        }
+
+        normalizedId = parsed.ToString();
+        _customItemError = null;
+        return true;
+    }
+
+    private List<ItemRowModel> BuildFilteredRows()
+    {
+        HashSet<string> seenIds = new(StringComparer.OrdinalIgnoreCase);
+        List<ItemRowModel> rows = new(CatalogItems.Count + 8);
+
+        foreach (BoobsCatalogItemView item in CatalogItems)
+        {
+            seenIds.Add(item.PrimaryId);
+            if (!string.IsNullOrEmpty(item.SecondaryBoxId))
+            {
+                seenIds.Add(item.SecondaryBoxId);
+            }
+
+            bool isExcluded = ExcludedItems.Contains(item.PrimaryId)
+                || (!string.IsNullOrEmpty(item.SecondaryBoxId) && ExcludedItems.Contains(item.SecondaryBoxId));
+            bool isIncluded = !isExcluded
+                && (IncludedItems.Contains(item.PrimaryId)
+                    || (!string.IsNullOrEmpty(item.SecondaryBoxId) && IncludedItems.Contains(item.SecondaryBoxId)));
+
+            double? mult = null;
+            if (!isExcluded)
+            {
+                if (!string.IsNullOrEmpty(item.SecondaryBoxId) && ItemMultipliers.TryGetValue(item.SecondaryBoxId, out double boxMult))
+                {
+                    mult = boxMult;
+                }
+                else if (ItemMultipliers.TryGetValue(item.PrimaryId, out double primaryMult))
+                {
+                    mult = primaryMult;
+                }
+            }
+
+            rows.Add(new ItemRowModel(
+                PrimaryId: item.PrimaryId,
+                SecondaryBoxId: item.SecondaryBoxId,
+                DisplayName: item.DisplayName,
+                Key: item.Key,
+                Kind: item.Kind,
+                CaliberOrCategory: item.CaliberOrCategory,
+                TierLabel: item.TierLabel,
+                IsTopTier: item.IsTopTier,
+                BulletCount: item.BulletCount,
+                IsCurated: item.IsCurated,
+                IsInCatalog: true,
+                IsExcluded: isExcluded,
+                IsIncluded: isIncluded,
+                Multiplier: mult));
+        }
+
+        // Surface any configured override IDs absent from the hydrated catalog (e.g., unloaded modded ammo or force-included event items)
+        foreach (string id in ExcludedItems
+                     .Union(IncludedItems, StringComparer.OrdinalIgnoreCase)
+                     .Union(ItemMultipliers.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            if (seenIds.Contains(id))
+            {
+                continue;
+            }
+
+            bool isExcluded = ExcludedItems.Contains(id);
+            rows.Add(new ItemRowModel(
+                PrimaryId: id,
+                SecondaryBoxId: null,
+                DisplayName: $"Custom ID ({id})",
+                Key: id,
+                Kind: BoobsCatalogItemKind.AmmoBox,
+                CaliberOrCategory: "Custom",
+                TierLabel: "Unknown",
+                IsTopTier: false,
+                BulletCount: null,
+                IsCurated: false,
+                IsInCatalog: false,
+                IsExcluded: isExcluded,
+                IsIncluded: !isExcluded && IncludedItems.Contains(id),
+                Multiplier: !isExcluded && ItemMultipliers.TryGetValue(id, out double m) ? m : null));
+        }
+
+        string query = _searchText?.Trim() ?? string.Empty;
+
+        return rows
+            .Where(r => MatchesFilter(r) && MatchesQuery(r, query))
+            .OrderByDescending(static r => r.IsExcluded || r.Multiplier.HasValue || r.IsIncluded)
+            .ThenBy(static r => r.Kind)
+            .ThenBy(static r => r.CaliberOrCategory, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private bool MatchesFilter(ItemRowModel row) => _activeFilter switch
+    {
+        "modified" => row.IsExcluded || row.Multiplier.HasValue || row.IsIncluded,
+        "boxes" => row.Kind == BoobsCatalogItemKind.AmmoBox,
+        "grenades" => row.Kind == BoobsCatalogItemKind.Grenades,
+        "ugl" => row.Kind == BoobsCatalogItemKind.UGL,
+        "flares" => row.Kind == BoobsCatalogItemKind.Flares,
+        "toptier" => row.IsTopTier,
+        "modded" => !row.IsCurated,
+        _ => true
+    };
+
+    private static bool MatchesQuery(ItemRowModel row, string query)
+    {
+        if (string.IsNullOrEmpty(query))
+        {
+            return true;
+        }
+
+        return row.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || row.Key.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || row.PrimaryId.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (row.SecondaryBoxId != null && row.SecondaryBoxId.Contains(query, StringComparison.OrdinalIgnoreCase))
+            || row.CaliberOrCategory.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || row.TierLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+}

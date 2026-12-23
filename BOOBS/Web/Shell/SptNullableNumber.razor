@@ -1,0 +1,87 @@
+@namespace BOOBS.Web.Shell
+
+<div class="d-flex align-center flex-wrap gap-2" style="max-width: 100%;">
+    @if (!string.IsNullOrWhiteSpace(AriaLabel))
+    {
+        <label for="@_inputId" class="spt-sr-only">@AriaLabel</label>
+    }
+
+    <MudNumericField T="double?"
+                     InputId="@_inputId"
+                     Value="@Value"
+                     ValueChanged="HandleChangedAsync"
+                     Disabled="@Disabled"
+                     Variant="Variant.Outlined"
+                     Margin="Margin.Dense"
+                     Min="@Min"
+                     Max="@Max"
+                     Step="@Step"
+                     Placeholder="@PlaceholderText"
+                     HideSpinButtons="false"
+                     Style="width: clamp(112px, 34vw, 145px); max-width: 100%;"
+                     Adornment="@(!string.IsNullOrWhiteSpace(Suffix) ? Adornment.End : Adornment.None)"
+                     AdornmentText="@Suffix" />
+
+    @if (Value.HasValue)
+    {
+        <MudTooltip Text="Revert to active preset default">
+            <MudIconButton Icon="@Icons.Material.Filled.RestartAlt"
+                           Size="Size.Small"
+                           Color="Color.Default"
+                           Variant="Variant.Outlined"
+                           Disabled="@Disabled"
+                           aria-label="@ResetButtonAriaLabel"
+                           OnClick="ClearAsync" />
+        </MudTooltip>
+    }
+    else
+    {
+        <MudText Typo="Typo.caption" Class="spt-muted">
+            Preset: @InheritedDisplay
+        </MudText>
+    }
+</div>
+
+@code {
+    private readonly string _inputId = $"spt-num-{Guid.NewGuid():N}";
+
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public EventCallback<double?> ValueChanged { get; set; }
+    [Parameter] public double InheritedValue { get; set; }
+    [Parameter] public double Min { get; set; }
+    [Parameter] public double Max { get; set; } = 1000.0;
+    [Parameter] public double Step { get; set; } = 0.1;
+    [Parameter] public string? Suffix { get; set; }
+    [Parameter] public string Format { get; set; } = "0.##";
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private string InheritedDisplay =>
+        string.Concat(InheritedValue.ToString(Format, CultureInfo.InvariantCulture), Suffix ?? string.Empty);
+
+    private string PlaceholderText =>
+        InheritedValue.ToString(Format, CultureInfo.InvariantCulture);
+
+    private string ResetButtonAriaLabel =>
+        string.IsNullOrWhiteSpace(AriaLabel)
+            ? "Use preset default"
+            : $"Reset {AriaLabel} to preset default";
+
+    private Task HandleChangedAsync(double? next)
+    {
+        if (Disabled)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (next.HasValue && (double.IsNaN(next.Value) || double.IsInfinity(next.Value)))
+        {
+            return Task.CompletedTask;
+        }
+
+        double? clamped = next.HasValue ? Math.Clamp(next.Value, Min, Max) : null;
+        return ValueChanged.InvokeAsync(clamped);
+    }
+
+    private Task ClearAsync() => Disabled ? Task.CompletedTask : ValueChanged.InvokeAsync(null);
+}

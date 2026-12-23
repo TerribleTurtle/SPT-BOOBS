@@ -22,6 +22,13 @@ For larger balance or architecture changes, open an issue first so we can align 
 
 There is no root `.sln` file; pass target `.csproj` paths explicitly from the repository root.
 
+## Project structure
+
+- `BOOBS/BoobsPlugin.cs`: Mod metadata (`IModMetadata` + `IModBlazorMetadata`) plus early (`499,950`), pre-save (`599,990`), and post-load (`1,100,000`) SPT startup plugins.
+- `BOOBS/Core/`: Centralized constants (`BoobsConstants.cs`), config loading/merging/validation (`ConfigLoader*.cs`, `ConfigModels.cs`), curated catalog models (`CatalogModels.cs`), deterministic ID hashing (`DeterministicIdGenerator.cs`), map alias resolution (`MapSlugResolver.cs`), and ancestor checks (`TemplateTraversal.cs`).
+- `BOOBS/Catalog/`, `BOOBS/Features/`, `BOOBS/Loot/`, `BOOBS/Progression/`: Playable ammo/ordnance discovery and tiering, pre-save custom box registration, idempotent `LooseLoot` transformation and weight pipelines, and solo/FIKA party level tracking.
+- `BOOBS/Web/`: SPT Server Information Center (SIC) integration compiled into `BOOBS.dll` via `Microsoft.NET.Sdk.Razor` (`SPTushonka.Server.Web` compile-time only with `PrivateAssets="all"` and `ExcludeAssets="runtime"`): decoupled reusable SIC shell (`Web/Shell/`), 3-tab Blazor config page (`Web/Pages/`), comment-preserving `config.user.jsonc` persistence and atomic runtime reload (`BoobsConfigService.cs`), and built-in `/configs` registration (`BoobsConfigEditorProvider.cs`).
+
 ## Build and test
 
 Build the Release mod DLL and staged layout under `dist/SPT_Runtime/user/mods/BOOBS/` (`Debug` builds stay isolated under `BOOBS/bin/Debug/`):

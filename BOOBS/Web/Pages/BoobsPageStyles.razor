@@ -1,0 +1,113 @@
+@namespace BOOBS.Web.Pages
+
+<style>
+    .boobs-preset-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 0.85rem;
+    }
+
+    .boobs-preset-card {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        text-align: left;
+        cursor: pointer;
+        width: 100%;
+        padding: 0.95rem 1rem;
+        border: 1px solid var(--spt-mod-border, #26262c);
+        border-radius: var(--spt-mod-control-radius, 8px);
+        background: var(--spt-mod-bg, #0b0b0e);
+        color: var(--spt-text, #f8fafc);
+        font-family: inherit;
+        transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .boobs-preset-card:hover {
+        border-color: #52525b;
+        background: #16161b;
+    }
+
+    .boobs-preset-card:focus-visible {
+        outline: 2px solid #38bdf8;
+        outline-offset: 2px;
+    }
+
+    .boobs-preset-card.is-selected {
+        border-color: var(--spt-accent, #facc15);
+        background: rgba(250, 204, 21, 0.08);
+        box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.35);
+    }
+
+    .boobs-preset-title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.35rem;
+    }
+
+    .boobs-item-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1rem;
+        padding: 0.75rem 0.9rem;
+        border: 1px solid var(--spt-mod-border, #26262c);
+        border-radius: var(--spt-mod-control-radius, 8px);
+        background: var(--spt-mod-bg, #0b0b0e);
+    }
+
+    .boobs-item-row.is-modified {
+        border-color: rgba(56, 189, 248, 0.55);
+        background: rgba(56, 189, 248, 0.06);
+    }
+
+    .boobs-item-row.is-included {
+        border-color: rgba(52, 211, 153, 0.5);
+        background: rgba(52, 211, 153, 0.06);
+    }
+
+    .boobs-item-row.is-excluded {
+        border-color: rgba(248, 113, 113, 0.55);
+        background: rgba(248, 113, 113, 0.07);
+    }
+
+    .boobs-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.1rem 0.45rem;
+        border-radius: 999px;
+        border: 1px solid var(--spt-mod-border-strong, #33333a);
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: var(--spt-text-muted, #a1a1aa);
+    }
+
+    .boobs-tag.is-top {
+        border-color: rgba(250, 204, 21, 0.45);
+        color: var(--spt-accent, #facc15);
+    }
+
+    .boobs-tag.is-ordnance {
+        border-color: rgba(245, 158, 11, 0.55);
+        color: #fbbf24;
+    }
+
+    .boobs-tag.is-modded {
+        border-color: rgba(56, 189, 248, 0.45);
+        color: var(--spt-info, #38bdf8);
+    }
+
+    .boobs-tag.is-included {
+        border-color: rgba(52, 211, 153, 0.5);
+        color: #6ee7b7;
+    }
+
+    .boobs-tag.is-disabled-cat {
+        border-color: rgba(248, 113, 113, 0.45);
+        color: #fca5a5;
+    }
+</style>

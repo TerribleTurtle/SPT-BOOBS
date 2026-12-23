@@ -7,6 +7,7 @@ using BOOBS.Features;
 using BOOBS.Loot;
 using BOOBS.Progression;
 using BOOBS.Tests.Fixtures;
+using BOOBS.Web;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.DI;
@@ -67,6 +68,8 @@ public sealed class PluginLifecycleAndRaidHarnessTests
         Type[] expectedInjectables =
         [
             typeof(AmmoCatalogService),
+            typeof(BoobsConfigEditorProvider),
+            typeof(BoobsConfigService),
             typeof(BoobsEarlyPlugin),
             typeof(BoobsLatePlugin),
             typeof(BoobsPreSavePlugin),
@@ -94,7 +97,9 @@ public sealed class PluginLifecycleAndRaidHarnessTests
             typeof(CustomAmmoBoxService),
             typeof(SessionLevelTracker),
             typeof(LootWeightCalculator),
-            typeof(LooseLootTransformer)
+            typeof(LooseLootTransformer),
+            typeof(BoobsConfigService),
+            typeof(BoobsConfigEditorProvider)
         ];
 
         foreach (Type singletonType in expectedSingletons)
