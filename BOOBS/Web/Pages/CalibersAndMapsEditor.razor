@@ -51,10 +51,10 @@
                         string calInputId = $"boobs-cal-mult-{calIndex++}-{SanitizeHtmlIdSegment(cal.Key)}";
 
                         <MudItem xs="12" sm="6" md="4">
-                            <div class="boobs-item-row @(modified ? "is-modified" : string.Empty)">
-                                <div style="flex: 1 1 120px; min-width: 0;">
+                            <div class="boobs-item-row boobs-compact-card @(modified ? "is-modified" : string.Empty)">
+                                <div style="flex: 1 1 88px; min-width: 0;">
                                     <div class="d-flex align-center flex-wrap gap-1">
-                                        <span style="font-weight: 800; font-size: 0.9rem; overflow-wrap: anywhere;">@cal.Label</span>
+                                        <span style="font-weight: 800; font-size: 0.88rem; overflow-wrap: anywhere;">@cal.Label</span>
                                         @if (cal.IsModded)
                                         {
                                             <span class="boobs-tag is-modded">Modded</span>
@@ -64,11 +64,11 @@
                                             <span class="boobs-tag is-disabled-cat">Off</span>
                                         }
                                     </div>
-                                    <div class="spt-mono spt-muted" style="font-size: 0.72rem; overflow-wrap: anywhere;">
-                                        @cal.Key · weight @presetWeight.ToString("0.0#", CultureInfo.InvariantCulture)
+                                    <div class="spt-mono spt-muted" style="font-size: 0.71rem; overflow-wrap: anywhere;">
+                                        @cal.Key · wt @presetWeight.ToString("0.0#", CultureInfo.InvariantCulture)
                                     </div>
                                 </div>
-                                <div class="d-flex align-center gap-1" style="flex: 0 0 auto; max-width: 100%;">
+                                <div class="d-flex align-center gap-1" style="flex: 0 0 auto;">
                                     <label for="@calInputId" class="spt-sr-only">@($"{cal.Label} spawn multiplier")</label>
                                     <MudNumericField T="double"
                                                      InputId="@calInputId"
@@ -81,7 +81,7 @@
                                                      Step="0.1"
                                                      Adornment="Adornment.End"
                                                      AdornmentText="x"
-                                                     Style="width: 112px;" />
+                                                     Style="width: 92px;" />
                                     @if (modified || canRemove)
                                     {
                                         <MudTooltip Text="@(canRemove ? "Remove custom caliber entry" : "Reset to default")">
@@ -157,14 +157,14 @@
                 string mapInputId = $"boobs-map-mult-{mapIndex++}-{SanitizeHtmlIdSegment(map.Slug)}";
 
                 <MudItem xs="12" sm="6" md="4">
-                    <div class="boobs-item-row @(modified ? "is-modified" : string.Empty)">
-                        <div style="flex: 1 1 120px; min-width: 0;">
-                            <div style="font-weight: 800; font-size: 0.9rem; overflow-wrap: anywhere;">@map.Label</div>
-                            <div class="spt-mono spt-muted" style="font-size: 0.72rem; overflow-wrap: anywhere;">
-                                @map.Slug · @(definedInBaseConfig ? "default" : (Math.Abs(inheritedParent - BoobsConstants.NeutralMultiplier) > 1e-9 ? "inherits" : "default")) @defaultVal.ToString("0.0#", CultureInfo.InvariantCulture)x
+                    <div class="boobs-item-row boobs-compact-card @(modified ? "is-modified" : string.Empty)">
+                        <div style="flex: 1 1 88px; min-width: 0;">
+                            <div style="font-weight: 800; font-size: 0.88rem; overflow-wrap: anywhere;">@map.Label</div>
+                            <div class="spt-mono spt-muted" style="font-size: 0.71rem; overflow-wrap: anywhere;">
+                                @map.Slug · @(definedInBaseConfig ? "def" : (Math.Abs(inheritedParent - BoobsConstants.NeutralMultiplier) > 1e-9 ? "inh" : "def")) @defaultVal.ToString("0.0#", CultureInfo.InvariantCulture)x
                             </div>
                         </div>
-                        <div class="d-flex align-center gap-1" style="flex: 0 0 auto; max-width: 100%;">
+                        <div class="d-flex align-center gap-1" style="flex: 0 0 auto;">
                             <label for="@mapInputId" class="spt-sr-only">@($"{map.Label} ammo spawn multiplier")</label>
                             <MudNumericField T="double"
                                              InputId="@mapInputId"
@@ -177,7 +177,7 @@
                                              Step="0.05"
                                              Adornment="Adornment.End"
                                              AdornmentText="x"
-                                             Style="width: 112px;" />
+                                             Style="width: 92px;" />
                             @if (modified || canRemove)
                             {
                                 <MudTooltip Text="@(canRemove ? "Remove custom map entry" : "Reset to default")">

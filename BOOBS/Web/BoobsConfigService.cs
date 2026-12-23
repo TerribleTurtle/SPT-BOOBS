@@ -166,7 +166,7 @@ public sealed class BoobsConfigService
     {
         lock (_sync)
         {
-            BoobsConfig diskRaw = ConfigLoader.LoadEffectiveRawConfig(_configProvider.ModDirectory, _logger);
+            BoobsConfig diskRaw = ConfigLoader.LoadEffectiveRawConfig(_configProvider.ModDirectory, logger: null);
             JsonObject runtimeObj = BuildCanonicalComparisonNode(_currentRuntimeRaw);
             JsonObject diskObj = BuildCanonicalComparisonNode(diskRaw);
             return !AreJsonValuesEquivalent(runtimeObj, diskObj);

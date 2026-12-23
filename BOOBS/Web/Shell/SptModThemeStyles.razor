@@ -393,14 +393,32 @@
 
     .mud-snackbar.mud-alert-filled-warning,
     .mud-snackbar.mud-alert-filled-warning .mud-snackbar-content-message,
-    .mud-snackbar.mud-alert-filled-warning .mud-icon-root,
+    .mud-snackbar.mud-alert-filled-warning .mud-icon-root {
+        background-color: #261f09 !important;
+        border: 1px solid rgba(250, 204, 21, 0.55);
+        color: #fef9c3 !important;
+    }
+
     .mud-snackbar.mud-alert-filled-info,
     .mud-snackbar.mud-alert-filled-info .mud-snackbar-content-message,
-    .mud-snackbar.mud-alert-filled-info .mud-icon-root,
+    .mud-snackbar.mud-alert-filled-info .mud-icon-root {
+        background-color: #0d1d30 !important;
+        border: 1px solid rgba(56, 189, 248, 0.55);
+        color: #e0f2fe !important;
+    }
+
     .mud-snackbar.mud-alert-filled-success,
     .mud-snackbar.mud-alert-filled-success .mud-snackbar-content-message,
     .mud-snackbar.mud-alert-filled-success .mud-icon-root {
-        color: #09090b;
+        background-color: #0d261c !important;
+        border: 1px solid rgba(52, 211, 153, 0.55);
+        color: #ecfdf5 !important;
+    }
+
+    .mud-snackbar .mud-snackbar-content-message,
+    .mud-snackbar .mud-icon-root {
+        background-color: transparent !important;
+        border: none !important;
     }
 
     @@media (pointer: coarse) {
