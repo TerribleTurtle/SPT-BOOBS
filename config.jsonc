@@ -10,7 +10,7 @@
   //      - "Balanced" : 1.0x spawn mult, smooth solo/FIKA progression, 1/24/42 level curve (default)
   //      - "Abundant" : 1.4x spawn mult, richer AP & ordnance odds, 1/18/36 level curve
   //      - "Custom"   : full manual control via Section 5 "custom" block below
-  //    Tip: Put personal tweaks in sibling config.user.jsonc so mod updates never overwrite them.
+  //    Tip: Edit live via SPT's Server Information Center (/boobs) or put personal tweaks in sibling config.user.jsonc so mod updates never overwrite them.
   // ===========================================================================
   "enabled": true,
   "preset": "Balanced",

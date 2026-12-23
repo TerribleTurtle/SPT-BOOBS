@@ -15,6 +15,8 @@
     <PackageReference Include="SPTushonka.DI" Version="$(SptPackageVersion)" />
     <PackageReference Include="SPTushonka.Reflection" Version="$(SptPackageVersion)" />
     <PackageReference Include="SPTushonka.Server.Core" Version="$(SptPackageVersion)" />
+    <PackageReference Include="SPTushonka.Server.Web" Version="$(SptPackageVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

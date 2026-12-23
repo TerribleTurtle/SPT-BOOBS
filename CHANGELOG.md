@@ -2,6 +2,20 @@
 
 Built on Jehree's original BOOBS (`v3.2.1` for SPT 4.0).
 
+## [5.1.0]
+
+SPT `5.0.x` (`.NET 10`), server-only (FIKA host only), mid-wipe safe. Extract `BOOBS-5.1.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`. For SPT `4.1.x`, stay on `v4.0.0`; for SPT `4.0`, stay on Jehree's `v3.2.1`.
+
+Adds a built-in SPT `5.0` Server Information Center (SIC) web configuration UI and live next-raid config reload—no extra mods or setup required.
+
+### Added
+- **Built-in Server Information Center web UI (`/boobs`):** Automatically appears in SPT's SIC sidebar and Mod Pages after install, organized into three tabs (**General & Rules**, **Calibers & Maps**, and **Item Overrides**) styled to match SPT `5.0` across desktop and mobile viewports.
+- **Live next-raid reload & comment-preserving overrides:** Switch presets (`Classic`, `Hardcore`, `Balanced`, `Abundant`, `Custom`), toggle grenades/UGL/flares, level scaling, loose single-round spots, or `debugLogs`, tune all 31 built-in and modded calibers plus all 18 raid maps (with overarching `factory` and `laboratory` inheritance), and search or override any ammo box or ordnance item by localized EFT name, caliber, tier, or 24-hex ID without restarting SPT. Saves only minimal diffs to `config.user.jsonc` while keeping `config.jsonc` comments and any hand-edited Section 5 `custom` overrides untouched.
+- **Built-in `/configs` integration & safety guards:** Registers BOOBS under `/configs` → **Mods** for raw JSON, Section 5 `custom` tables, and `spawnpointItemBlacklist` editing, detects runtime-vs-disk drift, warns before and after saving startup-only changes (enabling after a disabled boot, turning on `enableAutoDiscovery` after booting with it off, or force-including unhydrated `includedItems` IDs), and requires confirmation before **Reset Overrides** restores the clean `config.user.jsonc` starter template.
+
+### Upgrading from 5.0.0
+- Drop-in update: `configVersion` stays `1`, all 186 curated box IDs and 32 ordnance entries stay identical, and existing `config.user.jsonc` overrides carry over cleanly.
+
 ## [5.0.0]
 
 Official release for SPT `5.0.x` (`.NET 10`, built against official `SPTushonka.*` `5.0.0` / EFT `1.3.5.1.48982`), server-only (FIKA host only). For SPT `4.1.x`, stay on `v4.0.0`; for SPT `4.0`, stay on Jehree's `v3.2.1`. Extract `BOOBS-5.0.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.

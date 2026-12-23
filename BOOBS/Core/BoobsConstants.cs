@@ -17,10 +17,16 @@ public static class BoobsConstants
     public const string ModGuid = "com.jehree.boobs";
     public const string ModName = "BOOBS";
     public const string ModAuthor = "Jehree";
-    public const string ModVersion = "5.0.0";
+    public const string ModVersion = "5.1.0";
     public const string SptVersionRange = "~5.0.0";
     public const string ModLicense = "MIT";
     public const string ModUrl = "https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs";
+
+    public const string SicHomePageRoute = "/boobs";
+    public const string SicHomePageDescription =
+        "Configure ammo box & ordnance presets, level scaling, caliber & map multipliers, and per-item overrides.";
+    public const string SicConfigEditorId = "boobs";
+    public const string SicConfigEditorDisplayName = ModName;
 
     public static readonly string[] ModContributors = ["TerribleTurtle"];
 

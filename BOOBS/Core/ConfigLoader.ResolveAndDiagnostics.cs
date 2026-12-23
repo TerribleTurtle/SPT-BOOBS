@@ -13,6 +13,32 @@ public static partial class ConfigLoader
     public static ResolvedSettings Resolve(BoobsConfig raw, ISptLogger<ConfigProvider>? logger = null) =>
         ResolveCore(raw, ConfigOverlayProvenance.Empty, logger);
 
+    internal static PresetDefinition ResolveEffectivePresetDefaults(
+        string? rawPreset,
+        CustomPresetConfig? custom)
+    {
+        PresetName preset = ParsePreset(rawPreset, ConfigOverlayProvenance.Empty, logger: null);
+        PresetDefinition baseDef = BoobsConstants.GetPresetDefinition(preset);
+        if (preset != PresetName.Custom || custom == null)
+        {
+            return baseDef;
+        }
+
+        ResolvedSettings resolved = ResolveCore(
+            new BoobsConfig { Preset = nameof(PresetName.Custom), Custom = custom },
+            ConfigOverlayProvenance.Empty,
+            logger: null);
+
+        return new PresetDefinition(
+            BaseSpawnChanceMultiplier: resolved.BaseSpawnChanceMultiplier,
+            EnableLevelScaling: resolved.EnableLevelScaling,
+            IncludeLooseAmmoSpawnpoints: resolved.IncludeLooseAmmoSpawnpoints,
+            LevelCurve: resolved.LevelCurve,
+            DefaultModdedCaliberWeight: resolved.DefaultModdedCaliberWeight,
+            CaliberWeights: resolved.CaliberWeights,
+            TierMultipliers: resolved.TierMultipliers);
+    }
+
     private static ResolvedSettings ResolveCore(
         BoobsConfig raw,
         ConfigOverlayProvenance provenance,

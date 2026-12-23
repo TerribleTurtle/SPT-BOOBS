@@ -1,0 +1,455 @@
+@namespace BOOBS.Web.Pages
+
+@using System.Collections.Frozen
+@using BOOBS.Core
+
+<MudStack Spacing="4">
+    <SptSettingSection Title="Per-Caliber &amp; Ordnance Multipliers"
+                       Subtitle="Scale spawn weights for individual calibers or ordnance categories on top of your active preset (1.0x = preset default, 0.0x = disable that caliber). Applies live next raid."
+                       Icon="@Icons.Material.Filled.Category">
+        <MudStack Spacing="3">
+            <div class="spt-mod-filter-group" role="group" aria-label="Filter calibers">
+                @foreach (string filter in CaliberFilterModes)
+                {
+                    bool active = _caliberFilter == filter;
+                    <button type="button"
+                            class="spt-mod-filter-pill @(active ? "is-active" : string.Empty)"
+                            aria-pressed="@(active ? "true" : "false")"
+                            @onclick="() => _caliberFilter = filter">
+                        @FormatCaliberFilterLabel(filter)
+                    </button>
+                }
+            </div>
+
+            @{
+                List<CaliberRow> visibleCalibers = GetVisibleCaliberRows();
+            }
+
+            @if (visibleCalibers.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="spt-mod-alert spt-mod-alert-info">
+                    No calibers match the selected filter.
+                </MudAlert>
+            }
+            else
+            {
+                <MudGrid Spacing="2">
+                    @{
+                        int calIndex = 0;
+                    }
+                    @foreach (CaliberRow cal in visibleCalibers)
+                    {
+                        bool definedInBase = BaseCaliberMultipliers.TryGetValue(cal.Key, out double baseVal);
+                        double defaultVal = definedInBase ? baseVal : BoobsConstants.NeutralMultiplier;
+                        double current = CaliberMultipliers.TryGetValue(cal.Key, out double v) ? v : defaultVal;
+                        bool modified = Math.Abs(current - defaultVal) > 1e-9;
+                        bool canRemove = cal.IsCustomConfigOnly && !definedInBase;
+                        double presetWeight = ActiveCaliberWeights.TryGetValue(cal.Key, out double w)
+                            ? w
+                            : DefaultModdedCaliberWeight;
+                        bool isDisabledCategory = IsDisabledOrdnanceCategory(cal.Key);
+                        string calInputId = $"boobs-cal-mult-{calIndex++}-{SanitizeHtmlIdSegment(cal.Key)}";
+
+                        <MudItem xs="12" sm="6" md="4">
+                            <div class="boobs-item-row boobs-compact-card @(modified ? "is-modified" : string.Empty)">
+                                <div style="flex: 1 1 88px; min-width: 0;">
+                                    <div class="d-flex align-center flex-wrap gap-1">
+                                        <span style="font-weight: 800; font-size: 0.88rem; overflow-wrap: anywhere;">@cal.Label</span>
+                                        @if (cal.IsModded)
+                                        {
+                                            <span class="boobs-tag is-modded">Modded</span>
+                                        }
+                                        @if (isDisabledCategory)
+                                        {
+                                            <span class="boobs-tag is-disabled-cat">Off</span>
+                                        }
+                                    </div>
+                                    <div class="spt-mono spt-muted" style="font-size: 0.71rem; overflow-wrap: anywhere;">
+                                        @cal.Key · wt @presetWeight.ToString("0.0#", CultureInfo.InvariantCulture)
+                                    </div>
+                                </div>
+                                <div class="d-flex align-center gap-1" style="flex: 0 0 auto;">
+                                    <label for="@calInputId" class="spt-sr-only">@($"{cal.Label} spawn multiplier")</label>
+                                    <MudNumericField T="double"
+                                                     InputId="@calInputId"
+                                                     Value="@current"
+                                                     ValueChanged="val => OnCaliberMultiplierChanged.InvokeAsync((cal.Key, val))"
+                                                     Variant="Variant.Outlined"
+                                                     Margin="Margin.Dense"
+                                                     Min="0.0"
+                                                     Max="100.0"
+                                                     Step="0.1"
+                                                     Adornment="Adornment.End"
+                                                     AdornmentText="x"
+                                                     Style="width: 92px;" />
+                                    @if (modified || canRemove)
+                                    {
+                                        <MudTooltip Text="@(canRemove ? "Remove custom caliber entry" : "Reset to default")">
+                                            <MudIconButton Icon="@(canRemove ? Icons.Material.Filled.Close : Icons.Material.Filled.RestartAlt)"
+                                                           Size="Size.Small"
+                                                           Variant="Variant.Outlined"
+                                                           aria-label="@(canRemove ? $"Remove {cal.Label} custom caliber" : $"Reset {cal.Label} multiplier")"
+                                                           OnClick="() => OnCaliberMultiplierReset.InvokeAsync(cal.Key)" />
+                                        </MudTooltip>
+                                    }
+                                </div>
+                            </div>
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+
+            <div class="d-flex flex-wrap align-center gap-2 pt-3" style="border-top: 1px solid rgba(38, 38, 44, 0.85);">
+                <div style="flex: 1 1 240px; min-width: min(100%, 200px);">
+                    <label for="boobs-custom-cal-key" class="spt-sr-only">Modded caliber key</label>
+                    <MudTextField T="string"
+                                  InputId="boobs-custom-cal-key"
+                                  @bind-Value="_newCaliberKey"
+                                  Placeholder="Modded caliber key (e.g. Caliber65Creedmoor)"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  FullWidth="true"
+                                  UserAttributes="@IdentifierInputAttributes" />
+                </div>
+                <label for="boobs-custom-cal-mult" class="spt-sr-only">Modded caliber multiplier</label>
+                <MudNumericField T="double"
+                                 InputId="boobs-custom-cal-mult"
+                                 @bind-Value="_newCaliberMultiplier"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense"
+                                 Min="0.0"
+                                 Max="100.0"
+                                 Step="0.1"
+                                 Adornment="Adornment.End"
+                                 AdornmentText="x"
+                                 Style="width: clamp(104px, 32vw, 120px);" />
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Default"
+                           Class="spt-mod-neutral-btn"
+                           Size="Size.Small"
+                           Disabled="@string.IsNullOrWhiteSpace(_newCaliberKey)"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="AddCustomCaliberAsync">
+                    Add Caliber
+                </MudButton>
+            </div>
+        </MudStack>
+    </SptSettingSection>
+
+    <SptSettingSection Title="Per-Map Multipliers"
+                       Subtitle="Scale loose-loot ammo spawn probability on specific maps (1.0x = neutral, 0.0x = disable BOOBS on that map). 'factory' covers Day/Night/Event unless overridden; 'laboratory' covers Dark/Event unless overridden."
+                       Icon="@Icons.Material.Filled.Map">
+        <MudGrid Spacing="2">
+            @{
+                int mapIndex = 0;
+            }
+            @foreach (MapRow map in GetAllMapRows())
+            {
+                bool definedInBaseConfig = BaseMapMultipliers.TryGetValue(map.Slug, out double baseVal);
+                double inheritedParent = BoobsConfigService.GetInheritedParentMapMultiplier(map.Slug, MapMultipliers);
+                double defaultVal = definedInBaseConfig ? baseVal : inheritedParent;
+                bool hasExplicitOverride = MapMultipliers.TryGetValue(map.Slug, out double v);
+                double current = hasExplicitOverride ? v : defaultVal;
+                bool modified = definedInBaseConfig
+                    ? (!hasExplicitOverride || Math.Abs(current - baseVal) > 1e-9)
+                    : (hasExplicitOverride && Math.Abs(current - inheritedParent) > 1e-9);
+                bool canRemove = map.IsCustomModdedMap && !definedInBaseConfig;
+                string mapInputId = $"boobs-map-mult-{mapIndex++}-{SanitizeHtmlIdSegment(map.Slug)}";
+
+                <MudItem xs="12" sm="6" md="4">
+                    <div class="boobs-item-row boobs-compact-card @(modified ? "is-modified" : string.Empty)">
+                        <div style="flex: 1 1 88px; min-width: 0;">
+                            <div style="font-weight: 800; font-size: 0.88rem; overflow-wrap: anywhere;">@map.Label</div>
+                            <div class="spt-mono spt-muted" style="font-size: 0.71rem; overflow-wrap: anywhere;">
+                                @map.Slug · @(definedInBaseConfig ? "def" : (Math.Abs(inheritedParent - BoobsConstants.NeutralMultiplier) > 1e-9 ? "inh" : "def")) @defaultVal.ToString("0.0#", CultureInfo.InvariantCulture)x
+                            </div>
+                        </div>
+                        <div class="d-flex align-center gap-1" style="flex: 0 0 auto;">
+                            <label for="@mapInputId" class="spt-sr-only">@($"{map.Label} ammo spawn multiplier")</label>
+                            <MudNumericField T="double"
+                                             InputId="@mapInputId"
+                                             Value="@current"
+                                             ValueChanged="val => OnMapMultiplierChanged.InvokeAsync((map.Slug, val))"
+                                             Variant="Variant.Outlined"
+                                             Margin="Margin.Dense"
+                                             Min="0.0"
+                                             Max="100.0"
+                                             Step="0.05"
+                                             Adornment="Adornment.End"
+                                             AdornmentText="x"
+                                             Style="width: 92px;" />
+                            @if (modified || canRemove)
+                            {
+                                <MudTooltip Text="@(canRemove ? "Remove custom map entry" : "Reset to default")">
+                                    <MudIconButton Icon="@(canRemove ? Icons.Material.Filled.Close : Icons.Material.Filled.RestartAlt)"
+                                                   Size="Size.Small"
+                                                   Variant="Variant.Outlined"
+                                                   aria-label="@(canRemove ? $"Remove {map.Label} custom map" : $"Reset {map.Label} multiplier")"
+                                                   OnClick="() => OnMapMultiplierReset.InvokeAsync(map.Slug)" />
+                                </MudTooltip>
+                            }
+                        </div>
+                    </div>
+                </MudItem>
+            }
+        </MudGrid>
+
+        <div class="d-flex flex-wrap align-center gap-2 mt-4 pt-3" style="border-top: 1px solid rgba(38, 38, 44, 0.85);">
+            <div style="flex: 1 1 240px; min-width: min(100%, 200px);">
+                <label for="boobs-custom-map-id" class="spt-sr-only">Modded map ID</label>
+                <MudTextField T="string"
+                              InputId="boobs-custom-map-id"
+                              @bind-Value="_newMapId"
+                              Placeholder="Modded map ID (e.g. modded_bunker)"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              FullWidth="true"
+                              UserAttributes="@IdentifierInputAttributes" />
+            </div>
+            <label for="boobs-custom-map-mult" class="spt-sr-only">Modded map spawn multiplier</label>
+            <MudNumericField T="double"
+                             InputId="boobs-custom-map-mult"
+                             @bind-Value="_newMapMultiplier"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             Min="0.0"
+                             Max="100.0"
+                             Step="0.1"
+                             Adornment="Adornment.End"
+                             AdornmentText="x"
+                             Style="width: clamp(104px, 32vw, 120px);" />
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Class="spt-mod-neutral-btn"
+                       Size="Size.Small"
+                       Disabled="@string.IsNullOrWhiteSpace(_newMapId)"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="AddCustomMapAsync">
+                Add Map
+            </MudButton>
+        </div>
+    </SptSettingSection>
+</MudStack>
+
+@code {
+    private sealed record CaliberRow(string Key, string Label, string Group, bool IsModded, bool IsCustomConfigOnly);
+    private sealed record MapRow(string Slug, string Label, bool IsCustomModdedMap);
+
+    private static readonly string[] CaliberFilterModes = ["all", "modified", "ordnance", "rifle", "pistol", "shotgun", "modded"];
+
+    private static readonly Dictionary<string, object> IdentifierInputAttributes = new()
+    {
+        ["autocorrect"] = "off",
+        ["autocapitalize"] = "none",
+        ["spellcheck"] = "false"
+    };
+
+    private static readonly IReadOnlyList<CaliberRow> BuiltInCalibers =
+    [
+        new("Grenades", "Grenades", "ordnance", false, false),
+        new("UGL", "40mm UGL Shells", "ordnance", false, false),
+        new("Flares", "Signal Flares", "ordnance", false, false),
+        new("5_45x39", "5.45x39 mm", "rifle", false, false),
+        new("5_56x45", "5.56x45 mm", "rifle", false, false),
+        new("7_62x39", "7.62x39 mm", "rifle", false, false),
+        new("7_62x51", "7.62x51 mm", "rifle", false, false),
+        new("7_62x54R", "7.62x54R", "rifle", false, false),
+        new("300blk", ".300 Blackout", "rifle", false, false),
+        new("9x39", "9x39 mm", "rifle", false, false),
+        new("366tkm", ".366 TKM", "rifle", false, false),
+        new("5_8x42", "5.8x42 mm", "rifle", false, false),
+        new("308me", ".308 Marlin Express", "rifle", false, false),
+        new("9_3x64", "9.3x64 mm", "rifle", false, false),
+        new("6_8x51", "6.8x51 mm", "rifle", false, false),
+        new("12_7x55", "12.7x55 mm", "rifle", false, false),
+        new("338lapua", ".338 Lapua", "rifle", false, false),
+        new("50bmg", ".50 BMG", "rifle", false, false),
+        new("9x19", "9x19 mm", "pistol", false, false),
+        new("45", ".45 ACP", "pistol", false, false),
+        new("9x18", "9x18 mm", "pistol", false, false),
+        new("7_62x25", "7.62x25 mm", "pistol", false, false),
+        new("9x21", "9x21 mm", "pistol", false, false),
+        new("5_7x28", "5.7x28 mm", "pistol", false, false),
+        new("4_6x30", "4.6x30 mm", "pistol", false, false),
+        new("357", ".357 Magnum", "pistol", false, false),
+        new("50ae", ".50 AE", "pistol", false, false),
+        new("Disk", "20x1 mm Disk", "pistol", false, false),
+        new("12x70", "12/70 Shotgun", "shotgun", false, false),
+        new("20x70", "20/70 Shotgun", "shotgun", false, false),
+        new("23x75", "23x75 mm Shotgun", "shotgun", false, false)
+    ];
+
+    private static readonly IReadOnlyList<MapRow> BuiltInMaps =
+    [
+        new("factory", "Factory (All Variants)", false),
+        new("customs", "Customs", false),
+        new("factory_day", "Factory (Day)", false),
+        new("factory_night", "Factory (Night)", false),
+        new("factory_event", "Factory (Event)", false),
+        new("ground_zero", "Ground Zero", false),
+        new("ground_zero_high", "Ground Zero (High)", false),
+        new("icebreaker", "Icebreaker", false),
+        new("interchange", "Interchange", false),
+        new("laboratory", "The Lab", false),
+        new("laboratory_dark", "The Lab (Dark)", false),
+        new("laboratory_event", "The Lab (Event)", false),
+        new("labyrinth", "Labyrinth", false),
+        new("lighthouse", "Lighthouse", false),
+        new("reserve", "Reserve", false),
+        new("shoreline", "Shoreline", false),
+        new("streets", "Streets of Tarkov", false),
+        new("terminal", "Terminal", false),
+        new("woods", "Woods", false)
+    ];
+
+    [Parameter, EditorRequired] public FrozenDictionary<string, double> ActiveCaliberWeights { get; set; } = BoobsConstants.BalancedCaliberWeights;
+    [Parameter] public double DefaultModdedCaliberWeight { get; set; } = BoobsConstants.DefaultModdedCaliberWeight;
+    [Parameter] public IReadOnlyList<string> DiscoveredModdedCalibers { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, double> CaliberMultipliers { get; set; } = new Dictionary<string, double>();
+    [Parameter] public IReadOnlyDictionary<string, double> BaseCaliberMultipliers { get; set; } = new Dictionary<string, double>();
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, double> MapMultipliers { get; set; } = new Dictionary<string, double>();
+    [Parameter] public IReadOnlyDictionary<string, double> BaseMapMultipliers { get; set; } = new Dictionary<string, double>();
+    [Parameter] public bool EnableGrenades { get; set; } = true;
+    [Parameter] public bool EnableUglShells { get; set; } = true;
+    [Parameter] public bool EnableFlares { get; set; } = true;
+    [Parameter] public EventCallback<(string CaliberKey, double Multiplier)> OnCaliberMultiplierChanged { get; set; }
+    [Parameter] public EventCallback<string> OnCaliberMultiplierReset { get; set; }
+    [Parameter] public EventCallback<(string MapSlug, double Multiplier)> OnMapMultiplierChanged { get; set; }
+    [Parameter] public EventCallback<string> OnMapMultiplierReset { get; set; }
+
+    private string _caliberFilter = "all";
+    private string _newCaliberKey = string.Empty;
+    private double _newCaliberMultiplier = 1.25;
+    private string _newMapId = string.Empty;
+    private double _newMapMultiplier = 1.25;
+
+    private List<CaliberRow> GetAllCaliberRows()
+    {
+        HashSet<string> known = new(BuiltInCalibers.Select(static c => c.Key), StringComparer.OrdinalIgnoreCase);
+        List<CaliberRow> rows = new(BuiltInCalibers);
+
+        foreach (string modded in DiscoveredModdedCalibers)
+        {
+            if (known.Add(modded))
+            {
+                rows.Add(new CaliberRow(modded, modded, "modded", IsModded: true, IsCustomConfigOnly: false));
+            }
+        }
+
+        foreach (string key in CaliberMultipliers.Keys
+                     .Union(BaseCaliberMultipliers.Keys, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(static k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            if (known.Add(key))
+            {
+                rows.Add(new CaliberRow(key, key, "modded", IsModded: true, IsCustomConfigOnly: true));
+            }
+        }
+
+        return rows;
+    }
+
+    private List<CaliberRow> GetVisibleCaliberRows()
+    {
+        List<CaliberRow> all = GetAllCaliberRows();
+        return _caliberFilter switch
+        {
+            "modified" => all.Where(IsCaliberModified).ToList(),
+            "ordnance" or "rifle" or "pistol" or "shotgun" or "modded" => all.Where(c => c.Group == _caliberFilter).ToList(),
+            _ => all
+        };
+    }
+
+    private bool IsCaliberModified(CaliberRow cal)
+    {
+        double baseVal = BaseCaliberMultipliers.GetValueOrDefault(cal.Key, BoobsConstants.NeutralMultiplier);
+        double current = CaliberMultipliers.TryGetValue(cal.Key, out double v) ? v : baseVal;
+        return Math.Abs(current - baseVal) > 1e-9;
+    }
+
+    private bool IsDisabledOrdnanceCategory(string key) =>
+        (string.Equals(key, nameof(LooseItemCategory.Grenades), StringComparison.OrdinalIgnoreCase) && !EnableGrenades)
+        || (string.Equals(key, nameof(LooseItemCategory.UGL), StringComparison.OrdinalIgnoreCase) && !EnableUglShells)
+        || (string.Equals(key, nameof(LooseItemCategory.Flares), StringComparison.OrdinalIgnoreCase) && !EnableFlares);
+
+    private string FormatCaliberFilterLabel(string filter) => filter switch
+    {
+        "all" => "All",
+        "modified" => $"Modified ({GetAllCaliberRows().Count(IsCaliberModified)})",
+        "ordnance" => "Ordnance",
+        "rifle" => "Rifle",
+        "pistol" => "Pistol / SMG",
+        "shotgun" => "Shotgun",
+        "modded" => "Modded",
+        _ => filter
+    };
+
+    private List<MapRow> GetAllMapRows()
+    {
+        HashSet<string> known = new(BuiltInMaps.Select(static m => m.Slug), StringComparer.OrdinalIgnoreCase);
+        List<MapRow> rows = new(BuiltInMaps);
+
+        foreach (string slug in MapMultipliers.Keys
+                     .Union(BaseMapMultipliers.Keys, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(static k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!known.Contains(slug))
+            {
+                rows.Add(new MapRow(slug, slug, IsCustomModdedMap: true));
+            }
+        }
+
+        return rows;
+    }
+
+    private async Task AddCustomCaliberAsync()
+    {
+        string trimmed = _newCaliberKey?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return;
+        }
+
+        double mult = double.IsNaN(_newCaliberMultiplier) || double.IsInfinity(_newCaliberMultiplier)
+            ? BoobsConstants.NeutralMultiplier
+            : Math.Clamp(_newCaliberMultiplier, 0.0, 100.0);
+
+        await OnCaliberMultiplierChanged.InvokeAsync((trimmed, mult));
+        _newCaliberKey = string.Empty;
+        _newCaliberMultiplier = 1.25;
+    }
+
+    private async Task AddCustomMapAsync()
+    {
+        string trimmed = _newMapId?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return;
+        }
+
+        double mult = double.IsNaN(_newMapMultiplier) || double.IsInfinity(_newMapMultiplier)
+            ? BoobsConstants.NeutralMultiplier
+            : Math.Clamp(_newMapMultiplier, 0.0, 100.0);
+
+        await OnMapMultiplierChanged.InvokeAsync((trimmed, mult));
+        _newMapId = string.Empty;
+        _newMapMultiplier = 1.25;
+    }
+
+    private static string SanitizeHtmlIdSegment(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return "unknown";
+        }
+
+        Span<char> buffer = value.Length <= 128 ? stackalloc char[value.Length] : new char[value.Length];
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            buffer[i] = char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '-';
+        }
+
+        return new string(buffer);
+    }
+}

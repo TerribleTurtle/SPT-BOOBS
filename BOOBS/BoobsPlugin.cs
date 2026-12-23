@@ -11,10 +11,11 @@ using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Spt.Mod;
 using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Web;
 
 namespace BOOBS;
 
-public record ModMetadata : IModMetadata
+public record ModMetadata : IModMetadata, IModBlazorMetadata
 {
     public string ModGuid { get; init; } = BoobsConstants.ModGuid;
     public string Name { get; init; } = BoobsConstants.ModName;
@@ -27,6 +28,9 @@ public record ModMetadata : IModMetadata
     public bool HasPrepatcher { get; init; }
     public string License { get; init; } = BoobsConstants.ModLicense;
     public List<string>? Contributors { get; init; } = [.. BoobsConstants.ModContributors];
+    public string? WWWRootUrl { get; init; }
+    public string? HomePage { get; init; } = BoobsConstants.SicHomePageRoute;
+    public string? HomePageDescription { get; init; } = BoobsConstants.SicHomePageDescription;
 }
 
 /// <summary>

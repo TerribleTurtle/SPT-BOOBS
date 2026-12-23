@@ -1,0 +1,320 @@
+@page "/boobs"
+@layout BaseMudBlazorLayout
+@attribute [Authorize(Policy = "Administrator")]
+@namespace BOOBS.Web.Pages
+
+@using BOOBS.Core
+@using BOOBS.Web
+
+<BoobsPageStyles />
+
+<SptModPageShell Title="@BoobsConstants.ModName"
+                 Kicker="SPT Server Mod Configuration"
+                 Subtitle="Tune world loose-loot ammo box &amp; ordnance presets, solo/FIKA level scaling, caliber &amp; map multipliers, and per-item overrides. Saves minimal overrides to config.user.jsonc so config.jsonc comments remain untouched."
+                 Icon="@Icons.Material.Filled.Inventory"
+                 VersionBadge="@($"v{BoobsConstants.ModVersion}")"
+                 Stats="@HeaderStats"
+                 RestartReasons="@EffectiveRestartReasons">
+    <HeaderActions>
+        <div class="d-flex align-center flex-wrap gap-2">
+            <MudTooltip Text="Open SPT's built-in config editor (Mods → BOOBS → Raw JSON) to inspect raw JSON or edit Section 5 custom tables &amp; spawnpointItemBlacklist.">
+                <MudButton Href="/configs"
+                           Variant="Variant.Outlined"
+                           Color="Color.Default"
+                           Class="spt-mod-neutral-btn"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.DataObject">
+                    Open in /configs
+                </MudButton>
+            </MudTooltip>
+        </div>
+    </HeaderActions>
+
+    <ChildContent>
+        @if (_hasRuntimeDiskDivergence)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="spt-mod-alert spt-mod-alert-info">
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                    <div>
+                        <MudText Typo="Typo.subtitle2" Style="font-weight: 800;">
+                            @(_hasUserOverrides
+                                ? "Live server memory differs from config.user.jsonc on disk"
+                                : "Live server memory differs from config.jsonc on disk")
+                        </MudText>
+                        <MudText Typo="Typo.caption" Class="spt-muted">
+                            @(_hasUserOverrides
+                                ? "Usually caused by clicking Apply now without Save (or Save without Apply now) in /configs. Click Save & Apply Live to persist these live values, or load the saved disk config."
+                                : "Usually caused by clicking Apply now in /configs without saving to disk. Click Save & Apply Live to save these live values to config.user.jsonc, or load the saved disk config.")
+                        </MudText>
+                    </div>
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Default"
+                               Class="spt-mod-neutral-btn"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Refresh"
+                               OnClick="LoadDiskConfigIntoDraft">
+                        Load Disk Config
+                    </MudButton>
+                </div>
+            </MudAlert>
+        }
+
+        <MudTabs Elevation="0"
+                 Rounded="true"
+                 Class="spt-mod-tabs"
+                 Color="Color.Transparent"
+                 SliderColor="Color.Warning"
+                 TabPanelsClass="pt-4">
+            <MudTabPanel Text="General &amp; Rules" Icon="@Icons.Material.Filled.Tune">
+                <MudStack Spacing="4">
+                    <SptSettingSection Title="Master Switch &amp; Preset"
+                                       Subtitle="Choose your overall loose-loot ammo &amp; ordnance feel. Switching presets takes effect live on your next raid."
+                                       Icon="@Icons.Material.Filled.AutoAwesome">
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">
+                                    <span>Enable BOOBS</span>
+                                    @if (!ConfigService.StartupSettings.Enabled)
+                                    {
+                                        <SptRestartBadge Tooltip="BOOBS booted disabled (enabled: false). Restart SPT after enabling so loose loot hooks attach across raid maps." />
+                                    }
+                                </div>
+                                <div class="spt-mod-row-desc">
+                                    Master switch. Disabling takes effect live on your next raid while keeping custom box templates registered for save-file safety.
+                                </div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <MudSwitch T="bool"
+                                           AriaLabel="Enable BOOBS"
+                                           Value="@_draft.Enabled"
+                                           ValueChanged="v => MutateDraft(() => _draft.Enabled = v)"
+                                           Color="Color.Warning" />
+                            </div>
+                        </div>
+
+                        <div class="mt-3 mb-2">
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 800;" Class="mb-2">Balance Preset</MudText>
+                            <div class="boobs-preset-grid">
+                                @foreach (PresetOption preset in PresetOptions)
+                                {
+                                    bool selected = string.Equals(_draft.Preset, preset.Key, StringComparison.OrdinalIgnoreCase);
+                                    <button type="button"
+                                            class="boobs-preset-card @(selected ? "is-selected" : string.Empty)"
+                                            aria-pressed="@(selected ? "true" : "false")"
+                                            @onclick="() => SelectPreset(preset.Key)">
+                                        <span class="boobs-preset-title-row">
+                                            <span style="font-weight: 800; font-size: 0.95rem;">@preset.Label</span>
+                                            @if (selected)
+                                            {
+                                                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Warning" Size="Size.Small" />
+                                            }
+                                        </span>
+                                        <span class="spt-muted" style="display: block; font-size: 0.78rem; line-height: 1.45;">@preset.Summary</span>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        @if (IsCustomPreset)
+                        {
+                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-3 spt-mod-alert spt-mod-alert-info">
+                                Custom preset uses Section 5 (<code>custom</code>) from your config files. Keep Dynamic &amp; Scope Rules below on <strong>Preset</strong> so they do not override your <code>custom</code> block, or edit raw <code>custom</code> curves and tier tables in <a href="/configs" style="color: var(--spt-info);">/configs</a> (Mods → BOOBS → Raw JSON).
+                            </MudAlert>
+                        }
+                    </SptSettingSection>
+
+                    <SptSettingSection Title="Global Dials &amp; Categories"
+                                       Subtitle="Applied on top of every preset immediately on your next raid."
+                                       Icon="@Icons.Material.Filled.Speed">
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Global Spawn Chance Multiplier</div>
+                                <div class="spt-mod-row-desc">
+                                    Overall loose-loot ammo spawn probability dial (1.0x = preset default, 1.5x = +50% ammo spawn chance, 0.5x = half). Stacks with the active preset's base multiplier (@ActivePresetDefinition.BaseSpawnChanceMultiplier.ToString("0.0#", CultureInfo.InvariantCulture)x).
+                                </div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <label for="boobs-spawn-chance-mult" class="spt-sr-only">Global spawn chance multiplier</label>
+                                <MudNumericField T="double"
+                                                 InputId="boobs-spawn-chance-mult"
+                                                 Value="@_draft.SpawnChanceMultiplier"
+                                                 ValueChanged="v => MutateDraft(() => _draft.SpawnChanceMultiplier = ClampFinite(v, 0.0, 100.0, BoobsConstants.DefaultSpawnChanceMultiplier))"
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Min="0.0"
+                                                 Max="100.0"
+                                                 Step="0.1"
+                                                 Adornment="Adornment.End"
+                                                 AdornmentText="x"
+                                                 Style="width: clamp(112px, 34vw, 145px);" />
+                            </div>
+                        </div>
+
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Enable Grenades</div>
+                                <div class="spt-mod-row-desc">Include curated and auto-discovered frag, smoke, flash, and gas grenades in loose ammo spawnpoints.</div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <MudSwitch T="bool"
+                                           AriaLabel="Enable grenades"
+                                           Value="@_draft.EnableGrenades"
+                                           ValueChanged="v => MutateDraft(() => _draft.EnableGrenades = v)"
+                                           Color="Color.Warning" />
+                            </div>
+                        </div>
+
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Enable 40mm UGL Shells</div>
+                                <div class="spt-mod-row-desc">Include 40mm underbarrel grenade launcher rounds in loose ammo spawnpoints.</div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <MudSwitch T="bool"
+                                           AriaLabel="Enable 40mm UGL shells"
+                                           Value="@_draft.EnableUglShells"
+                                           ValueChanged="v => MutateDraft(() => _draft.EnableUglShells = v)"
+                                           Color="Color.Warning" />
+                            </div>
+                        </div>
+
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Enable Signal Flares</div>
+                                <div class="spt-mod-row-desc">Include 26x75 flare cartridges and RSP-30 / ROP-30 handheld flares in loose ammo spawnpoints.</div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <MudSwitch T="bool"
+                                           AriaLabel="Enable signal flares"
+                                           Value="@_draft.EnableFlares"
+                                           ValueChanged="v => MutateDraft(() => _draft.EnableFlares = v)"
+                                           Color="Color.Warning" />
+                            </div>
+                        </div>
+
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">
+                                    <span>Auto-Discover Modded Ammo &amp; Ordnance</span>
+                                    @if (!ConfigService.StartupSettings.EnableAutoDiscovery)
+                                    {
+                                        <SptRestartBadge Tooltip="Auto-discovery was disabled when SPT booted. Save and restart SPT after enabling so modded ammo boxes and ordnance enter the active pool." />
+                                    }
+                                </div>
+                                <div class="spt-mod-row-desc">
+                                    Automatically include playable modded calibers, shotgun shells, grenades, UGL shells, and flares. Turning off takes effect live next raid while keeping stash box templates save-safe.
+                                </div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <MudSwitch T="bool"
+                                           AriaLabel="Auto-discover modded ammo and ordnance"
+                                           Value="@_draft.EnableAutoDiscovery"
+                                           ValueChanged="v => MutateDraft(() => _draft.EnableAutoDiscovery = v)"
+                                           Color="Color.Warning" />
+                            </div>
+                        </div>
+
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Per-Raid Transform Debug Logs</div>
+                                <div class="spt-mod-row-desc">Logs a compact one-line summary per map when loose loot transforms (matched spots, blacklisted spots, pool count, map mult, and party level).</div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <MudSwitch T="bool"
+                                           AriaLabel="Per-raid transform debug logs"
+                                           Value="@_draft.DebugLogs"
+                                           ValueChanged="v => MutateDraft(() => _draft.DebugLogs = v)"
+                                           Color="Color.Warning" />
+                            </div>
+                        </div>
+                    </SptSettingSection>
+
+                    <SptSettingSection Title="Dynamic &amp; Scope Rules"
+                                       Subtitle="Leave either setting on Preset to inherit the active preset's default, or override it explicitly. Applies live on your next raid."
+                                       Icon="@Icons.Material.Filled.Psychology">
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Level Progression Scaling</div>
+                                <div class="spt-mod-row-desc">
+                                    Scales AP rounds and High-tier ordnance smoothly with your solo PMC or active FIKA squad average level (active preset curve: Level @ActivePresetDefinition.LevelCurve.MinLevel → @ActivePresetDefinition.LevelCurve.FullLevel → @ActivePresetDefinition.LevelCurve.MaxLevel).
+                                </div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <SptNullableToggle Value="@_draft.EnableLevelScaling"
+                                                   ValueChanged="v => MutateDraft(() => _draft.EnableLevelScaling = v)"
+                                                   InheritedValue="@ActivePresetDefinition.EnableLevelScaling"
+                                                   AriaLabel="Level progression scaling" />
+                            </div>
+                        </div>
+
+                        <div class="spt-mod-row">
+                            <div class="spt-mod-row-meta">
+                                <div class="spt-mod-row-title">Include Loose Single-Round Spawnpoints</div>
+                                <div class="spt-mod-row-desc">
+                                    Targets ammo-box spots only when Off (default). Turn On to also replace loose single-round world spawns with BOOBS boxes &amp; ordnance while keeping key spots, containers, and gun racks safe.
+                                </div>
+                            </div>
+                            <div class="spt-mod-row-control">
+                                <SptNullableToggle Value="@_draft.IncludeLooseAmmoSpawnpoints"
+                                                   ValueChanged="v => MutateDraft(() => _draft.IncludeLooseAmmoSpawnpoints = v)"
+                                                   InheritedValue="@ActivePresetDefinition.IncludeLooseAmmoSpawnpoints"
+                                                   AriaLabel="Include loose single-round spawnpoints" />
+                            </div>
+                        </div>
+                    </SptSettingSection>
+                </MudStack>
+            </MudTabPanel>
+
+            <MudTabPanel Text="Calibers &amp; Maps"
+                         Icon="@Icons.Material.Filled.Map"
+                         BadgeData="@(ActiveCaliberAndMapOverrideCount > 0 ? ActiveCaliberAndMapOverrideCount : null)"
+                         BadgeColor="Color.Warning">
+                <CalibersAndMapsEditor ActiveCaliberWeights="@ActivePresetDefinition.CaliberWeights"
+                                       DefaultModdedCaliberWeight="@ActivePresetDefinition.DefaultModdedCaliberWeight"
+                                       DiscoveredModdedCalibers="@_discoveredModdedCalibers"
+                                       CaliberMultipliers="@_caliberMultiplierMap"
+                                       BaseCaliberMultipliers="@_baseCaliberMultiplierMap"
+                                       MapMultipliers="@_mapMultiplierMap"
+                                       BaseMapMultipliers="@_baseMapMultiplierMap"
+                                       EnableGrenades="@_draft.EnableGrenades"
+                                       EnableUglShells="@_draft.EnableUglShells"
+                                       EnableFlares="@_draft.EnableFlares"
+                                       OnCaliberMultiplierChanged="HandleCaliberMultiplierChanged"
+                                       OnCaliberMultiplierReset="HandleCaliberMultiplierReset"
+                                       OnMapMultiplierChanged="HandleMapMultiplierChanged"
+                                       OnMapMultiplierReset="HandleMapMultiplierReset" />
+            </MudTabPanel>
+
+            <MudTabPanel Text="Item Overrides"
+                         Icon="@Icons.Material.Filled.Search"
+                         BadgeData="@(ActiveItemOverrideCount > 0 ? ActiveItemOverrideCount : null)"
+                         BadgeColor="Color.Warning">
+                <ItemOverridesEditor CatalogItems="@_catalogItems"
+                                     ExcludedItems="@_excludedItemSet"
+                                     IncludedItems="@_includedItemSet"
+                                     ItemMultipliers="@_itemMultiplierMap"
+                                     OnExclusionChanged="HandleItemExclusionChanged"
+                                     OnMultiplierChanged="HandleItemMultiplierChanged"
+                                     OnIncludeChanged="HandleItemIncludeChanged"
+                                     OnResetItem="HandleResetSingleItem"
+                                     OnClearAllOverrides="HandleClearAllItemOverrides" />
+            </MudTabPanel>
+        </MudTabs>
+    </ChildContent>
+
+    <Footer>
+        @{
+            bool draftHasPendingRestart = DraftHasPendingRestart;
+        }
+        <SptActionBar HasUnsavedChanges="@_isDirty"
+                      HasSyncDrift="@_hasRuntimeDiskDivergence"
+                      IsBusy="@_isBusy"
+                      CanReset="@_hasUserOverrides"
+                      ShowRestartHintOnSave="@draftHasPendingRestart"
+                      SaveLabel="@((_isDirty || _hasRuntimeDiskDivergence) && draftHasPendingRestart ? "Save (Restart Needed)" : "Save & Apply Live")"
+                      StatusText="@ActionBarStatusText"
+                      OnSave="SaveAsync"
+                      OnDiscard="DiscardChanges"
+                      OnReset="ResetToDefaultsAsync" />
+    </Footer>
+</SptModPageShell>

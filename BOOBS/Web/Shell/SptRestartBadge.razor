@@ -1,0 +1,24 @@
+@namespace BOOBS.Web.Shell
+
+<MudTooltip Text="@Tooltip" Placement="Placement.Top">
+    @if (Interactive)
+    {
+        <button type="button" class="spt-mod-restart-badge">
+            <MudIcon Icon="@Icons.Material.Filled.RestartAlt" Size="Size.Small" Style="font-size: 0.9rem;" />
+            @Label
+        </button>
+    }
+    else
+    {
+        <span class="spt-mod-restart-badge">
+            <MudIcon Icon="@Icons.Material.Filled.RestartAlt" Size="Size.Small" Style="font-size: 0.9rem;" />
+            @Label
+        </span>
+    }
+</MudTooltip>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Restart required";
+    [Parameter] public string Tooltip { get; set; } = "This setting is applied at server startup. Save your changes and restart the SPT server for it to take effect.";
+    [Parameter] public bool Interactive { get; set; } = true;
+}
