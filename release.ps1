@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
     Bumps versions, validates, builds, packages, and optionally publishes BOOBS releases.
@@ -139,7 +139,9 @@ if (-not [string]::IsNullOrWhiteSpace($BumpVersion)) {
     $newSection = @(
         "## [$newVersion]"
         ""
-        "SPT ``5.0.x`` (``.NET 10``), server-only (FIKA host only). Extract ``BOOBS-$newVersion.zip`` into your SPT root folder so the mod sits at ``SPT_Runtime/user/mods/BOOBS/``."
+        "> **SPT ``5.0.x`` (``.NET 10``) · Server-Only *(FIKA Host Only)* · Mid-Wipe Safe**"
+        "> Extract ``BOOBS-$newVersion.zip`` into your SPT root folder so the mod sits at ``SPT_Runtime/user/mods/BOOBS/``."
+        "> **On SPT ``4.1.x``?** Download [``v4.0.0``](https://github.com/TerribleTurtle/SPT-BOOBS/releases/tag/v4.0.0). **On SPT ``4.0``?** Stay on Jehree's [``v3.2.1``](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs)."
         ""
         "### Changes"
         "<!-- TODO: Replace this line with accurate release notes for $newVersion before releasing -->"
@@ -303,6 +305,16 @@ if ($constantsSource -notmatch 'public const string ModUrl\s*=\s*"([^"]+)"') {
 $modUrl = $matches[1].Trim()
 if (-not $modUrl.StartsWith("https://sp-mod.com/", [System.StringComparison]::Ordinal)) {
     throw "BoobsConstants.ModUrl '$modUrl' must target https://sp-mod.com/."
+}
+
+$sptMinorLabel = ""
+if ($constantsSource -match 'public const string SptVersionRange\s*=\s*"[^"]*?(\d+\.\d+)\.\d+[^"]*"') {
+    $sptMinorLabel = "$($matches[1]).x"
+}
+$releaseTitle = if (-not [string]::IsNullOrWhiteSpace($sptMinorLabel)) {
+    "v$version (SPT $sptMinorLabel)"
+} else {
+    "v$version"
 }
 
 $pluginSource = [System.IO.File]::ReadAllText($pluginPath, [System.Text.Encoding]::UTF8)
@@ -721,8 +733,8 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "gh release upload failed with exit code $LASTEXITCODE"
         }
-        Write-Host "Updating release notes for '$releaseTag'..."
-        & gh @("release", "edit", $releaseTag, "--repo", $repoSlug, "--notes-file", $notesFile)
+        Write-Host "Updating release title and notes for '$releaseTag'..."
+        & gh @("release", "edit", $releaseTag, "--repo", $repoSlug, "--title", $releaseTitle, "--notes-file", $notesFile)
         if ($LASTEXITCODE -ne 0) {
             throw "gh release edit failed with exit code $LASTEXITCODE"
         }
@@ -741,7 +753,7 @@ try {
             }
         }
     } else {
-        $createArgs = @("release", "create", $releaseTag, $resolvedZipPath, "--repo", $repoSlug, "--title", $releaseTag, "--target", $localHead, "--notes-file", $notesFile)
+        $createArgs = @("release", "create", $releaseTag, $resolvedZipPath, "--repo", $repoSlug, "--title", $releaseTitle, "--target", $localHead, "--notes-file", $notesFile)
         if ($version.Contains("-")) {
             $createArgs += "--prerelease"
         }

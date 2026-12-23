@@ -5,6 +5,14 @@
 
 BOOBS overhauls world loose-loot ammo spawns in SPT 5.0.x. Instead of seeing the same handful of vanilla packs every raid, ammo box spots draw from balanced custom boxes across every playable caliber, plus grenades, 40mm UGL shells, and signal flares. Static containers, bot loadouts, traders, quests, and hideout crafts stay untouched.
 
+## Downloads by SPT version
+
+| Your SPT Version | Release to Download | Notes |
+| :--- | :--- | :--- |
+| **SPT `5.0.x`** | [**Latest (`5.x`)**](https://github.com/TerribleTurtle/SPT-BOOBS/releases/latest) | `.NET 10`, includes Server Information Center web UI (`/boobs`) & live reload |
+| **SPT `4.1.x`** | [**`v4.0.0`**](https://github.com/TerribleTurtle/SPT-BOOBS/releases/tag/v4.0.0) | `.NET 10`, final SPT `4.1.x` build (`5.x` will not load on `4.1.x`) |
+| **SPT `4.0`** | [Jehree's `v3.2.1`](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs) | Original SPT `4.0` release on Forge |
+
 ## What it does
 
 - **Save-file safe from v3.2.1:** Keeps all 173 of Jehree's original box IDs (186 curated boxes total across 28 calibers) and registers custom box templates even when `enabled` or `enableAutoDiscovery` is `false`. Disabling the mod mid-wipe won't break BOOBS boxes sitting in your stash.
