@@ -4,7 +4,9 @@ Built on Jehree's original BOOBS (`v3.2.1` for SPT 4.0).
 
 ## [5.1.0]
 
-SPT `5.0.x` (`.NET 10`), server-only (FIKA host only), mid-wipe safe. Extract `BOOBS-5.1.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`. For SPT `4.1.x`, stay on `v4.0.0`; for SPT `4.0`, stay on Jehree's `v3.2.1`.
+> **SPT `5.0.x` (`.NET 10`) · Server-Only *(FIKA Host Only)* · Mid-Wipe Safe**
+> Extract `BOOBS-5.1.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.
+> **On SPT `4.1.x`?** Download [`v4.0.0`](https://github.com/TerribleTurtle/SPT-BOOBS/releases/tag/v4.0.0). **On SPT `4.0`?** Stay on Jehree's [`v3.2.1`](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs).
 
 Adds a built-in SPT `5.0` Server Information Center (SIC) web configuration UI and live next-raid config reload—no extra mods or setup required.
 
@@ -18,7 +20,11 @@ Adds a built-in SPT `5.0` Server Information Center (SIC) web configuration UI a
 
 ## [5.0.0]
 
-Official release for SPT `5.0.x` (`.NET 10`, built against official `SPTushonka.*` `5.0.0` / EFT `1.3.5.1.48982`), server-only (FIKA host only). For SPT `4.1.x`, stay on `v4.0.0`; for SPT `4.0`, stay on Jehree's `v3.2.1`. Extract `BOOBS-5.0.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.
+> **SPT `5.0.x` (`.NET 10`) · Server-Only *(FIKA Host Only)* · Official SPT `5.0` Release**
+> Extract `BOOBS-5.0.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.
+> **On SPT `4.1.x`?** Download [`v4.0.0`](https://github.com/TerribleTurtle/SPT-BOOBS/releases/tag/v4.0.0). **On SPT `4.0`?** Stay on Jehree's [`v3.2.1`](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs).
+
+Official release for SPT `5.0.x` (`.NET 10`, built against official `SPTushonka.*` `5.0.0` / EFT `1.3.5.1.48982`), server-only (FIKA host only).
 
 ### Breaking changes
 - Require SPT `5.0.x` (`~5.0.0`) on `.NET 10`.
@@ -81,7 +87,9 @@ Bleeding-edge pre-release for SPT `5.0.x` (`.NET 10`), server-only (FIKA host on
 
 ## [4.0.0]
 
-SPT `4.1.x` (`.NET 10`), server-only (FIKA host only). Extract `BOOBS-4.0.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.
+> **SPT `4.1.x` (`.NET 10`) · Server-Only *(FIKA Host Only)***
+> Extract `BOOBS-4.0.0.zip` into your SPT root folder so the mod sits at `SPT_Runtime/user/mods/BOOBS/`.
+> **On SPT `5.0.x`?** Download the [latest `5.x` release](https://github.com/TerribleTurtle/SPT-BOOBS/releases/latest) instead. **On SPT `4.0`?** Stay on Jehree's [`v3.2.1`](https://sp-mod.com/mod/981/balanced-overhaul-of-bullet-spawns-boobs).
 
 ### Breaking changes
 - Require SPT `4.1.x` (`~4.1.0`) on `.NET 10`. SPT 4.0 installs stay on Jehree's `v3.2.1`.
